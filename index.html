@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#112b48">
+  <meta name="color-scheme" content="dark">
+  <title>潮音水族館 | 水族館経営シミュレーション</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="landscape-stage">
+  <main id="aquarium" aria-label="潮音水族館 経営画面">
+    <header id="hud" aria-label="水族館の経営状況">
+      <div class="identity" aria-label="潮音水族館">
+        <span class="sprite icon-whale" aria-hidden="true"></span>
+        <div class="identity-type"><strong>潮音水族館</strong><span lang="en">SHIONE AQUARIUM</span></div>
+      </div>
+      <div class="hud-cell calendar">
+        <div><span class="sprite icon-calendar" aria-hidden="true"></span><span id="date">1年 1月1日</span></div>
+        <div><span class="sprite icon-sun" aria-hidden="true"></span><strong id="time">09:00</strong></div>
+      </div>
+      <div class="hud-cell stat money"><span class="hud-label"><span class="sprite icon-coins" aria-hidden="true"></span>現金残高</span><strong id="cash">—</strong></div>
+      <div class="hud-cell stat gain"><span class="hud-label"><span class="sprite icon-profit" aria-hidden="true"></span>当月利益</span><strong id="profit">—</strong></div>
+      <div class="hud-cell stat attendance"><span class="hud-label"><span class="sprite icon-people" aria-hidden="true"></span>来館者数</span><strong id="count">—</strong></div>
+      <div class="hud-cell status-cell"><span class="hud-label">営業状況</span><strong id="open-status">営業中</strong></div>
+      <div class="pace" role="group" aria-label="時間操作">
+        <button type="button" data-speed="0" aria-label="一時停止" title="一時停止"><span class="pause-icon" aria-hidden="true"></span></button>
+        <button type="button" data-speed="1" aria-label="通常速度" title="通常速度" aria-pressed="true"><span class="play-icon" aria-hidden="true"></span></button>
+        <button type="button" data-speed="2" aria-label="2倍速" title="2倍速">2<span>×</span></button>
+        <button type="button" data-speed="5" aria-label="5倍速" title="5倍速">5<span>×</span></button>
+        <button type="button" data-speed="10" aria-label="10倍速" title="10倍速">10<span>×</span></button>
+        <button type="button" data-action="skip" aria-label="指定日までスキップ" title="指定日までスキップ"><span class="skip-icon" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <div id="world-wrap" aria-label="展示ホール">
+      <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備や来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
+      <div class="map-plaque"><span>1F</span>展示ホール <small id="app-version" aria-label="ゲームバージョン"></small></div>
+      <div class="map-tools toolbar" aria-label="表示と保存">
+        <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
+        <button type="button" data-action="zoom-in" aria-label="拡大" title="拡大"><span class="sprite icon-zoom-in"></span></button>
+        <button type="button" data-action="zoom-out" aria-label="縮小" title="縮小"><span class="sprite icon-zoom-out"></span></button>
+        <button type="button" data-action="debug" aria-label="当たり判定表示" title="当たり判定表示"><span class="sprite icon-debug"></span></button>
+        <button type="button" data-action="save" aria-label="保存" title="保存"><span class="sprite icon-save"></span></button>
+      </div>
+      <aside id="panel" aria-label="操作パネル"></aside>
+      <div id="draftbar" aria-label="建築操作"></div>
+      <div id="walk-layer" hidden>
+        <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面"></canvas>
+        <button type="button" class="walk-return" data-action="exit-walk">経営に戻る</button>
+      </div>
+      <div id="display-message" role="status" aria-live="polite" hidden></div>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <nav id="dock" aria-label="水族館メニュー">
+      <span class="reef left sprite icon-coral" aria-hidden="true"></span>
+      <button type="button" data-menu="build"><span class="sprite icon-build" aria-hidden="true"></span><span>建築</span></button>
+      <button type="button" data-menu="animals"><span class="sprite icon-fish" aria-hidden="true"></span><span>生体</span></button>
+      <button type="button" data-menu="facilities"><span class="sprite icon-facility" aria-hidden="true"></span><span>施設</span></button>
+      <button type="button" data-menu="staff"><span class="sprite icon-staff" aria-hidden="true"></span><span>スタッフ</span></button>
+      <button type="button" data-menu="finance"><span class="sprite icon-chart" aria-hidden="true"></span><span>経営</span></button>
+      <button type="button" data-menu="walk"><span class="sprite icon-walk" aria-hidden="true"></span><span>散策</span></button>
+      <span class="reef right sprite icon-coral" aria-hidden="true"></span>
+    </nav>
+  </main>
+  </div>
+  <script type="module" src="./display.js"></script>
+  <script type="module" src="./pwa.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

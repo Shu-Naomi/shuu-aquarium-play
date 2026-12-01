@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "潮音水族館 | 水族館経営シミュレーション",
+  "short_name": "潮音水族館",
+  "lang": "ja",
+  "description": "水槽やショップを並べて、自分の水族館をつくる経営シミュレーション。",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#112b48",
+  "theme_color": "#112b48",
+  "icons": [
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
