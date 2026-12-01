@@ -33,7 +33,7 @@ export function dateParts(value) {
 
 export function openingReadiness(state) {
   const access = openingAccess(state);
-  if (!access.door) return '敷地の外から入れる入場ドアと、その内側に通路が必要だよ。';
+  if (!access.door) return '敷地の外から入れる向きにドアを置いて、内側に歩ける空間を空けてね。';
   if (!access.counter) return '入場ドアから受付カウンターの正面まで通れるように配置してね。';
   return '';
 }

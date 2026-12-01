@@ -43,10 +43,14 @@ const selected = () => item(view.selectedId);
 const tanks = () => game.items.filter(e => CATALOG[e.type]?.capacity);
 const monthlyUpkeep = () => calculateUpkeep(game);
 const preparing = () => !game.hasOpened && !game.bankrupt;
+const entrancePrompt = 'まず入口を設置してください';
 const fallbackNames = {clown:'クマノミ',ray:'エイ',shark:'サメ',jelly:'クラゲ',carp:'コイ',tetra:'テトラ',tang:'ナンヨウハギ'};
 const fishName = id => SPECIES[id]?.name || fallbackNames[id] || String(id);
 function thumb(type, equipment=null, cls='') {
-  if (type === 'floor') return '<span class="floor-swatch '+cls+'" aria-hidden="true"></span>';
+  if (CATALOG[type]?.layer === 'floor') {
+    const material = type === 'path' ? 'path-swatch' : 'mosaic-swatch';
+    return '<span class="floor-swatch '+material+' '+cls+'" aria-hidden="true"></span>';
+  }
   const rot = equipment?.rot ?? 0;
   const { flip, shear } = equipmentView(type, rot);
   const dir = flip ? -1 : 1;
@@ -115,6 +119,9 @@ const scene=createScene($('world'),{
     if(!d || d.kind==='remove')return;
     if(d.type==='door' && (x!==d.x || y!==d.y)){
       const {w,h}=landBounds(game);
+      if(game.setupStage==='entrance' && (x<0 || y<0 || x>=w || y>=h)){
+        toast('敷地の枠に接するマスをタップしてね');return;
+      }
       const sides=[y===0,x===w-1,y===h-1,x===0];
       const inward=sides.indexOf(true);
       if(inward>=0 && !sides[d.rot])d.rot=inward;
@@ -145,7 +152,7 @@ function navState(){
   const missingAccess=game.hasOpened && !game.bankrupt && !!openingReadiness(game);
   const prompt=$('start-building');
   prompt.hidden=(!preparing() && !missingAccess) || !!(page || view.draft || walking);
-  prompt.textContent=setup?(game.setupStage==='name'?'館名を決める':'入場ドアを設置'):missingAccess?'営業条件を確認':'営業開始';
+  prompt.textContent=setup?(game.setupStage==='name'?'館名を決める':entrancePrompt):missingAccess?'営業条件を確認':'営業開始';
   prompt.dataset.action=setup?'setup':'opening';
   for(const b of document.querySelectorAll('[data-menu]')){
     const ok=b.dataset.menu===active;
@@ -228,7 +235,8 @@ function fishPanel(e){
 function nameForm(){
   return '<form id="name-form" class="setup-form"><label for="aquarium-name">水族館の名前</label>'
     +'<input id="aquarium-name" name="name" type="text" required maxlength="'+AQUARIUM_NAME_LIMIT+'" placeholder="例：潮音水族館" enterkeyhint="done" autocomplete="off">'
-    +'<button type="submit" class="btn primary">名前を決めて始める</button></form>';
+    +'<button type="submit" class="btn primary">館名を決める</button>'
+    +'<p class="setup-next">館名を決めたら、'+entrancePrompt+'。</p></form>';
 }
 function fareForm(){
   const field=(id,label,value)=>'<label>'+label+'（円）<input type="number" name="'+id+'" inputmode="numeric" min="0" step="1" required value="'+value+'"></label>';
@@ -238,8 +246,8 @@ function fareForm(){
 function openingPanel(){
   const info=openingChecklist(game);
   const condition=(label,ok)=>'<div class="opening-check '+(ok?'valid':'missing')+'"><strong>'+label+'</strong><span>'+(ok?'✓ 有効':'未達成')+'</span></div>';
-  return '<div class="opening-checks">'+condition('入場ドア',info.door)+condition('受付カウンター',info.counter)+'</div>'
-    +'<div class="opening-figures">'+row('展示水槽',info.tanks+' 基')+row('展示生体',info.fish+' 匹')+row('スタッフ',info.staff+' 人')+row('現金残高',yen(info.cash))
+  return '<h3 class="check-heading">開館に必要な設備</h3><div class="opening-checks">'+condition('入場ドア',info.door)+condition('受付カウンター',info.counter)+'</div>'
+    +'<h3 class="check-heading">経営の参考情報</h3><div class="opening-figures">'+row('展示水槽',info.tanks+' 基')+row('展示生体',info.fish+' 匹')+row('スタッフ',info.staff+' 人')+row('現金残高',yen(info.cash))
     +row('月間予定維持費',yen(info.upkeep))+row('月間予定給与',yen(info.payroll))+row('月間予定固定支出',yen(info.fixed))+'</div>'
     +(!info.door || !info.counter?'<p class="build-hint">'+esc(openingReadiness(game))+'</p>':'')
     +'<div class="actions">'+(!game.hasOpened?btn('start-business','営業を開始する','primary', !info.door || !info.counter?'disabled':''):'')+btn('build','建築へ')+'</div>';
@@ -316,8 +324,8 @@ function firstSpot(d){
 function beginDraft(kind,type,e=null){
   const firstGate=game.setupStage==='entrance' && type==='door' && kind==='new';
   if(game.setupStage!=='ready' && !firstGate)return;
-  const d={kind,type,x:e?.x??0,y:e?.y??0,rot:e?.rot??(firstGate?2:0)};if(e)d.id=e.id;
-  if(kind==='new'||kind==='stock')firstSpot(d);
+  const d={kind,type,x:e?.x??null,y:e?.y??null,rot:e?.rot??(firstGate?2:0)};if(e)d.id=e.id;
+  if(!firstGate && (kind==='new'||kind==='stock'))firstSpot(d);
   if(kind==='rotate'){d.kind='move';d.rot=(d.rot+1)%4;}
   view.draft=d;page='';view.selectedId=null;renderPanel();renderDraft();
 }
@@ -328,12 +336,15 @@ function renderDraft(){
   const key=JSON.stringify([d,problem,price,firstGate,game.cash]);if(key===draftKey)return;draftKey=key;
   const nm=esc(CATALOG[d.type].name),names={new:'仮置き',move:'移設・回転',remove:'撤去',stock:'再設置'};
   if(firstGate){
-    b.innerHTML='<div class="gate-ledger"><strong>入場ドアの設置</strong><div><span>初期資本金</span><b>'+yen(game.cash)+'</b></div><div><span>購入費</span><b>−'+yen(price.cost)+'</b></div><div><span>確定後の残高</span><b>'+yen(game.cash-price.cost)+'</b></div></div>'
-      +'<div class="gate-controls"><small class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):'外周をタップして移動。矢印が館内側だよ。')+'</small><div class="draft-buttons">'+btn('rotate','回転')+btn('cancel','取消')+btn('confirm','設置確定','primary',problem?'disabled':'')+'</div></div>';
+    const unplaced=d.x===null;
+    const hint=unplaced?'敷地の外周をタップして位置を選んでね。':problem || '矢印が館内を向いたら設置確定。';
+    b.innerHTML='<div class="gate-guide"><strong>'+entrancePrompt+'</strong><small class="'+(problem&&!unplaced?'invalid':'')+'">'+esc(hint)+'</small></div>'
+      +'<div class="gate-ledger"><div><span>初期資本金</span><b>'+yen(game.cash)+'</b></div><div><span>ドア購入費</span><b>−'+yen(price.cost)+'</b></div><div><span>確定後の残高</span><b>'+yen(game.cash-price.cost)+'</b></div></div>'
+      +'<div class="draft-buttons">'+btn('rotate','回転')+btn('cancel','取消')+btn('confirm','設置確定','primary',problem?'disabled':'')+'</div>';
     return;
   }
   const feeLabel=d.kind==='remove'?'撤去費':'予定額';
-  b.innerHTML='<div class="draft-copy"><strong>'+nm+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':'配置したい床をタップ')+'</small></div><div class="draft-buttons">'+(d.kind!=='remove'?btn('rotate','回転'):'')+btn('cancel','取消')+btn('confirm','確定','primary',problem?'disabled':'')+'</div>';
+  b.innerHTML='<div class="draft-copy"><strong>'+nm+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':'配置したいマスをタップ')+'</small></div><div class="draft-buttons">'+(d.kind!=='remove'?btn('rotate','回転'):'')+btn('cancel','取消')+btn('confirm','確定','primary',problem?'disabled':'')+'</div>';
 }
 function submitDraft(){
   const d=view.draft;if(!d)return;const wasFirstGate=game.setupStage==='entrance';const err=commitBuild(game,d);if(err){toast(err);renderDraft();return;}

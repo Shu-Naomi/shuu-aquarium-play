@@ -9,20 +9,24 @@ const SAVE_VERSION = 3;
 export const AQUARIUM_NAME_LIMIT = 24;
 export const STARTING_CAPITAL = INITIAL_CAPITAL;
 
-const LAND = [
-  { w: 8, h: 6, price: 0 },
-  { w: 12, h: 9, price: 60000 },
-  { w: W, h: H, price: 120000 }
-];
+const FINE_LAND = [{ w: 12, h: 9 }, { w: 14, h: 10 }, { w: W, h: H }];
+const ORIGINAL_LAND = [{ w: 8, h: 6 }, { w: 12, h: 9 }, { w: W, h: H }];
+const LAND_PRICES = [0, 60000, 120000];
+
+// A saved boundary can contain an entrance. Keep old parcels and their expansion
+// sequence in their original coordinates, including saves made before this flag.
+function landStages(state) {
+  return state.landPlan === 'fine' ? FINE_LAND : ORIGINAL_LAND;
+}
 
 export function landBounds(state) {
-  const { w, h } = LAND[state.landLevel];
-  return { w, h };
+  return { ...landStages(state)[state.landLevel] };
 }
 
 export function nextExpansion(state) {
-  const offer = LAND[state.landLevel + 1];
-  return offer ? { ...offer } : null;
+  const nextLevel = state.landLevel + 1;
+  const bounds = landStages(state)[nextLevel];
+  return bounds ? { ...bounds, price: LAND_PRICES[nextLevel] } : null;
 }
 
 export function expandLand(state, expectedLevel) {
@@ -92,11 +96,11 @@ export function rotatedSize(item) {
 const inside = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < W && y < H;
 const cellIndex = (x, y) => y * W + x;
 export function isUnlocked(state, x, y) {
-  const land = LAND[state.landLevel];
+  const land = landStages(state)[state.landLevel];
   return inside(x, y) && x < land.w && y < land.h;
 }
 function edge(state, x, y) {
-  const { w, h } = LAND[state.landLevel];
+  const { w, h } = landStages(state)[state.landLevel];
   return x === 0 || y === 0 || x === w - 1 || y === h - 1;
 }
 const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -104,7 +108,7 @@ const navCache = new WeakMap();
 
 function makeGrid(state, items) {
   const grid = new Uint8Array(W * H);
-  const { w, h } = LAND[state.landLevel];
+  const { w, h } = landStages(state)[state.landLevel];
   for (let y = 0; y < h; y++) grid.fill(1, y * W + w, (y + 1) * W);
   grid.fill(1, h * W);
   for (const item of items) {
@@ -140,7 +144,7 @@ function validDoor(state, item, grid) {
   const outsideGrid = grid.slice();
   outsideGrid[cellIndex(item.x, item.y)] = 1;
   const exterior = search(outsideGrid, cellIndex(x, y));
-  const { w, h } = LAND[state.landLevel];
+  const { w, h } = landStages(state)[state.landLevel];
   for (let xx = 0; xx < w; xx++) {
     if (exterior[cellIndex(xx, 0)] !== -1 || exterior[cellIndex(xx, h - 1)] !== -1) return inner;
   }
@@ -223,7 +227,7 @@ function defaultItem(id, type, x, y, rot = 0) {
 
 export function createGame() {
   return {
-    schema: SAVE_VERSION, mapKind: 'player', landLevel: 0,
+    schema: SAVE_VERSION, mapKind: 'player', landPlan: 'fine', landLevel: 0,
     setupStage: 'name', aquariumName: '', hasOpened: false, noStaffAcknowledged: false,
     cash: 0, debt: 0, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 0,
     items: [], stock: [], reserve: [], visitors: [],
@@ -247,6 +251,7 @@ export function nameAquarium(state, input) {
 export function createSampleGame() {
   const state = createGame();
   state.mapKind = 'sample';
+  state.landPlan = 'original';
   state.aquariumName = '潮音水族館';
   state.setupStage = 'ready';
   state.hasOpened = true;
@@ -254,7 +259,7 @@ export function createSampleGame() {
   state.reserve = ['tetra', 'clown', 'tang', 'jelly'];
   state.speed = 1;
   state.staff = [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }];
-  state.landLevel = LAND.length - 1;
+  state.landLevel = ORIGINAL_LAND.length - 1;
   state.player = { x: 8.5, y: 7.5, angle: -2.0 };
   function place(type, x, y, rot = 0, fish = []) {
     const e = defaultItem('eq-' + state.nextId++, type, x, y, rot);
@@ -330,7 +335,7 @@ function candidate(state, draft) {
   const occupied = new Set(footprint.map(p => cellIndex(p.x, p.y)));
   const collides = items.some(e => (CATALOG[e.type].layer || 'fixture') === layer &&
     cells(e).some(p => occupied.has(cellIndex(p.x, p.y))));
-  if (collides) return { error: layer === 'floor' ? 'このマスには床タイルがあるよ。' : 'ほかの設備と重なっているよ。' };
+  if (collides) return { error: layer === 'floor' ? 'このマスにはすでに床か通路が敷いてあるよ。' : 'ほかの設備と重なっているよ。' };
   return { items: [...items, item], item, src };
 }
 
@@ -476,7 +481,7 @@ export function loadGame(storage, key = SAVE_KEY) {
     if (state.schema === 1) {
       // Every v0.1.1 hall used the entire gallery. Preserve its layout, fish, visitors and accounts.
       state.schema = 2;
-      state.landLevel = LAND.length - 1;
+      state.landLevel = ORIGINAL_LAND.length - 1;
       state.mapKind = 'legacy';
     }
     if (state.schema === 2) {
@@ -493,7 +498,7 @@ export function loadGame(storage, key = SAVE_KEY) {
       const grid = makeGrid(state, state.items);
       for (const e of state.items.filter(e => e.type === 'door')) {
         if (validDoor(state, e, grid)) continue;
-        const level = LAND.slice(0, state.landLevel + 1).find(l => e.x < l.w && e.y < l.h &&
+        const level = ORIGINAL_LAND.slice(0, state.landLevel + 1).find(l => e.x < l.w && e.y < l.h &&
           (e.x === 0 || e.y === 0 || e.x === l.w - 1 || e.y === l.h - 1));
         if (!level) continue;
         const turn = INWARD.findIndex(([dx, dy], i) => {
@@ -504,7 +509,7 @@ export function loadGame(storage, key = SAVE_KEY) {
         if (turn >= 0) e.legacyInward = turn;
       }
     }
-    if (state.schema !== SAVE_VERSION || !Number.isInteger(state.landLevel) || !LAND[state.landLevel] ||
+    if (state.schema !== SAVE_VERSION || !Number.isInteger(state.landLevel) || !landStages(state)[state.landLevel] ||
         !['player', 'sample', 'legacy'].includes(state.mapKind) || !Array.isArray(state.items) || !Array.isArray(state.stock) ||
         !Array.isArray(state.reserve) || !Array.isArray(state.visitors) || !state.player ||
         !Number.isFinite(state.cash) || !Number.isFinite(state.minute) || !Number.isInteger(state.nextId)) return null;

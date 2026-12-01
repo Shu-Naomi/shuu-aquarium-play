@@ -76,29 +76,68 @@ function flatDisc(g,x,y,rx,ry,color){
 function sideFace(g,a,b,top,bottom,color) {
   poly(g,[{x:a.x,y:a.y+top},{x:b.x,y:b.y+top},{x:b.x,y:b.y+bottom},{x:a.x,y:a.y+bottom}],color);
 }
-function layFoundation(g,w,h){
-  // Exposed, levelled aggregate. Keep the grid legible without implying bought flooring.
-  const gravel=['#b1afa0','#b7b4a4','#b2b2a1','#abae9f','#b6b3a1'];
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    tile(g,x,y,1,1,gravel[Math.floor(hash(x,y)*gravel.length)],'#939d96');
-    for(let n=0;n<38;n++){
-      const p=project(x+hash(x*53+n,y+12),y+hash(x+27,y*41+n));
-      const px=Math.round(p.x),py=Math.round(p.y),long=n%7===0;
-      g.fillStyle=n%3?'#969f9580':'#d5d2b7';g.fillRect(px,py,long?3:1,1);
-      if(long){g.fillStyle='#d7d3ba';g.fillRect(px+1,py-1,1,1);}
+// The field extends past the survey boundary. Its grass and shore never occupy a build cell.
+function meadowPattern(g){
+  const c=document.createElement('canvas');c.width=384;c.height=224;
+  const ctx=c.getContext('2d'),pixels=ctx.createImageData(c.width,c.height);
+  const tau=Math.PI*2;
+  for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+    const u=x/c.width*tau,v=y/c.height*tau;
+    const variation=Math.sin(u+v)*2+Math.sin(3*u-2*v)*1.8+Math.cos(2*u+3*v)*1.4;
+    const tone=Math.round((variation+(hash(x,y)-.5)*4)/2)*2;
+    const i=4*(y*c.width+x);
+    pixels.data[i]=129+tone;pixels.data[i+1]=150+tone;pixels.data[i+2]=111+tone;
+    pixels.data[i+3]=255;
+  }
+  ctx.putImageData(pixels,0,0);
+  for(let i=0;i<750;i++){
+    const x=Math.floor(hash(i,61)*c.width),y=Math.floor(hash(i,72)*c.height);
+    ctx.fillStyle=i%3?'#758b65':'#99a67b';
+    ctx.fillRect(x,y,i%4===0?3:2,1);
+    if(i%6===0){
+      ctx.fillStyle='#879966';ctx.fillRect(x-1,y-1,1,1);
+      ctx.fillStyle=i%12?'#a9ae7e':'#bdb38b';ctx.fillRect(x+2,y-2,1,2);
     }
   }
-  for(const [inset,color,lineWidth] of [[0,'#596f74',2],[.07,'#dad1af',1.2]]){
-    poly(g,floorPoly(inset,inset,w-inset*2,h-inset*2),null,color,lineWidth);
+  return g.createPattern(c,'repeat');
+}
+function drawMeadow(g,bounds,grass){
+  // Use world coordinates so pan, zoom and land expansion keep the shoreline and turf in place.
+  const step=8,left=Math.floor(bounds.x/step)*step,right=bounds.x+bounds.w+step;
+  const bottom=bounds.y+bounds.h;
+  const shore=x=>Math.round(-35+11*Math.sin(x*.007)+6*Math.cos(x*.018)+3*Math.sin(x*.041));
+  if(bounds.y<-15){
+    const water=g.createLinearGradient(0,-160,0,-15);
+    water.addColorStop(0,'#3c7081');water.addColorStop(.8,'#548b95');water.addColorStop(1,'#73a0a0');
+    g.fillStyle=water;g.fillRect(left,bounds.y,right-left+step,-14-bounds.y);
+    for(let y=Math.floor(bounds.y/7)*7;y<-14;y+=7){
+      for(let x=Math.floor(left/40)*40;x<right;x+=40){
+        const n=hash(x,y),px=Math.round(x+n*27),py=Math.round(y+hash(y,x)*4);
+        g.fillStyle=n<.5?'#97b9b4':'#709fa1';g.fillRect(px,py,Math.round(2+n*7),1);
+      }
+    }
   }
-  // Inlaid survey marks identify grid corners among the aggregate.
-  for(let y=0;y<=h;y++)for(let x=0;x<=w;x++){
-    const p=project(x,y);
-    g.fillStyle='#788885';g.fillRect(Math.round(p.x)-1,Math.round(p.y),3,1);
-    g.fillStyle='#e4d9b6';g.fillRect(Math.round(p.x),Math.round(p.y)-1,1,2);
+  for(const [offset,material] of [[-8,'#9fbcb0'],[-6,'#ccbf99'],[-2,'#a5ac83'],[0,grass]]){
+    g.beginPath();g.moveTo(left,bottom);
+    for(let x=left;x<=right+step;x+=step)g.lineTo(x,shore(x)+offset);
+    g.lineTo(right+step,bottom);g.closePath();g.fillStyle=material;g.fill();
   }
 }
-function stageFloor(width,height,finished) {
+function drawParcelGrid(g,w,h,scale){
+  // Only survey lines carry paint. The same projected cell corners drive touch picking.
+  g.save();
+  g.beginPath();
+  function segment(x,y,u,v){
+    const a=project(x,y),b=project(u,v);g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);
+  }
+  for(let x=1;x<w;x++)segment(x,0,x,h);
+  for(let y=1;y<h;y++)segment(0,y,w,y);
+  g.strokeStyle='rgba(232,247,213,.42)';g.lineWidth=.8/scale;g.stroke();
+  g.setLineDash([5/scale,3/scale]);
+  poly(g,floorPoly(0,0,w,h),null,'rgba(252,248,210,.92)',1.35/scale);
+  g.restore();
+}
+function stageFloor(width,height) {
   const offsetX=height*HALF_W+40,offsetY=18;
   const c=document.createElement('canvas');c.width=(width+height)*HALF_W+80;c.height=(width+height)*HALF_H+100;
   const g=c.getContext('2d');g.translate(offsetX,offsetY);
@@ -115,10 +154,6 @@ function stageFloor(width,height,finished) {
     sideFace(g,a,b,7,14,'#243c53');sideFace(g,a,b,8,9,'#94aeb6');sideFace(g,a,b,12,13,'#536a83');
   }
   poly(g,outer,'#cfbd94','#6c7f8a',1);
-  if(!finished){
-    layFoundation(g,width,height);
-    return {image:c,x:-offsetX,y:-offsetY};
-  }
   // Cut stone slabs, raised grout and chipped flecks remain associated with each floor tile.
   const palettes=[
     ['#b3bebc','#b9c4bf','#b8c6c5','#c3c7bd','#aebdc1'],
@@ -271,6 +306,26 @@ function drawAccentedTile(g,e){
   tile(g,e.x+.02,e.y+.02,.96,.96,'#7897a4','#a9bfc0');tile(g,e.x+.09,e.y+.09,.82,.82,'#7695a9','#d3c899');tile(g,e.x+.19,e.y+.19,.62,.62,'#8ca8b0','#617e91');
   tile(g,e.x+.35,e.y+.35,.30,.30,'#ddc594');tile(g,e.x+.43,e.y+.43,.14,.14,'#578299');
 }
+const isSurface=item=>CATALOG[item.type]?.layer==='floor';
+function drawSurface(g,e){
+  if(e.type!=='path'){drawAccentedTile(g,e);return;}
+  const turn=positiveRotation(e.rot);
+  const corner=(u,v)=>{
+    const x=[u,1-v,1-u,v][turn],y=[v,u,1-v,1-u][turn];
+    return project(e.x+x,e.y+y);
+  };
+  poly(g,floorPoly(e.x,e.y), '#918a77');
+  // Stagger three courses of half-length sandstone pavers. Quarter turns follow the facility.
+  for(let row=0;row<3;row++){
+    const joints=row===1?[0,.25,.75,1]:[0,.5,1];
+    for(let i=1;i<joints.length;i++){
+      const a=joints[i-1]+.012,b=joints[i]-.012,c=row/3+.016,d=(row+1)/3-.016;
+      const tint=['#b9ab86','#c4b493','#b3a782'][(row+i)%3];
+      poly(g,[corner(a,c),corner(b,c),corner(b,d),corner(a,d)],tint);
+      line(g,corner(a,c),corner(b,c),'#d1c4a5',.72);
+    }
+  }
+}
 function spriteShape(g,e,rect,record,t,life=true){
   if(!record?.image?.width){placeholder(g,e);return;}
   const {view,w,spriteHeight}=rect;
@@ -403,7 +458,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let floor=null,floorKey='';
   let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
-  let bg=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
+  let bg=null,grass=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
   let panX=0,panY=0,localZoom=1,active=[],prevTime=0,anim=0;
   const pointers=new Map();let pinch=null;
   let draftCache={key:'',checkedAt:0,valid:false};
@@ -428,13 +483,13 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     const {w,h}=landBounds(state), worldW=(w+h)*HALF_W,worldH=(w+h)*HALF_H;
     const finished=state.mapKind!=='player';
     // Frame the high rear tank and the shop at the front of the promenade at 1×.
-    // Camera the empty pier tightly; after building, leave room for the tallest rear sprite.
+    // Leave room for the tallest rear sprite when fitting a developing parcel.
     if(!finished){
       const loaded=assets.revision;
       if(framedState!==state||framedVersion!==state.layoutVersion||framedAssets!==loaded){
         plotTop=-3.5*HALF_H;
         for(const e of state.items){
-          if(e.type!=='floor')plotTop=Math.min(plotTop,itemRect(e,objectRecord(e)).y-6);
+          if(!isSurface(e))plotTop=Math.min(plotTop,itemRect(e,objectRecord(e)).y-6);
         }
         framedState=state;framedVersion=state.layoutVersion;framedAssets=loaded;
       }
@@ -452,7 +507,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     return cam;
   }
   function objectRecord(item){
-    return item.type==='floor'?null:assets.get(item.type,item.rot);
+    return isSurface(item)?null:assets.get(item.type,item.rot);
   }
   function draw(t){
     measure();if(width<3||height<3)return;
@@ -462,14 +517,20 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     const c=camera();g.setTransform(pixelRatio,0,0,pixelRatio,0,0);g.imageSmoothingEnabled=false;
     g.drawImage(bg,0,0,width,height);g.save();g.translate(c.x,c.y);g.scale(c.scale,c.scale);g.imageSmoothingEnabled=false;
     const land=landBounds(state),finished=state.mapKind!=='player';
-    const key=land.w+'/'+land.h+'/'+finished;
-    if(key!==floorKey){floor=stageFloor(land.w,land.h,finished);floorKey=key;}
-    g.drawImage(floor.image,floor.x,floor.y);
-    for(const item of state.items){if(item.type==='floor')drawAccentedTile(g,item);}
     const visible={x:-c.x/c.scale-40,y:-c.y/c.scale-50,w:width/c.scale+80,h:height/c.scale+100};
+    if(finished){
+      const key=land.w+'/'+land.h;
+      if(key!==floorKey){floor=stageFloor(land.w,land.h);floorKey=key;}
+      g.drawImage(floor.image,floor.x,floor.y);
+    }else{
+      grass??=meadowPattern(g);
+      drawMeadow(g,visible,grass);
+      drawParcelGrid(g,land.w,land.h,c.scale);
+    }
+    for(const item of state.items){if(isSurface(item))drawSurface(g,item);}
     let entries=[];
     for(const item of state.items){
-      if(item.type==='floor'||!CATALOG[item.type])continue;
+      if(isSurface(item)||!CATALOG[item.type])continue;
       const size=rotatedSize(item),rec=objectRecord(item),rr=itemRect(item,rec);
       if(!overlap(visible,rr))continue;
       const pt=project(item.x+size.w/2,item.y+size.h/2);
@@ -520,7 +581,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     const size=rotatedSize(obj),rec=objectRecord(obj),r=itemRect(obj,rec);
     const points=floorPoly(obj.x,obj.y,size.w,size.h);
     poly(ctx,points,ok?'rgba(59,210,179,.35)':'rgba(211,87,88,.35)',color,2.7);
-    if(obj.type==='floor'){ctx.save();ctx.globalAlpha=.68;drawAccentedTile(ctx,obj);ctx.restore();}
+    if(isSurface(obj)){ctx.save();ctx.globalAlpha=.68;drawSurface(ctx,obj);ctx.restore();}
     else {
       ctx.save();ctx.globalAlpha=.52;spriteShape(ctx,obj,r,rec,now,false);ctx.restore();
     }
@@ -547,7 +608,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
   }
   function drawDebugRoutes(ctx,s){
     for(const e of s.items){
-      if(e.type==='floor')continue;
+      if(isSurface(e))continue;
       for(const p of cells(e,'occupy'))poly(ctx,floorPoly(p.x+.045,p.y+.045,.91,.91),null,'#ffbe68bb',.9);
       const size=rotatedSize(e),contact=project(e.x+size.w/2,e.y+size.h/2);flatDisc(ctx,contact.x,contact.y,2.4,1.5,'#efd5ff');
       for(const p of cells(e,'use')){const a=project(p.x+.5,p.y+.5);flatDisc(ctx,a.x,a.y,2.7,1.7,'#d9ffff');}
@@ -564,7 +625,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.item&&hitAlpha(a.rec,a.rect,w)){onPick?.(a.item.id);return;}
       if(a.v&&w.x>=a.rect.x+3&&w.x<=a.rect.x+a.rect.w-3&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onVisitor?.(a.v.id);return;}}
     const x=Math.floor(cell.x),y=Math.floor(cell.y);
-    const onFloor=getState().items.find(e=>e.type==='floor'&&e.x===x&&e.y===y);onPick?.(onFloor?.id??null);
+    const onFloor=getState().items.find(e=>isSurface(e)&&e.x===x&&e.y===y);onPick?.(onFloor?.id??null);
   }
   function zoomTo(n,p,anchor=worldPoint(p)){
     n=clamp(n,.7,1.8);

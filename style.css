@@ -380,6 +380,12 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .back-btn { min-height:29px; padding:3px 9px; margin-bottom:5px; font-size:12px; }
 .floor-swatch { display:block; width:56px; height:38px; margin:2px auto; background:repeating-linear-gradient(28deg,transparent 0 9px,#8595a899 10px 11px),repeating-linear-gradient(-28deg,#99aabd 0 10px,#748491 11px 12px); clip-path:polygon(50% 7%,98% 48%,98% 60%,49% 98%,2% 60%,2% 48%); }
 .floor-swatch.panel-img { width:90px; height:64px; }
+.floor-swatch.path-swatch {
+  background-color:#bfa77d;
+  background-image:repeating-linear-gradient(27deg,transparent 0 8px,#927c61 8px 10px),
+    repeating-linear-gradient(-27deg,#c8ae80 0 14px,#8f7b63 14px 16px,#d1b98c 16px 29px,#907b63 29px 31px);
+}
+.facility-row .floor-swatch,.stock-summary .floor-swatch { width:40px; height:28px; margin:2px; }
 .facility-row {
   display:grid; grid-template-columns:44px 1fr auto; align-items:center; gap:7px; width:100%; min-height:42px;
   margin:0 0 5px; padding:3px 7px; border:1px solid #547a90; border-radius:4px;
@@ -447,6 +453,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #dock button:disabled,.pace button:disabled { opacity:.48; cursor:default; }
 .setup-form,.setup-form label { display:grid; gap:6px; }
 .setup-form { gap:12px; }
+.setup-next { margin:0; color:#c3dadd; font-size:13px; }
 .setup-form label { font-size:14px; color:#e5e8d6; }
 .setup-form input { width:100%; min-width:0; min-height:38px; padding:7px 9px; font-size:16px; }
 .setup-form .btn { min-height:36px; }
@@ -454,6 +461,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .opening-check { display:grid; gap:2px; border:1px solid #76989b; padding:4px 8px; border-radius:4px; background:#183954; }
 .opening-check span { font-size:12px; color:#f0c891; }
 .opening-check.valid span { color:#a8ead0; }
+.check-heading { margin:8px 0 4px; color:#f4d99f; font-size:13px; }
 .opening-figures { gap:0 10px; margin:6px 0 8px; }
 .opening-figures .row { flex-wrap:wrap; gap:0 5px; padding:2px 0; }
 .opening-figures .row strong { margin-left:auto; }
@@ -461,17 +469,33 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #panel[data-page=opening] { width:max(var(--panel-width),min(388px,53cqw)); }
 #panel[data-page=name] { width:clamp(259px,34cqw,370px); }
 .staff-warning { font-size:15px; line-height:1.65; }
-#draftbar:has(.gate-ledger) { width:min(96%,660px); justify-content:space-between; gap:8px; }
-.gate-ledger { display:grid; grid-template-columns:repeat(3,auto); gap:1px 12px; text-align:left; line-height:1.25; }
-.gate-ledger>strong { grid-column:1/-1; color:#ffe0a2; }
+/* The first entrance has no position until the player touches the lot.
+   Reserve the inactive dock's row for its controls so every edge can be tapped. */
+#world-wrap:has(.gate-ledger) { display:grid; grid-template-rows:minmax(0,1fr) auto; }
+#world-wrap:has(.gate-ledger) #world { position:static; grid-row:1; min-height:0; min-width:0; }
+#aquarium:has(.gate-ledger) #dock { display:none; }
+#draftbar:has(.gate-ledger) {
+  position:static; grid-row:2; transform:none; width:100%; max-width:none; border-radius:0;
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; justify-content:normal;
+  gap:clamp(8px,2cqw,26px); align-items:center; padding:8px clamp(10px,2.3cqw,36px);
+  border-width:2px 0 0; background:linear-gradient(180deg,#183951,#102a47);
+}
+.gate-guide { display:grid; gap:3px; }
+.gate-guide strong { color:#ffe0a2; font-size:clamp(14px,1.7cqw,21px); }
+.gate-guide small { color:#d0e4e1; font-size:clamp(11px,1.25cqw,14px); }
+.gate-guide small.invalid { color:#ffbd9b; }
+.gate-ledger { display:grid; grid-template-columns:repeat(3,auto); gap:1px clamp(6px,1.4cqw,16px); line-height:1.4; }
 .gate-ledger div { display:grid; }
-.gate-ledger span,.gate-controls small { font-size:11px; color:#c1dadc; }
+.gate-ledger span { font-size:11px; color:#c1dadc; }
 .gate-ledger b { color:#fff4d9; font-variant-numeric:tabular-nums; }
-.gate-controls { display:grid; justify-items:end; gap:3px; }
-.gate-controls small.invalid { color:#ffbd9b; }
+#draftbar:has(.gate-ledger) .btn { min-height:40px; min-width:44px; }
 @container aquarium-game (max-height:480px) {
   .opening-check { display:flex; align-items:center; justify-content:space-between; gap:3px; }
-  .gate-ledger { gap:1px 8px; }
+  #draftbar:has(.gate-ledger) { padding-block:5px; }
+}
+@container aquarium-game (max-width:620px) {
+  #draftbar:has(.gate-ledger) { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
+  .gate-guide { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 }
 .panel-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .panel-tabs .btn { font-size:clamp(11px,1.6cqw,13px); }

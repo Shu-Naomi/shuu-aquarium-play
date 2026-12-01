@@ -1,5 +1,5 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, landBounds, entrance, walkable, rotatedSize } from './model.js';
+import { CATALOG, W, H, landBounds, entrance, walkable, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 
@@ -29,6 +29,17 @@ function box(ctx, x, y, w, h, color) {
 function rng(seed) {
   let state = seed >>> 0;
   return () => ((state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296);
+}
+function meadowTexture() {
+  const pixels = new Int8Array(128 * 128), rand = rng(14073);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = Math.floor(rand() * 5) - 2;
+  for (let i = 0; i < 320; i++) {
+    const x = Math.floor(rand() * 128), y = Math.floor(rand() * 128);
+    pixels[y * 128 + x] = -6;
+    pixels[((y - 1) & 127) * 128 + ((x + 1) & 127)] = 8;
+    if (i % 3 === 0) pixels[y * 128 + ((x + 2) & 127)] = 6;
+  }
+  return pixels;
 }
 function speckle(ctx, rand, w, h, colors, n, y0 = 0) {
   for (let i = 0; i < n; i++) {
@@ -331,7 +342,6 @@ export function createWalk(canvas,{getState,onExit}) {
     const type=e.type, tank=WATER.has(type), cat=CATALOG[type];
     if(!cat)return;
     let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
-    if(type==='floor')return;
     if(MODULAR.has(type)){drawFixture(e);return;}
     if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
       billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
@@ -418,11 +428,16 @@ export function createWalk(canvas,{getState,onExit}) {
   }
   let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
   let shore=null;
+  const grass = meadowTexture();
+  const mosaic = 1, pathAcross = 2, pathAlong = 3;
   function roomPlanes(state,land,outdoors) {
     if(!backdrop || backdrop.width!==w || backdrop.height!==h){backdrop=g.createImageData(w,h);shore=new Int16Array(w);}
     if(lastState!==state || lastVersion!==state.layoutVersion){
       mapFloor=new Uint8Array(land.w*land.h);
-      for(const e of state.items)if(e.type==='floor')mapFloor[e.y*land.w+e.x]=1;
+      for(const item of state.items){
+        if(CATALOG[item.type]?.layer!=='floor')continue;
+        mapFloor[item.y*land.w+item.x]=item.type==='path' ? (item.rot%2 ? pathAlong : pathAcross) : mosaic;
+      }
       lastState=state;lastVersion=state.layoutVersion;
     }
     if(outdoors)for(let x=0;x<w;x++){
@@ -436,6 +451,7 @@ export function createWalk(canvas,{getState,onExit}) {
       const sx0=-w*.5/focal*z, stepX=rightX*z/focal,stepY=rightY*z/focal;
       let wx=cam.x+dirX*z+rightX*sx0, wy=cam.y+dirY*z+rightY*sx0;
       const shade=Math.min(28,z*1.7);
+      const detail=Math.min(1,4/z);
       for(let col=0,idx=row*w*4;col<w;col++,idx+=4,wx+=stepX,wy+=stepY){
         const bx=Math.floor(wx),by=Math.floor(wy), fx=wx-bx,fy=wy-by;
         const a=Math.floor(fx*48),b=Math.floor(fy*48);
@@ -446,17 +462,14 @@ export function createWalk(canvas,{getState,onExit}) {
           const installed=inside&&mapFloor[by*land.w+bx];
           const tint=((bx*19+by*7)&7)*2;
           const seam=a===0||b===0;
-          if(outdoors&&!inside){
-            // The pier ends at the same grid edge as the management view and collision map.
-            const rowPatch=Math.floor(wy*10);
-            const ripple=(Math.floor(wx*2+rowPatch*.71)*37+rowPatch*113)&63;
-            const glint=ripple<5&&Math.floor(wy*80)%8<2 ? Math.max(0,24-z) : 0;
-            const haze=Math.min(20,z*.8);
-            r=65+haze*.9+glint;gr=107+haze*.7+glint;bl=120+haze*.42+glint;
-          }else if(outdoors&&!installed){
-            const grain=n*.9-shade+tint*.3-(seam?14:0);
-            r=177+grain;gr=175+grain;bl=158+grain;
-          }else if(outdoors&&installed){
+          if(installed===pathAcross||installed===pathAlong){
+            const u=installed===pathAcross?a:b, v=installed===pathAcross?b:a;
+            const row=v>>4, joint=(u+12*(row%2))%24;
+            const mortar=seam || joint===0 || (v%16)===0;
+            const bevel=joint===1 || (v%16)===1;
+            const grain=n*.45*detail-shade+(mortar?-24:bevel?12:0);
+            r=185+grain;gr=171+grain;bl=134+grain;
+          }else if(outdoors&&installed===mosaic){
             // Mirrors the nested blue-and-brass mosaic in the isometric floor sprite.
             const inset=Math.min(a,b,47-a,47-b);
             const gold=inset===4 || (inset>=17&&inset<21);
@@ -465,6 +478,25 @@ export function createWalk(canvas,{getState,onExit}) {
             r=(gold?214:lightBand?139:116)+grain;
             gr=(gold?192:lightBand?166:149)+grain;
             bl=(gold?145:lightBand?176:164)+grain;
+          }else if(outdoors){
+            // The meadow extends beyond the survey boundary. Land purchases move the
+            // walkable boundary only; the scenery and its texture stay in world space.
+            const coastX=(wx-W*.5)/(W*.87), coastY=(wy-H*.5)/(H*.88);
+            const coast=coastX*coastX+coastY*coastY;
+            if(coast>1){
+              const rowPatch=Math.floor(wy*10);
+              const ripple=(Math.floor(wx*2+rowPatch*.71)*37+rowPatch*113)&63;
+              const glint=ripple<5&&Math.floor(wy*80)%8<2 ? Math.max(0,24-z) : 0;
+              const haze=Math.min(20,z*.8);
+              r=65+haze*.9+glint;gr=107+haze*.7+glint;bl=120+haze*.42+glint;
+            }else{
+              const tx=Math.floor(wx*22),ty=Math.floor(wy*22);
+              const blade=grass[(ty&127)*128+(tx&127)];
+              const variation=grass[((ty>>4)&127)*128+((tx>>4)&127)]*.7;
+              const grain=blade*detail+variation-shade*.56;
+              const sand=Math.max(0,(coast-.85)/.15);
+              r=129+grain+sand*52;gr=150+grain+sand*21;bl=111+grain+sand*24;
+            }
           }else{
             const line=seam?-20:(a===1||b===1)?14:0;
             const grain=n*.53+line-shade+tint;
@@ -533,7 +565,7 @@ export function createWalk(canvas,{getState,onExit}) {
     if(!outdoors)backgroundWalls(land);
     const objects=[];
     for(const e of state.items){
-      if(!CATALOG[e.type]||e.type==='floor')continue;
+      if(!CATALOG[e.type]||CATALOG[e.type].layer==='floor')continue;
       const b=bounds(e), x=b.x+b.w*.5,y=b.y+b.h*.5;
       const pt=camera(x,y),r=Math.hypot(b.w,b.h)*.5;
       if(pt.z+r<NEAR || Math.abs(pt.x)>Math.max(0,pt.z)*Math.tan(FOV*.5)+r*2)continue;

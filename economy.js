@@ -23,6 +23,7 @@ export const EQUIPMENT = {
   door: fixture('入場ドア', 100_000, 200, 800, 1, 1, 2.4, { solid: [] }),
   counter: fixture('受付カウンター', 200_000, 1800, 2400, 2, 1, 1.24, { usable: true }),
   floor: fixture('モザイク床', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  path: fixture('石畳の通路', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
   wallTile: fixture('館内の壁', 5000, 50, 200, 1, 1, 2.4),
   tiny: fixture('超小型水槽', 50_000, 1000, 600, 1, 1, .9, { capacity: 4, water: '淡水' }),
   small: fixture('小型水槽', 200_000, 3000, 1200, 2, 1, 1.2, { capacity: 8, water: '淡水' }),
