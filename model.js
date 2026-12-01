@@ -1,9 +1,13 @@
 // The floor, placement geometry, solid cells, visitor access points and drawing height
 // are independent. All cameras and visitors use these world coordinates.
+import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL } from './economy.js';
+
 export const W = 16;
 export const H = 12;
 export const SAVE_KEY = 'shuu-aquarium-game:prototype:1';
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
+export const AQUARIUM_NAME_LIMIT = 24;
+export const STARTING_CAPITAL = INITIAL_CAPITAL;
 
 const LAND = [
   { w: 8, h: 6, price: 0 },
@@ -22,6 +26,7 @@ export function nextExpansion(state) {
 }
 
 export function expandLand(state, expectedLevel) {
+  if (state.setupStage !== 'ready') return '入場ドアを確定してから敷地を広げられるよ。';
   if (state.landLevel !== expectedLevel) return '敷地が更新されたよ。現在の区画を確認してね。';
   const offer = nextExpansion(state);
   if (!offer) return 'すべての区画を開放したよ。';
@@ -42,23 +47,11 @@ export const SPECIES = {
   tetra: { name: 'ネオンテトラ', water: '淡水' }
 };
 
-export const CATALOG = {
-  floor: { name: 'モザイク床', w: 1, h: 1, height: 0, price: 600, upkeep: 0, remove: 100, layer: 'floor', solid: [] },
-  wall: { name: '館内の壁', w: 2, h: 1, height: 2.4, price: 6500, upkeep: 100, remove: 400 },
-  door: { name: 'アーチの出入口', w: 1, h: 1, height: 2.4, price: 12000, upkeep: 200, remove: 800, solid: [] },
-  small: { name: '小型水槽', w: 2, h: 1, height: 1.2, price: 18000, upkeep: 900, remove: 1200, capacity: 8, water: '淡水' },
-  medium: { name: '中型水槽', w: 3, h: 2, height: 1.6, price: 46000, upkeep: 2300, remove: 2800, capacity: 16, water: '海水' },
-  large: { name: '大水槽', w: 4, h: 2, height: 2.2, price: 105000, upkeep: 5200, remove: 6300, capacity: 28, water: '海水' },
-  round: { name: '円形水槽', w: 2, h: 2, height: 1.65, price: 36000, upkeep: 1650, remove: 2200, capacity: 12, water: '海水' },
-  plant: { name: '観葉植物', w: 1, h: 1, height: 1.5, price: 2200, upkeep: 100, remove: 150 },
-  bench: { name: '木製ベンチ', w: 2, h: 1, height: 0.72, price: 5400, upkeep: 120, remove: 300, usable: true },
-  sign: { name: '館内案内板', w: 1, h: 1, height: 1.15, price: 3400, upkeep: 90, remove: 200, usable: true },
-  lamp: { name: 'フロアライト', w: 1, h: 1, height: 1.7, price: 4400, upkeep: 180, remove: 250 },
-  shop: { name: 'ミュージアムショップ', w: 3, h: 2, height: 2.15, price: 56000, upkeep: 2800, remove: 3400, usable: true }
-};
+export const CATALOG = EQUIPMENT;
 
 const rect = (w, h) => Array.from({ length: w * h }, (_, n) => ({ x: n % w, y: Math.floor(n / w) }));
 function accessPoints(def) {
+  if (def === CATALOG.counter) return Array.from({ length: def.w }, (_, x) => ({ x, y: def.h }));
   if (!def.capacity && !def.usable) return [];
   // Both tank faces remain reachable when another exhibit sits against one side.
   const points = [];
@@ -131,13 +124,60 @@ function gridOf(state) {
 export function walkable(state, x, y) {
   return inside(x, y) && gridOf(state)[cellIndex(x, y)] === 0;
 }
-function doorPoint(items) {
-  // A gate that originally bordered the parcel remains a working entrance after expansion.
-  const item = items.find(e => e.type === 'door');
-  return item ? { x: item.x, y: item.y } : null;
+// Turn zero faces into the grounds along local +Y. A former boundary gate
+// keeps its outside approach after expansion while the corridor to the edge is clear.
+const INWARD = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+function validDoor(state, item, grid) {
+  const [dx, dy] = INWARD[item.legacyInward ?? quarterTurn(item.rot || 0)];
+  const inner = { x: item.x + dx, y: item.y + dy };
+  if (!isUnlocked(state, inner.x, inner.y) || grid[cellIndex(inner.x, inner.y)]) return null;
+  const x = item.x - dx, y = item.y - dy;
+  if (!isUnlocked(state, x, y)) return inner;
+  if (edge(state, item.x, item.y) || grid[cellIndex(x, y)]) return null;
+  // Land expansion may move the property line past an old entrance. A winding
+  // approach still works, provided guests can reach the boundary without first
+  // crossing the very door they are trying to enter.
+  const outsideGrid = grid.slice();
+  outsideGrid[cellIndex(item.x, item.y)] = 1;
+  const exterior = search(outsideGrid, cellIndex(x, y));
+  const { w, h } = LAND[state.landLevel];
+  for (let xx = 0; xx < w; xx++) {
+    if (exterior[cellIndex(xx, 0)] !== -1 || exterior[cellIndex(xx, h - 1)] !== -1) return inner;
+  }
+  for (let yy = 1; yy < h - 1; yy++) {
+    if (exterior[cellIndex(0, yy)] !== -1 || exterior[cellIndex(w - 1, yy)] !== -1) return inner;
+  }
+  return null;
+}
+function inspectAccess(state, items, grid) {
+  const result = { door: null, inside: null, counter: null, deskPoint: null };
+  const counters = items.filter(item => item.type === 'counter');
+  for (const gate of items) {
+    if (gate.type !== 'door') continue;
+    const inner = validDoor(state, gate, grid);
+    if (!inner) continue;
+    const door = { x: gate.x, y: gate.y };
+    if (!result.door) { result.door = door; result.inside = inner; }
+    if (!counters.length) break;
+    const area = search(grid, cellIndex(inner.x, inner.y));
+    for (const counter of counters) {
+      const deskPoint = cells(counter, 'use').find(p => isUnlocked(state, p.x, p.y) &&
+        area[cellIndex(p.x, p.y)] !== -1);
+      if (deskPoint) return { door, inside: inner, counter, deskPoint };
+    }
+  }
+  return result;
+}
+const accessCache = new WeakMap();
+export function openingAccess(state) {
+  const cached = accessCache.get(state);
+  if (cached && cached.version === state.layoutVersion && cached.items === state.items) return cached.result;
+  const result = inspectAccess(state, state.items, gridOf(state));
+  accessCache.set(state, { version: state.layoutVersion, items: state.items, result });
+  return result;
 }
 export function entrance(state) {
-  return doorPoint(state.items);
+  return openingAccess(state).door;
 }
 function search(grid, start, goal = -1) {
   const prev = new Int16Array(W * H).fill(-1);
@@ -173,7 +213,7 @@ export function pathTo(state, from, to) {
 }
 
 function defaultItem(id, type, x, y, rot = 0) {
-  const base = { id, type, x, y, rot, level: 1, durability: 100, fish: [] };
+  const base = { id, type, x, y, rot, level: 1, durability: 100, purchasePrice: CATALOG[type].price, fish: [] };
   if (CATALOG[type].capacity) {
     base.quality = 96;
     base.water = CATALOG[type].water;
@@ -184,16 +224,36 @@ function defaultItem(id, type, x, y, rot = 0) {
 export function createGame() {
   return {
     schema: SAVE_VERSION, mapKind: 'player', landLevel: 0,
-    cash: 325000, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 1,
-    items: [], stock: [], reserve: ['tetra', 'clown', 'tang', 'jelly'], visitors: [],
-    staff: [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }],
+    setupStage: 'name', aquariumName: '', hasOpened: false, noStaffAcknowledged: false,
+    cash: 0, debt: 0, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 0,
+    items: [], stock: [], reserve: [], visitors: [],
+    staff: [],
     nextId: 1, layoutVersion: 0, player: { x: 4.5, y: 3.5, angle: -2.0 }
   };
+}
+
+export function nameAquarium(state, input) {
+  if (state.setupStage !== 'name') return '水族館の名称と資本金は設定済みだよ。';
+  const name = typeof input === 'string' ? input.trim() : '';
+  if (!name || name.length > AQUARIUM_NAME_LIMIT || /[\u0000-\u001f\u007f]/.test(name)) {
+    return '水族館の名前を1〜' + AQUARIUM_NAME_LIMIT + '文字で入力してね。';
+  }
+  state.aquariumName = name;
+  state.cash = STARTING_CAPITAL;
+  state.setupStage = 'entrance';
+  return '';
 }
 
 export function createSampleGame() {
   const state = createGame();
   state.mapKind = 'sample';
+  state.aquariumName = '潮音水族館';
+  state.setupStage = 'ready';
+  state.hasOpened = true;
+  state.cash = 325000;
+  state.reserve = ['tetra', 'clown', 'tang', 'jelly'];
+  state.speed = 1;
+  state.staff = [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }];
   state.landLevel = LAND.length - 1;
   state.player = { x: 8.5, y: 7.5, angle: -2.0 };
   function place(type, x, y, rot = 0, fish = []) {
@@ -219,6 +279,8 @@ export function createSampleGame() {
   place('lamp', 10, 9);
   place('lamp', 13, 1);
   for (const [x,y] of [[3,9],[4,9],[7,9],[8,9],[9,9],[10,7],[10,8]]) place('floor', x, y);
+  // Append the desk so all original sample equipment keeps its ID.
+  place('counter', 11, 2);
   return state;
 }
 
@@ -247,6 +309,7 @@ function candidate(state, draft) {
   const src = sourceOf(state, draft);
   if (draft.kind !== 'new' && !src) return { error: '対象の設備が見つからないよ。' };
   const type = src ? src.type : draft.type;
+  if (draft.kind === 'new' && !BUILD_TYPES.includes(type)) return { error: 'この設備は購入できないよ。' };
   if (!Object.hasOwn(CATALOG, type)) return { error: '設備を選んでね。' };
   let items = state.items;
   if (draft.kind === 'move' || draft.kind === 'remove') items = items.filter(e => e.id !== src.id);
@@ -256,6 +319,7 @@ function candidate(state, draft) {
   }
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0));
+  if (item.type === 'door') delete item.legacyInward;
   const footprint = cells(item);
   if (footprint.some(p => !isUnlocked(state, p.x, p.y))) return { error: '設備全体を開放済みの敷地に収めてね。' };
   const rotatingGate = draft.kind === 'move' && src.x === item.x && src.y === item.y;
@@ -272,13 +336,33 @@ function candidate(state, draft) {
 
 function review(state, draft) {
   if (!draft || !['new', 'move', 'remove', 'stock'].includes(draft.kind)) return { error: '操作を選んでね。' };
+  if (state.setupStage === 'name') return { error: '最初に水族館の名前を決めてね。' };
+  if (state.setupStage === 'entrance' && (draft.kind !== 'new' || draft.type !== 'door')) {
+    return { error: '最初に入場ドアを確定してね。' };
+  }
   const proposal = candidate(state, draft);
   if (proposal.error) return proposal;
   const { cost } = buildCost(state, draft);
   if (cost > 0 && state.cash < cost) return { error: '確定に必要な資金が足りないよ。' };
-  const exit = doorPoint(proposal.items);
-  if (!exit && state.visitors.length) return { error: '来館者が退館するまで、出入口を1か所残してね。' };
   const grid = makeGrid(state, proposal.items);
+  const accessAfter = inspectAccess(state, proposal.items, grid);
+  const exit = accessAfter.door;
+  const time = state.minute % 1440;
+  const currentlyTrading = state.hasOpened && !state.bankrupt && time >= 540 && time < 1080 &&
+    openingAccess(state).counter;
+  if (!exit && (state.visitors.length || currentlyTrading)) {
+    return { error: '営業中や来館者の滞在中は、有効な入場ドアを1か所残してね。' };
+  }
+  if (currentlyTrading && !accessAfter.counter) {
+    return { error: '営業中は、入場ドアから歩いて行ける受付を1か所残してね。' };
+  }
+  if (proposal.item?.type === 'door' && !validDoor(state, proposal.item, grid)) {
+    return { error: 'ドアの矢印を敷地の内側に向け、前後に通路を空けてね。' };
+  }
+  if (state.items.some(e => e.type === 'door' && validDoor(state, e, gridOf(state)) &&
+    proposal.items.includes(e) && !validDoor(state, e, grid))) {
+    return { error: '入場ドアの内側と館外への通路を空けてね。' };
+  }
   // Before opening, the director's foot anchors the accessible construction area.
   const start = exit || { x: Math.floor(state.player.x), y: Math.floor(state.player.y) };
   if (grid[cellIndex(start.x, start.y)]) return { error: '人が立っているマスには置けないよ。' };
@@ -321,13 +405,18 @@ export function commitBuild(state, draft) {
   // Purchase outlays are capital investment, only demolition is a current expense.
   state.cash -= cost;
   state.items = proposal.items;
+  if (state.setupStage === 'entrance') {
+    state.setupStage = 'ready';
+    const [dx, dy] = INWARD[proposal.item.rot];
+    state.player = { x: proposal.item.x + .5, y: proposal.item.y + .5, angle: Math.atan2(dy, dx) };
+  }
   state.layoutVersion++;
   return '';
 }
 
 export function salePrice(item) {
   const condition = Math.max(0, Math.min(100, item.durability));
-  return Math.floor(CATALOG[item.type].price * condition / 200);
+  return Math.floor((item.purchasePrice ?? CATALOG[item.type].price) * condition / 200);
 }
 
 export function sellStock(state, id) {
@@ -386,9 +475,34 @@ export function loadGame(storage, key = SAVE_KEY) {
     const state = JSON.parse(raw);
     if (state.schema === 1) {
       // Every v0.1.1 hall used the entire gallery. Preserve its layout, fish, visitors and accounts.
-      state.schema = SAVE_VERSION;
+      state.schema = 2;
       state.landLevel = LAND.length - 1;
       state.mapKind = 'legacy';
+    }
+    if (state.schema === 2) {
+      state.schema = SAVE_VERSION;
+      state.setupStage = 'ready';
+      state.aquariumName = state.mapKind === 'sample' ? '潮音水族館' : 'わたしの水族館';
+      state.noStaffAcknowledged = false;
+      state.debt ??= 0;
+      state.hasOpened = !!(state.monthAdmissions || state.visitors?.length || state.revenue ||
+        state.nextVisitorId > 1 || state.monthlyReport?.visitors || state.monthlyReport?.revenue);
+      for (const e of [...state.items, ...state.stock]) e.purchasePrice ??= V2_PURCHASE_PRICES[e.type] ?? CATALOG[e.type].price;
+      // Older doors had no facing rule. Keep their visuals and choose the working
+      // interior approach from their installation boundary until explicitly edited.
+      const grid = makeGrid(state, state.items);
+      for (const e of state.items.filter(e => e.type === 'door')) {
+        if (validDoor(state, e, grid)) continue;
+        const level = LAND.slice(0, state.landLevel + 1).find(l => e.x < l.w && e.y < l.h &&
+          (e.x === 0 || e.y === 0 || e.x === l.w - 1 || e.y === l.h - 1));
+        if (!level) continue;
+        const turn = INWARD.findIndex(([dx, dy], i) => {
+          const ox = e.x - dx, oy = e.y - dy;
+          return (ox < 0 || oy < 0 || ox >= level.w || oy >= level.h) &&
+            validDoor(state, { ...e, legacyInward: i }, grid);
+        });
+        if (turn >= 0) e.legacyInward = turn;
+      }
     }
     if (state.schema !== SAVE_VERSION || !Number.isInteger(state.landLevel) || !LAND[state.landLevel] ||
         !['player', 'sample', 'legacy'].includes(state.mapKind) || !Array.isArray(state.items) || !Array.isArray(state.stock) ||

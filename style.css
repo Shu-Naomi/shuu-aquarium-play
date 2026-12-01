@@ -442,3 +442,48 @@ button:active:not(:disabled) { filter:brightness(.94); }
   width:max-content; max-width:85%; padding:7px 12px; border:1px solid var(--brass); border-radius:5px;
   background:#102941fa; color:#fff1cc; text-align:center; font-size:13px; pointer-events:none;
 }
+
+#map-name { display:block; max-width:min(28cqw,19em); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#dock button:disabled,.pace button:disabled { opacity:.48; cursor:default; }
+.setup-form,.setup-form label { display:grid; gap:6px; }
+.setup-form { gap:12px; }
+.setup-form label { font-size:14px; color:#e5e8d6; }
+.setup-form input { width:100%; min-width:0; min-height:38px; padding:7px 9px; font-size:16px; }
+.setup-form .btn { min-height:36px; }
+.fare-pair,.opening-checks,.opening-figures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 10px; }
+.opening-check { display:grid; gap:2px; border:1px solid #76989b; padding:4px 8px; border-radius:4px; background:#183954; }
+.opening-check span { font-size:12px; color:#f0c891; }
+.opening-check.valid span { color:#a8ead0; }
+.opening-figures { gap:0 10px; margin:6px 0 8px; }
+.opening-figures .row { flex-wrap:wrap; gap:0 5px; padding:2px 0; }
+.opening-figures .row strong { margin-left:auto; }
+.opening-figures .row:last-child { grid-column:1/-1; border-top:1px solid #998760; color:#ffe2a4; }
+#panel[data-page=opening] { width:max(var(--panel-width),min(388px,53cqw)); }
+#panel[data-page=name] { width:clamp(259px,34cqw,370px); }
+.staff-warning { font-size:15px; line-height:1.65; }
+#draftbar:has(.gate-ledger) { width:min(96%,660px); justify-content:space-between; gap:8px; }
+.gate-ledger { display:grid; grid-template-columns:repeat(3,auto); gap:1px 12px; text-align:left; line-height:1.25; }
+.gate-ledger>strong { grid-column:1/-1; color:#ffe0a2; }
+.gate-ledger div { display:grid; }
+.gate-ledger span,.gate-controls small { font-size:11px; color:#c1dadc; }
+.gate-ledger b { color:#fff4d9; font-variant-numeric:tabular-nums; }
+.gate-controls { display:grid; justify-items:end; gap:3px; }
+.gate-controls small.invalid { color:#ffbd9b; }
+@container aquarium-game (max-height:480px) {
+  .opening-check { display:flex; align-items:center; justify-content:space-between; gap:3px; }
+  .gate-ledger { gap:1px 8px; }
+}
+.panel-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.panel-tabs .btn { font-size:clamp(11px,1.6cqw,13px); }
+#panel:has(.price-table) { width:max(var(--panel-width),min(370px,52cqw)); }
+.price-table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+.price-table th,.price-table td { padding:4px 2px; border-bottom:1px solid #4c6c7b; }
+.price-table th { text-align:left; font-weight:650; }
+.price-table thead { color:#f8d998; }
+.price-table td,.price-table th:nth-child(n+2) { text-align:right; white-space:nowrap; }
+
+#venue-title { display:block; max-width:clamp(5.6em,12.4cqw,10.2em); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.animal-offer { display:flex; justify-content:space-between; gap:8px; }
+.animal-offer span { display:grid; text-align:left; }
+.animal-offer small { color:#c4dedf; }

@@ -1,5 +1,7 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
-import { CATALOG, cells, entrance, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
+import { CATALOG, cells, openingAccess, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
+import { monthlyPayroll } from './economy.js';
+import { settleMonthlyLoan } from './operations.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -29,30 +31,51 @@ export function dateParts(value) {
   };
 }
 
-const readinessByLayout = new WeakMap();
-
 export function openingReadiness(state) {
-  const cached = readinessByLayout.get(state);
-  if (cached?.version === state.layoutVersion && cached?.items === state.items) return cached.reason;
-  const gate = entrance(state);
-  let reason = '';
-  if (!gate) {
-    reason = '出入口を設置してね。';
-  } else {
-    const tanks = exhibits(state);
-    if (!tanks.length) reason = '展示用の水槽を設置してね。';
-    else if (!tanks.some(tank => cells(tank, 'use').some(point =>
-      sameCell(point, gate) || pathTo(state, gate, point).length > 0))) {
-      reason = '出入口から水槽までの通路を確保してね。';
-    }
+  const access = openingAccess(state);
+  if (!access.door) return '敷地の外から入れる入場ドアと、その内側に通路が必要だよ。';
+  if (!access.counter) return '入場ドアから受付カウンターの正面まで通れるように配置してね。';
+  return '';
+}
+
+export function openingChecklist(state) {
+  const access = openingAccess(state), tanks = exhibits(state);
+  const upkeep = monthlyUpkeep(state), payroll = monthlyPayroll(state);
+  return { door: !!access.door, counter: !!access.counter, tanks: tanks.length,
+    fish: tanks.reduce((n, tank) => n + tank.fish.length, 0), staff: state.staff.length,
+    cash: state.cash, upkeep, payroll, fixed: upkeep + payroll };
+}
+
+export function startBusiness(state, acceptNoStaff = false) {
+  if (state.bankrupt) return 'この水族館の経営は終了したよ。';
+  if (state.hasOpened) return 'この水族館は開館済みだよ。';
+  const reason = openingReadiness(state);
+  if (reason) return reason;
+  if (!state.staff.length && !state.noStaffAcknowledged) {
+    if (!acceptNoStaff) return 'no-staff';
+    state.noStaffAcknowledged = true;
   }
-  readinessByLayout.set(state, { version: state.layoutVersion, items: state.items, reason });
-  return reason;
+  state.hasOpened = true;
+  state.speed = 1;
+  return '';
+}
+
+export function setAdmission(state, adult, child) {
+  if (![adult, child].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    return '入場料は0円以上の整数で入力してね。';
+  }
+  state.admission = adult;
+  state.childAdmission = child;
+  return '';
+}
+
+export function visitorSatisfaction(state) {
+  return state.ratedVisits ? Math.round(state.visitScoreTotal / state.ratedVisits) : null;
 }
 
 export function isOpen(state) {
   const m = state.minute % DAY;
-  return !state.bankrupt && m >= OPEN && m < CLOSE && !openingReadiness(state);
+  return state.hasOpened && !state.bankrupt && m >= OPEN && m < CLOSE && !openingReadiness(state);
 }
 
 // The optional future activities share this same clock; their speed factor is provisional.
@@ -63,10 +86,15 @@ export function timeRate(mode = 'management') {
 function initialize(state) {
   state.clockFraction ??= 0;
   state.admission ??= 1200;
+  state.childAdmission ??= 600;
   state.monthAdmissions ??= 0;
   state.nextVisitorId ??= 1;
   state.nextIncidentMinute ??= (Math.floor(state.minute / DAY) + 3) * DAY + 14 * 60;
   state.upkeepRemainder ??= 0;
+  state.payrollRemainder ??= 0;
+  state.monthPayroll ??= 0;
+  state.ratedVisits ??= 0;
+  state.visitScoreTotal ??= 0;
   state.revenue ??= 0;
   state.expenses ??= 0;
   state.profit ??= 0;
@@ -87,7 +115,7 @@ function exhibits(state) {
 
 function route(state, v, destination) {
   const start = foot(v);
-  if (!walkable(state, destination.x, destination.y)) return false;
+  if (!destination || !walkable(state, destination.x, destination.y)) return false;
   const steps = pathTo(state, start, destination);
   if (!steps.length && !sameCell(start, destination)) return false;
   // A changed layout may catch a visitor between two cells. First return
@@ -104,8 +132,14 @@ function leave(state, v) {
   v.emotion = '';
   v.path = [];
   v.destination = null;
-  const gate = entrance(state);
-  if (gate) route(state, v, gate);
+  const { door, inside } = openingAccess(state);
+  if (door && route(state, v, inside) && !sameCell(inside, door)) {
+    v.path.push(door);
+    v.destination = door;
+  } else {
+    // A migrated, already admitted guest may still need to leave via an old gate.
+    for (const gate of state.items.filter(e => e.type === 'door')) if (route(state, v, gate)) break;
+  }
 }
 
 function approachExhibit(state, v, tank) {
@@ -133,6 +167,20 @@ function chooseExhibit(state, v) {
   return false;
 }
 
+function recordExperience(v, score) {
+  v.scoreSum = (v.scoreSum ?? 0) + score;
+  v.scoreCount = (v.scoreCount ?? 0) + 1;
+}
+
+function emptyHall(state, v) {
+  v.phase = 'watch';
+  v.targetId = null;
+  v.watchUntil = state.minute + 9;
+  v.emotion = '…';
+  v.thought = '受付を通ったけど、見られる展示がまだないよ。';
+  recordExperience(v, 15);
+}
+
 function beginWatching(state, v) {
   const tank = state.items.find(item => item.id === v.targetId);
   if (!tank) {
@@ -150,7 +198,7 @@ function beginWatching(state, v) {
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
   if (!count) {
     v.emotion = '…';
-    v.thought = 'この水槽には、これからどんな魚が来るのかな。';
+    v.thought = '空の水槽だったよ。次は泳いでいる魚を見たいな。';
   } else if (neighbours >= 3) {
     v.emotion = '!';
     v.thought = 'ここは人が集まってるね。少し横から見てみよう。';
@@ -167,6 +215,7 @@ function beginWatching(state, v) {
     v.emotion = '♪';
     v.thought = '魚が向きを変えると、うろこの色まで変わって見える！';
   }
+  recordExperience(v, !count ? 30 : neighbours >= 3 ? 64 : 90);
   faceExhibit(v, tank);
 }
 
@@ -177,23 +226,56 @@ function faceExhibit(v, tank) {
   v.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'east' : 'west') : (dy > 0 ? 'south' : 'north');
 }
 
-function admit(state) {
-  const gate = entrance(state);
-  if (!gate || state.visitors.length >= MAX_VISITORS || !walkable(state, gate.x, gate.y)) return null;
+function routeToReception(state, v) {
+  const {door, inside, deskPoint} = openingAccess(state);
+  if (!door || !deskPoint) return false;
+  if (!sameCell(foot(v), door)) return route(state, v, deskPoint);
+  if (!route(state, v, inside)) return false;
+  const toDesk = pathTo(state, inside, deskPoint);
+  if (!toDesk.length && !sameCell(inside, deskPoint)) return false;
+  v.path.push(...toDesk);
+  v.destination = deskPoint;
+  return true;
+}
+
+function admit(state, skin) {
+  const {door: gate, deskPoint} = openingAccess(state);
+  if (!gate || !deskPoint || state.visitors.length >= MAX_VISITORS) return null;
   const id = state.nextVisitorId++;
   const v = {
     id, x: gate.x + 0.5, y: gate.y + 0.5, prevX: gate.x + 0.5, prevY: gate.y + 0.5,
-    skin: (id * 3) % 8, direction: 'south', phase: 'walk', emotion: '', thought: '',
+    skin, direction: 'south', phase: 'reception', emotion: '', thought: '',
     gait: id / 17, views: 0, viewed: [], path: [], destination: null,
     targetId: null, watchUntil: 0, layoutVersion: state.layoutVersion ?? 0
   };
-  if (!chooseExhibit(state, v)) return null;
+  if (!routeToReception(state, v)) return null;
+  // The visitor pays the price offered at the entrance after reaching the desk.
+  v.ticket = skin === 2 || skin === 6 ? state.childAdmission : state.admission;
   state.visitors.push(v);
-  state.cash += state.admission;
-  state.revenue += state.admission;
-  state.profit += state.admission;
-  state.monthAdmissions++;
   return v;
+}
+
+function payAtReception(state, v) {
+  state.cash += v.ticket;
+  state.revenue += v.ticket;
+  state.profit += v.ticket;
+  state.monthAdmissions++;
+  if (!chooseExhibit(state, v)) emptyHall(state, v);
+}
+
+function tryArrival(state) {
+  const slot = Math.floor((state.minute - OPEN) / 16);
+  const skin = (slot * 3) % 8, child = skin === 2 || skin === 6;
+  const fare = child ? state.childAdmission : state.admission;
+  const exhibitsFish = exhibits(state).some(tank => tank.fish.length);
+  // Unstaffed guests can pay for themselves. A bare hall and slower reception
+  // draw fewer visitors; each visitor group also responds to its own ticket price.
+  const staffed = state.staff.some(s => s.role === '受付係');
+  const appeal = (exhibitsFish ? 1 : .35) * (staffed ? 1 : .65);
+  const reference = child ? 600 : 1200;
+  const probability = appeal * Math.min(1, reference / Math.max(1, fare));
+  const roll = ((slot * 37 + 11) % 101 + .5) / 101;
+  if (roll < probability) admit(state, skin);
 }
 
 export function bootstrapVisitors(state) {
@@ -202,9 +284,14 @@ export function bootstrapVisitors(state) {
   state.visitorsBootstrapped = true;
   if (!isOpen(state) || state.visitors.length) return;
   for (let n = 0; n < 6; n++) {
-    const v = admit(state);
+    const v = admit(state, (state.nextVisitorId * 3) % 8);
     if (!v) break;
-    // Opening tableau: actual reachable positions on the same routes used for new arrivals.
+    // Sample guests have already crossed reception before the camera appears.
+    v.prevX = v.x = v.destination.x + .5;
+    v.prevY = v.y = v.destination.y + .5;
+    v.path = [];
+    payAtReception(state, v);
+    if (v.phase !== 'walk') continue;
     const steps = v.path.length;
     const travelled = n < 3 ? steps : Math.floor(steps * (n - 2) / 4);
     if (travelled) {
@@ -225,6 +312,11 @@ export function syncVisitorRoutes(state) {
       leave(state, v);
       continue;
     }
+    if (v.phase === 'reception') {
+      if (!routeToReception(state, v)) leave(state, v);
+      continue;
+    }
+    if (v.phase === 'watch' && !v.targetId) continue;
     const tank = state.items.find(item => item.id === v.targetId);
     const reachable = tank && v.destination && cells(tank, 'use').some(c => sameCell(c, v.destination))
       && route(state, v, v.destination);
@@ -240,6 +332,7 @@ export function syncVisitorRoutes(state) {
 function stepVisitor(state, v) {
   v.prevX = v.x;
   v.prevY = v.y;
+  if (v.phase !== 'exit' && !isOpen(state)) leave(state, v);
   if (v.phase === 'watch') {
     if (state.minute >= v.watchUntil) {
       if (v.views >= 1 + v.id % 3 || !chooseExhibit(state, v)) leave(state, v);
@@ -267,8 +360,16 @@ function stepVisitor(state, v) {
     }
   }
   if (v.path.length) return true;
-  if (v.phase === 'exit') return !v.destination || !sameCell(foot(v), v.destination);
-  beginWatching(state, v);
+  if (v.phase === 'exit') {
+    if (!v.destination || !sameCell(foot(v), v.destination)) return true;
+    if (v.scoreCount) {
+      state.visitScoreTotal += Math.round(v.scoreSum / v.scoreCount);
+      state.ratedVisits++;
+    }
+    return false;
+  }
+  if (v.phase === 'reception') payAtReception(state, v);
+  else beginWatching(state, v);
   return true;
 }
 
@@ -285,16 +386,24 @@ function closeDoors(state) {
   const cost = Math.floor(numerator / days);
   state.upkeepRemainder = numerator % days;
   expense(state, cost);
+  const wages = state.payrollRemainder + monthlyPayroll(state);
+  const paid = Math.floor(wages / days);
+  state.payrollRemainder = wages % days;
+  state.monthPayroll += paid;
+  expense(state, paid);
   for (const v of state.visitors) leave(state, v);
 }
 
 function closeMonth(state) {
   const last = dateParts(state.minute - 1);
+  const loanPayment = settleMonthlyLoan(state);
   state.monthlyReport = {
     year: last.year, month: last.month, revenue: state.revenue, expenses: state.expenses,
-    profit: state.profit, cash: state.cash, visitors: state.monthAdmissions
+    profit: state.profit, cash: state.cash, visitors: state.monthAdmissions,
+    payroll: state.monthPayroll, loanPayment, debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
+  state.monthPayroll = state.payrollRemainder = state.ratedVisits = state.visitScoreTotal = 0;
   if (state.cash >= 0) return '';
   state.bankrupt = true;
   return '月末決算後の現金残高が不足し、営業を終了した。保存済みの記録は残るよ。';
@@ -309,8 +418,10 @@ function inspectEquipment(state) {
   const cost = tank ? Math.max(600, Math.round(CATALOG[tank.type].upkeep * 0.12)) : 650;
   const what = tank ? CATALOG[tank.type].name + 'の循環ポンプ' : '館内の配電盤';
   expense(state, cost);
+  const inHouse = state.staff.some(person => ['整備員', '設備管理員'].includes(person.role));
+  const charge = inHouse ? '設備担当が点検。部品代' : '外部業者に点検を依頼。緊急点検費';
   state.lastEvent = { type: 'inspection', minute: state.minute, cost,
-    message: what + 'に異常を検知。緊急点検を完了し、' + cost.toLocaleString('ja-JP') + '円を計上した。' };
+    message: what + 'に異常を検知。' + charge + cost.toLocaleString('ja-JP') + '円を計上した。' };
   return state.lastEvent.message;
 }
 
@@ -320,7 +431,7 @@ function tick(state) {
   if (minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
   if (state.bankrupt) return report;
   if (minuteOfDay === CLOSE) closeDoors(state);
-  if ((minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) admit(state);
+  if ((minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
   if (state.visitors.length) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));
@@ -330,8 +441,8 @@ function tick(state) {
 }
 
 export function advance(state, deltaMinutes, { stopOnEvent = false } = {}) {
+  if (!state.hasOpened || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
   initialize(state);
-  if (!(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
   const start = state.minute + state.clockFraction;
   const amount = state.clockFraction + deltaMinutes;
   const whole = Math.floor(amount + EPSILON);

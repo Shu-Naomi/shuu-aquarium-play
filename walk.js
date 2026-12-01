@@ -1,11 +1,13 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, entrance, walkable, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 
 const EYE = 1.18;
 const NEAR = 0.065;
 const FOV = Math.PI * 0.39;
-const WATER = new Set(['small', 'medium', 'large', 'round']);
+const WATER = new Set(['tiny','small', 'medium', 'large', 'round']);
+const MODULAR = new Set(fixtureKinds);
 const TAU = Math.PI * 2;
 
 function surface(w, h) {
@@ -232,7 +234,7 @@ export function createWalk(canvas,{getState,onExit}) {
         const bottom=btmL+(btmR-btmL)*t;
         cg.drawImage(picture,Math.floor(left+(right-left)*t),Math.floor(y),1,Math.ceil(bottom-y),u,0,1,dest.height);
       }
-      if(WATER.has(kind)){beds[kind]=dest;tankCache.clear();}
+      if(WATER.has(kind)){beds[kind]=dest;if(kind==='small')beds.tiny=dest;tankCache.clear();}
       else textures[kind]=dest;
     };
     picture.src=new URL('./assets/'+assetOf(kind)+'.webp',import.meta.url).href;
@@ -285,12 +287,55 @@ export function createWalk(canvas,{getState,onExit}) {
     const tex=tankTexture(beds,e,sec,side,old?.tex);
     tankCache.set(key,{stamp,tex,fish:e.fish?.length});return tex;
   }
+  // A horizontal textured face projects to a trapezoid; split it along one diagonal.
+  function fixtureTop(corners,z,texture){
+    const cameraPoints=corners.map(([x,y])=>camera(x,y));
+    if(cameraPoints.some(p=>p.z<NEAR)){
+      clippedPoly(corners,z,'#a7afa2');
+      return;
+    }
+    const pts=cameraPoints.map(p=>[sx(p),sy(p,z)]);
+    for(const opposite of [false,true]){
+      const a=pts[opposite?2:0],b=pts[opposite?3:1],c=pts[opposite?1:3];
+      g.save();g.beginPath();g.moveTo(...a);g.lineTo(...b);g.lineTo(...c);g.closePath();g.clip();
+      g.transform((b[0]-a[0])/texture.width,(b[1]-a[1])/texture.width,
+        (c[0]-a[0])/texture.height,(c[1]-a[1])/texture.height,a[0],a[1]);
+      if(opposite){g.translate(texture.width,texture.height);g.scale(-1,-1);}
+      g.drawImage(texture,0,0);g.restore();
+    }
+  }
+  function drawFixture(e){
+    const def=CATALOG[e.type], turn=e.rot||0;
+    const point=(x,y)=>{
+      switch(turn){
+        case 1: return [e.x+def.h-y,e.y+x];
+        case 2: return [e.x+def.w-x,e.y+def.h-y];
+        case 3: return [e.x+y,e.y+def.w-x];
+        default: return [e.x+x,e.y+y];
+      }
+    };
+    // Countertop, ticket register, awnings and signs use the same geometry in both cameras.
+    for(const part of fixtureGeometry(e.type)){
+      const {x,y,z,w,d,h:height,faces}=part, top=z+height;
+      const corners=[point(x,y),point(x+w,y),point(x+w,y+d),point(x,y+d)];
+      const materials=[faces.back,faces.side,faces.front,faces.side];
+      for(let i=0;i<4;i++){
+        const a=corners[i],b=corners[(i+1)%4];
+        const facing=(b[1]-a[1])*(cam.x-a[0])-(b[0]-a[0])*(cam.y-a[1]);
+        if(facing>0)panel(b,a,z,top,materials[i]);
+      }
+      if(eye>top)fixtureTop(corners,top,faces.top);
+    }
+  }
   function drawBlock(e){
     const type=e.type, tank=WATER.has(type), cat=CATALOG[type];
     if(!cat)return;
     let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
     if(type==='floor')return;
-    if(type==='plant'||type==='lamp'){billboard(x+bw*.5,y+bh*.5,z,type==='plant'?.9:.47,sprites[type]); return;}
+    if(MODULAR.has(type)){drawFixture(e);return;}
+    if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
+      billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
+    }
     if(type==='sign'){const inset=.18;x+=inset;y+=inset;bw-=inset*2;bh-=inset*2;z=1.04;}
     if(type==='bench'){
       const across=e.rot%2===0;
@@ -326,7 +371,8 @@ export function createWalk(canvas,{getState,onExit}) {
       panel([b[0]-tangent[0]*.075,b[1]-tangent[1]*.075],b,0,2.24,null,1,'#bb9966');
       panel(a,b,2.02,2.24,textures.door);return;
     }
-    const gap=tank?.04:type==='wall'?0:.055;
+    const wall=type==='wall'||type==='wallTile';
+    const gap=tank?.04:wall?0:.055;
     x+=gap;y+=gap;bw-=2*gap;bh-=2*gap;
     const pts=type==='round'
       ? Array.from({length:18},(_,i)=>[x+bw*(.5+.5*Math.cos(i/18*TAU)),y+bh*(.5+.5*Math.sin(i/18*TAU))])
@@ -355,7 +401,7 @@ export function createWalk(canvas,{getState,onExit}) {
         panel(b,a,0,z,textures[face]||textures.shop);
       }else{
         const tex=textures[type]||textures.wall;
-        panel(a,b,0,z,tex,type==='wall'?Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]))):1);
+        panel(a,b,0,z,tex,wall?Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]))):1);
       }
     }
     if(eye>z)clippedPoly(pts,z,tank?'#72cbd3':type==='bench'?'#cfa575':'#819aa0');

@@ -6,11 +6,12 @@ const releaseCache = cachePrefix + APP_VERSION + ':' + BUILD_ID;
 const indexURL = new URL('index.html', scope).href;
 const graphics = [
   'small', 'medium', 'large', 'round', 'plant', 'bench', 'sign', 'lamp',
-  'shop', 'wall', 'door', 'bench-back', 'sign-back', 'shop-back'
+  'shop', 'wall', 'door', 'bench-back', 'sign-back', 'shop-back', 'wall-tile'
 ];
 const shell = [
   'index.html', 'style.css', 'app.js', 'model.js', 'simulation.js', 'scene.js',
   'life-art.js', 'walk.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
+  'economy.js', 'operations.js', 'fixture-art.js', 'livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
   ...graphics.map(name => 'assets/' + name + '.webp')
 ];

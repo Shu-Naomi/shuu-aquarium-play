@@ -14,9 +14,9 @@
   <div id="landscape-stage">
   <main id="aquarium" aria-label="潮音水族館 経営画面">
     <header id="hud" aria-label="水族館の経営状況">
-      <div class="identity" aria-label="潮音水族館">
+      <div class="identity" aria-labelledby="venue-title">
         <span class="sprite icon-whale" aria-hidden="true"></span>
-        <div class="identity-type"><strong>潮音水族館</strong><span lang="en">SHIONE AQUARIUM</span></div>
+        <div class="identity-type"><strong id="venue-title">潮音水族館</strong><span id="venue-subtitle" lang="en">SHIONE AQUARIUM</span></div>
       </div>
       <div class="hud-cell calendar">
         <div><span class="sprite icon-calendar" aria-hidden="true"></span><span id="date">1年 1月1日</span></div>
@@ -38,7 +38,7 @@
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備や来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
       <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="水族館の切替" title="水族館の切替"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><small id="app-version" aria-label="ゲームバージョン"></small></div>
-      <button id="start-building" type="button" class="btn primary" data-action="build" hidden>更地から建築する</button>
+      <button id="start-building" type="button" class="btn primary" data-action="setup" hidden>館名を決める</button>
       <div class="map-tools toolbar" aria-label="表示と保存">
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
         <button type="button" data-action="zoom-in" aria-label="拡大" title="拡大"><span class="sprite icon-zoom-in"></span></button>

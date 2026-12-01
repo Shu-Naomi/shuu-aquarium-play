@@ -1,22 +1,26 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, walkable, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { fixtureKinds, fixtureSprite } from './fixture-art.js';
 
 const HALF_W=36, HALF_H=15;
-const tankTypes=new Set(['small','medium','large','round']);
-const equipmentTypes=Object.keys(CATALOG).filter(type=>type!=='floor');
+const tankTypes=new Set(['tiny','small','medium','large','round']);
+const modular=new Set(fixtureKinds);
+const baseArt={tiny:'small',plantSmall:'plant',plantLarge:'plant',wallTile:'wall-tile'};
 const rearViews=new Set(['bench','sign','shop']);
-const assetTypes=[...equipmentTypes,...Array.from(rearViews,type=>type+'-back')];
+const thumbnailURLs=new Map();
 
 // Slope (dy/dx in original image pixels) of a rim, shelf, seat or plinth.
 // The cylinder has no privileged front edge; its horizontal ellipse stays level.
 const edgeSlope={
   small:.237,medium:.217,large:.167,shop:.135,'shop-back':.085,
   bench:.295,'bench-back':.212,sign:.125,'sign-back':.137,
-  wall:.297,door:.202,plant:.347,lamp:.307
+  wall:.297,'wall-tile':.297,door:.202,plant:.347,lamp:.307
 };
 export function equipmentArtKey(type,rot=0){
   const turn=positiveRotation(rot);
+  if(modular.has(type))return type+'-'+turn;
+  if(baseArt[type])return baseArt[type];
   // Local +Y faces us on turns 0 and 3. The other two expose the rear.
   return (turn===1||turn===2)&&rearViews.has(type)?type+'-back':type;
 }
@@ -32,6 +36,12 @@ for(const type of Object.keys(CATALOG)){
 }
 export function equipmentView(type,rot=0){
   return viewsByType.get(type)[positiveRotation(rot)];
+}
+export function equipmentAsset(type,rot=0){
+  const key=equipmentArtKey(type,rot);
+  if(!modular.has(type))return new URL('./assets/'+key+'.webp',import.meta.url).href;
+  if(!thumbnailURLs.has(key))thumbnailURLs.set(key,fixtureSprite(type,positiveRotation(rot)).toDataURL());
+  return thumbnailURLs.get(key);
 }
 // Coordinates are local to the sprite before its translation onto the floor.
 export function equipmentPoint(view,x,y,width){
@@ -167,12 +177,14 @@ function backdrop(w,h){
   return c;
 }
 const artSpec={
+  tiny:{width:.88,fy:.36,slope:.27,amp:.075,range:[.08,.60]},
   small:{width:.99,fy:.36,slope:.27,amp:.075,range:[.08,.60]},
   medium:{width:1.08,fy:.37,slope:.24,amp:.085,range:[.08,.82]},
   large:{width:1.18,fy:.4,slope:.2,amp:.14,range:[.08,.87]},
   round:{width:.72,fy:.52,slope:0,amp:.12,range:[.12,.88]},
   shop:{width:1.10},plant:{width:.92},bench:{width:.96},sign:{width:.56},
-  lamp:{width:.32},wall:{width:1.02},door:{width:1.11}
+  lamp:{width:.32},wall:{width:1.02},wallTile:{width:1.02},door:{width:1.11},
+  plantSmall:{width:.56},plantLarge:{width:1.18},trash:{width:.56}
 };
 function itemRect(e,record){
   const {w,h}=rotatedSize(e);
@@ -180,7 +192,7 @@ function itemRect(e,record){
   const view=equipmentView(e.type,e.rot);
   const sw=(w+h)*HALF_W*(artSpec[e.type]?.width??1);
   const image=record?.image;
-  const sh=image?.naturalWidth?sw*image.naturalHeight/image.naturalWidth:sw*.78;
+  const sh=image?.width?sw*image.height/image.width:sw*.78;
   const top=record?.bounds?sw*record.bounds.top:-Math.abs(view.shear)*sw/2;
   const bottom=record?.bounds?sw*record.bounds.bottom:sh+Math.abs(view.shear)*sw/2;
   // Both a mirrored and an unmirrored image rest on the same footprint.
@@ -210,7 +222,7 @@ function drawTankLife(g,e,rect,now){
   const xp=x=>x*w;
   if(e.type!=='round'){
     // The rectangular water plane has its own narrow quadrilateral under the tank's rim.
-    const wide=e.type==='small'?.22:e.type==='medium'?.12:.065;
+    const wide=(e.type==='small'||e.type==='tiny')?.22:e.type==='medium'?.12:.065;
     const startX=e.type==='small'?.4:.17;
     const rightY=e.type==='large'?.22:e.type==='medium'?.25:.27;
     g.save();
@@ -260,12 +272,12 @@ function drawAccentedTile(g,e){
   tile(g,e.x+.35,e.y+.35,.30,.30,'#ddc594');tile(g,e.x+.43,e.y+.43,.14,.14,'#578299');
 }
 function spriteShape(g,e,rect,record,t,life=true){
-  if(!record?.image?.naturalWidth){placeholder(g,e);return;}
+  if(!record?.image?.width){placeholder(g,e);return;}
   const {view,w,spriteHeight}=rect;
   const origin=equipmentPoint(view,0,0,w),sign=view.flip?-1:1;
   g.save();g.transform(sign,sign*view.shear,0,1,rect.x+origin.x,rect.originY+origin.y);
   g.drawImage(record.image,0,0,w,spriteHeight);
-  if(e.type==='wall')drawWallFitting(g,e,rect);
+  if(e.type==='wall'||e.type==='wallTile')drawWallFitting(g,e,rect);
   if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
   if(life&&e.type==='lamp')glow(g,w/2,spriteHeight*.23,18,19,'rgba(255,222,149,.38)');
   g.restore();
@@ -305,30 +317,47 @@ function hitAlpha(record,rect,p){
   return record.mask[y*record.mw+x]>65;
 }
 function fetchArt() {
-  const result={};
-  for(const type of assetTypes){
-    const img=new Image(),record={image:img};result[type]=record;
-    img.onload=()=>{
-      const c=document.createElement('canvas');c.width=96;c.height=clamp(Math.round(96*img.height/img.width),24,240);const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,c.width,c.height);
-      const rgba=g.getImageData(0,0,c.width,c.height).data;
-      const mask=new Uint8Array(c.width*c.height),aspect=img.naturalHeight/img.naturalWidth;
-      const sourceShear=edgeSlope[type]===undefined?0:HALF_H/HALF_W-edgeSlope[type];
-      let top=Infinity,bottom=-Infinity;
-      for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
-        const index=y*c.width+x;
-        mask[index]=rgba[index*4+3];
-        if(mask[index]<=16)continue;
-        // Bounds in units of sprite width. Mirroring after calibration leaves Y intact.
-        const left=(x/c.width-.5)*sourceShear,right=((x+1)/c.width-.5)*sourceShear;
-        top=Math.min(top,y/c.height*aspect+Math.min(left,right));
-        bottom=Math.max(bottom,(y+1)/c.height*aspect+Math.max(left,right));
-      }
-      if(Number.isFinite(top))record.bounds={top,bottom};
-      Object.assign(record,{mask,mw:c.width,mh:c.height});
-    };
-    img.src=new URL('./assets/'+type+'.webp',import.meta.url).href;
+  const records=new Map();
+  let revision=0;
+  function measure(record,key) {
+    const img=record.image,c=document.createElement('canvas');
+    c.width=96;c.height=clamp(Math.round(96*img.height/img.width),24,240);
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0,c.width,c.height);
+    const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+    const mask=new Uint8Array(c.width*c.height),aspect=img.height/img.width;
+    const shear=edgeSlope[key]===undefined?0:HALF_H/HALF_W-edgeSlope[key];
+    let top=Infinity,bottom=-Infinity;
+    for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+      const index=y*c.width+x;
+      mask[index]=rgba[index*4+3];
+      if(mask[index]<=16)continue;
+      const left=(x/c.width-.5)*shear,right=((x+1)/c.width-.5)*shear;
+      top=Math.min(top,y/c.height*aspect+Math.min(left,right));
+      bottom=Math.max(bottom,(y+1)/c.height*aspect+Math.max(left,right));
+    }
+    if(Number.isFinite(top))record.bounds={top,bottom};
+    Object.assign(record,{mask,mw:c.width,mh:c.height});
+    revision++;
   }
-  return result;
+  return {
+    get revision(){return revision;},
+    get(type,rot){
+      const key=equipmentArtKey(type,rot);
+      if(!records.has(key)){
+        const record={};records.set(key,record);
+        if(modular.has(type)){
+          record.image=fixtureSprite(type,positiveRotation(rot));
+          measure(record,key);
+        }else{
+          record.image=new Image();
+          record.image.onload=()=>measure(record,key);
+          record.image.src=equipmentAsset(type,rot);
+        }
+      }
+      return records.get(key);
+    }
+  };
 }
 function overlap(a,b){return a.x+a.w>b.x&&b.x+b.w>a.x&&a.y+a.h>b.y&&b.y+b.h>a.y;}
 function drawOrder(entries){
@@ -401,7 +430,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     // Frame the high rear tank and the shop at the front of the promenade at 1×.
     // Camera the empty pier tightly; after building, leave room for the tallest rear sprite.
     if(!finished){
-      const loaded=assetTypes.reduce((count,type)=>count+Number(Boolean(assets[type].bounds)),0);
+      const loaded=assets.revision;
       if(framedState!==state||framedVersion!==state.layoutVersion||framedAssets!==loaded){
         plotTop=-3.5*HALF_H;
         for(const e of state.items){
@@ -423,7 +452,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     return cam;
   }
   function objectRecord(item){
-    return assets[equipmentArtKey(item.type,item.rot)];
+    return item.type==='floor'?null:assets.get(item.type,item.rot);
   }
   function draw(t){
     measure();if(width<3||height<3)return;
@@ -496,6 +525,15 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       ctx.save();ctx.globalAlpha=.52;spriteShape(ctx,obj,r,rec,now,false);ctx.restore();
     }
     for(const p of points){ctx.fillStyle='#164555';ctx.fillRect(p.x-3,p.y-3,6,6);ctx.fillStyle=color;ctx.fillRect(p.x-2,p.y-2,4,4);}
+    if(obj.type==='door'&&d.kind!=='remove'){
+      // Inward travel is local +Y. Keep the arrow beyond the door so its jambs never hide it.
+      const directions=[[0,1],[-1,0],[0,-1],[1,0]];
+      const [dx,dy]=directions[positiveRotation(obj.rot)];
+      const cx=obj.x+.5,cy=obj.y+.5;
+      const pt=(forward,side)=>project(cx+dx*forward+dy*side,cy+dy*forward-dx*side);
+      poly(ctx,[pt(.62,-.09),pt(1.04,-.09),pt(1.04,-.24),pt(1.39,0),pt(1.04,.24),pt(1.04,.09),pt(.62,.09)],'#ffe3a2','#594d3b',1.4);
+      return;
+    }
     // Orientation notch on the side where an observer approaches the exhibit.
     const edge=(positiveRotation(obj.rot)+2)%4;
     const pp=points[edge],nn=points[(edge+1)%4];
