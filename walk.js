@@ -1,5 +1,5 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, W, H, cells, entrance, walkable, rotatedSize } from './model.js';
+import { CATALOG, landBounds, entrance, walkable, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 
 const EYE = 1.18;
@@ -182,7 +182,8 @@ function fixtureSprite(kind) {
 function nearestOpen(state) {
   const p=entrance(state);
   if(p && walkable(state,p.x,p.y))return [p.x+.5,p.y+.5];
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(walkable(state,x,y))return [x+.5,y+.5];
+  const {w,h}=landBounds(state);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(walkable(state,x,y))return [x+.5,y+.5];
   return [.5,.5];
 }
 function bounds(e) {
@@ -212,10 +213,13 @@ export function createWalk(canvas,{getState,onExit}) {
   const facesFromArt={
     small:[11,96,43,60,112,132], medium:[12,211,35,76,99,138],
     large:[24,339,43,95,185,233], round:[11,137,63,63,195,195],
-    shop:[14,202,32,70,204,234], wall:[4,153,12,55,98,146],
-    sign:[16,69,6,13,42,50]
+    shop:[14,202,32,70,204,234], 'shop-back':[10,181,73,88,226,239],
+    'shop-side':[213,248,76,60,224,203], wall:[4,153,12,55,98,146],
+    sign:[16,69,6,13,42,50], 'sign-back':[7,70,5,15,40,50]
   };
   const oldWall=textures.wall;
+  // Reuse the side already painted into the original isometric shop sprite.
+  const assetOf=kind=>kind==='shop-side'?'shop':kind;
   for(const kind of [...Object.keys(facesFromArt),'plant','lamp']){
     const picture=new Image();
     picture.onload=()=>{
@@ -231,7 +235,7 @@ export function createWalk(canvas,{getState,onExit}) {
       if(WATER.has(kind)){beds[kind]=dest;tankCache.clear();}
       else textures[kind]=dest;
     };
-    picture.src=new URL('./assets/'+kind+'.webp',import.meta.url).href;
+    picture.src=new URL('./assets/'+assetOf(kind)+'.webp',import.meta.url).href;
   }
   const tankCache=new Map(), keys=new Set(), stick={x:0,y:0};
   const {pad,knob}=createPad(canvas.parentElement);
@@ -307,8 +311,10 @@ export function createWalk(canvas,{getState,onExit}) {
       const px=x+bw*.5,py=y+bh*.5;
       panel([px-.08,py],[px+.08,py],0,.59,null,1,'#3a4b57');
       panel([px,py-.07],[px,py+.07],0,.59,null,1,'#647077');
-      const dx=e.rot%2===0?.3:.03,dy=e.rot%2===0?.03:.3;
-      panel([px-dx,py-dy],[px+dx,py+dy],.48,z,textures.sign);
+      const [dx,dy]=[[.3,0],[0,.3],[-.3,0],[0,-.3]][e.rot||0];
+      const front=(cam.x-px)*(-dy)+(cam.y-py)*dx>=0;
+      const a=[px-dx,py-dy],b=[px+dx,py+dy];
+      panel(front?a:b,front?b:a,.48,z,(front?textures.sign:textures['sign-back'])||textures.sign);
       return;
     }
     if(type==='door'){
@@ -340,9 +346,13 @@ export function createWalk(canvas,{getState,onExit}) {
           // Continuous glass keeps the fish from repeating on each narrow face.
           panel(a,b,foot,z-.045,texturedTank(e,0),2/pts.length,null,i*2/pts.length);
         }else{
-          panel(a,b,foot,z-.045,texturedTank(e,i%2));
+          panel(a,b,foot,z-.045,texturedTank(e,(i+(e.rot||0))%2));
         }
         panel(a,b,z-.045,z,null,1,'#afbc9d');
+      }else if(type==='shop'){
+        const localSide=(i+4-(e.rot||0))%4;
+        const face=['shop-back','shop-side','shop','shop-side'][localSide];
+        panel(b,a,0,z,textures[face]||textures.shop);
       }else{
         const tex=textures[type]||textures.wall;
         panel(a,b,0,z,tex,type==='wall'?Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]))):1);
@@ -360,15 +370,18 @@ export function createWalk(canvas,{getState,onExit}) {
     }
     g.drawImage(tex,Math.round(center-widthPx*.5),Math.round(base-ht),Math.max(1,Math.ceil(widthPx)),Math.max(1,Math.ceil(ht)));
   }
-  let backdrop=null,lastPaint=0,mapFloor=null,lastFloorItems=null,lastFloorSignature='';
-  function roomPlanes(state) {
-    if(!backdrop || backdrop.width!==w || backdrop.height!==h)backdrop=g.createImageData(w,h);
-    const floors=state.items.filter(e=>e.type==='floor');
-    const signature=floors.map(e=>e.id+'-'+e.x+'-'+e.y).join(',');
-    if(!mapFloor || lastFloorItems!==state.items || lastFloorSignature!==signature){
-      mapFloor=new Uint8Array(W*H);
-      for(const e of floors)for(const c of cells(e,'occupy'))if(c.x>=0&&c.x<W&&c.y>=0&&c.y<H)mapFloor[c.y*W+c.x]=1;
-      lastFloorItems=state.items;lastFloorSignature=signature;
+  let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
+  let shore=null;
+  function roomPlanes(state,land,outdoors) {
+    if(!backdrop || backdrop.width!==w || backdrop.height!==h){backdrop=g.createImageData(w,h);shore=new Int16Array(w);}
+    if(lastState!==state || lastVersion!==state.layoutVersion){
+      mapFloor=new Uint8Array(land.w*land.h);
+      for(const e of state.items)if(e.type==='floor')mapFloor[e.y*land.w+e.x]=1;
+      lastState=state;lastVersion=state.layoutVersion;
+    }
+    if(outdoors)for(let x=0;x<w;x++){
+      const bearing=cam.angle+Math.atan((x-w*.5)/focal);
+      shore[x]=Math.round(horizon-h*(.053+.017*Math.sin(bearing*12)+.008*Math.cos(bearing*23)+.005*Math.sin(bearing*39)));
     }
     const data=backdrop.data;
     for(let row=0;row<h;row++){
@@ -383,12 +396,42 @@ export function createWalk(canvas,{getState,onExit}) {
         const n=((a*31+b*51+(a^b)*7)&15)-8;
         let r,gr,bl;
         if(floor){
-          const selected=bx>=0&&bx<W&&by>=0&&by<H&&mapFloor[by*W+bx];
+          const inside=bx>=0&&by>=0&&bx<land.w&&by<land.h;
+          const installed=inside&&mapFloor[by*land.w+bx];
           const tint=((bx*19+by*7)&7)*2;
-          r=(selected?105:96)+tint;gr=(selected?131:122)+tint;bl=(selected?141:142)+tint;
-          const line=(a===0 || b===0)?-20:(a===1||b===1)?14:0;
-          const grain=n*.53+line-shade;
-          r+=grain;gr+=grain;bl+=grain;
+          const seam=a===0||b===0;
+          if(outdoors&&!inside){
+            // The pier ends at the same grid edge as the management view and collision map.
+            const rowPatch=Math.floor(wy*10);
+            const ripple=(Math.floor(wx*2+rowPatch*.71)*37+rowPatch*113)&63;
+            const glint=ripple<5&&Math.floor(wy*80)%8<2 ? Math.max(0,24-z) : 0;
+            const haze=Math.min(20,z*.8);
+            r=65+haze*.9+glint;gr=107+haze*.7+glint;bl=120+haze*.42+glint;
+          }else if(outdoors&&!installed){
+            const grain=n*.9-shade+tint*.3-(seam?14:0);
+            r=177+grain;gr=175+grain;bl=158+grain;
+          }else if(outdoors&&installed){
+            // Mirrors the nested blue-and-brass mosaic in the isometric floor sprite.
+            const inset=Math.min(a,b,47-a,47-b);
+            const gold=inset===4 || (inset>=17&&inset<21);
+            const lightBand=inset>=9&&inset<17;
+            const grain=n*.6-shade-(seam?16:0);
+            r=(gold?214:lightBand?139:116)+grain;
+            gr=(gold?192:lightBand?166:149)+grain;
+            bl=(gold?145:lightBand?176:164)+grain;
+          }else{
+            const line=seam?-20:(a===1||b===1)?14:0;
+            const grain=n*.53+line-shade+tint;
+            r=(installed?105:96)+grain;gr=(installed?131:122)+grain;bl=(installed?141:142)+grain;
+          }
+        }else if(outdoors){
+          if(row>=shore[col]){
+            const near=row>shore[col]+h*.014;
+            r=near?88:110;gr=near?116:135;bl=near?123:136;
+          }else{
+            const mist=Math.max(0,1+(row-horizon)/(h*.65));
+            r=61+105*mist;gr=93+96*mist;bl=122+69*mist;
+          }
         }else{
           const beam=(a<4&&bx%2===0)||(b<3&&by%2===0);
           const grain=(a===0||b===0?-8:0)+n*.28-shade*.6;
@@ -399,17 +442,16 @@ export function createWalk(canvas,{getState,onExit}) {
     }
     g.putImageData(backdrop,0,0);
   }
-  function backgroundWalls(){
-    const edge=[[[0,0],[W,0]],[[W,0],[W,H]],[[W,H],[0,H]],[[0,H],[0,0]]];
+  function backgroundWalls(land){
+    const {w,h}=land;
+    const edge=[[[0,0],[w,0]],[[w,0],[w,h]],[[w,h],[0,h]],[[0,h],[0,0]]];
     for(const [a,b]of edge){
       const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
       panel(a,b,0,2.92,oldWall,len*.6);
     }
   }
   function occupied(state,x,y) {
-    if(x<0 || y<0 || x>=W || y>=H)return true;
-    if(!walkable(state,Math.floor(x),Math.floor(y)))return true;
-    return false;
+    return !walkable(state,Math.floor(x),Math.floor(y));
   }
   function safeMove(state,dx,dy) {
     const p=state.player;
@@ -440,7 +482,9 @@ export function createWalk(canvas,{getState,onExit}) {
     g.imageSmoothingEnabled=false;cam=state.player;sec=now*.001;
     dirX=Math.cos(cam.angle);dirY=Math.sin(cam.angle);rightX=-dirY;rightY=dirX;
     focal=w*.5/Math.tan(FOV/2);horizon=h*(.49+pitch);
-    roomPlanes(state);backgroundWalls();
+    const land=landBounds(state),outdoors=state.mapKind==='player';
+    roomPlanes(state,land,outdoors);
+    if(!outdoors)backgroundWalls(land);
     const objects=[];
     for(const e of state.items){
       if(!CATALOG[e.type]||e.type==='floor')continue;
@@ -506,8 +550,9 @@ export function createWalk(canvas,{getState,onExit}) {
   }
   let events=null;
   function enter(){
-    if(active)return;active=true;last=lastPaint=0;pitch=0;
+    if(active)return;active=true;last=lastPaint=0;
     const state=getState();
+    pitch=state.mapKind==='player'?-.16:0;
     if(!state.player||!Number.isFinite(state.player.x)||!Number.isFinite(state.player.y)||occupied(state,state.player.x,state.player.y)){
       const [x,y]=nearestOpen(state);state.player={x,y,angle:-Math.PI*.5};
       const target=state.items.find(e=>e.type==='large');

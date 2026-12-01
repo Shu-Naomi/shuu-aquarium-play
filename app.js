@@ -1,5 +1,5 @@
-import { CATALOG, SPECIES, W, H, createGame, loadGame, saveGame, upgradeCost as upgradePrice, capacityOf as capacity, monthlyUpkeep as calculateUpkeep, validateBuild, commitBuild, buildCost, upgrade, transfer } from './model.js';
-import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, syncVisitorRoutes, timeRate } from './simulation.js';
+import { CATALOG, SPECIES, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, monthlyUpkeep as calculateUpkeep, validateBuild, commitBuild, buildCost, upgrade, transfer } from './model.js';
+import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, syncVisitorRoutes, timeRate } from './simulation.js';
 import { createScene, equipmentView } from './scene.js';
 import { createWalk } from './walk.js';
 
@@ -7,18 +7,39 @@ const $ = id => document.getElementById(id);
 const yen = n => '¥' + Math.round(n || 0).toLocaleString('ja-JP');
 const signedYen = n => n < 0 ? '−' + yen(-n) : n > 0 ? '+' + yen(n) : yen(0);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
-const initial = loadGame();
-let game = initial || createGame();
-if (!initial) bootstrapVisitors(game);
+const SLOT_PREFIX = 'shuu-aquarium-game:maps:';
+const LEGACY_AUTO = 'shuu-aquarium-game:prototype:1';
+const LEGACY_MANUAL = 'shuu-aquarium-game:prototype:manual:1';
+const mapNames = { player:'自分の水族館', sample:'開発者用サンプル', legacy:'v0.1.1の水族館' };
+const slotKey = (name, checkpoint='auto') => SLOT_PREFIX + name + ':' + checkpoint;
+function rememberedMap() {
+  try { return localStorage.getItem(SLOT_PREFIX + 'active'); } catch { return null; }
+}
+function loadSlot(name, checkpoint='auto') {
+  return loadGame(undefined, slotKey(name, checkpoint)) ||
+    (name === 'legacy' ? loadGame(undefined, checkpoint === 'manual' ? LEGACY_MANUAL : LEGACY_AUTO) : null);
+}
+const hasLegacy = !!(loadSlot('legacy') || loadSlot('legacy','manual'));
+let slot = rememberedMap();
+if (!Object.hasOwn(mapNames, slot) || (slot==='legacy' && !hasLegacy)) slot = hasLegacy ? 'legacy' : 'player';
+function openSlot(name) {
+  const stored = loadSlot(name) || loadSlot(name, 'manual');
+  if (stored) return stored;
+  if (name !== 'sample') return createGame();
+  const sample = createSampleGame();
+  bootstrapVisitors(sample);
+  return sample;
+}
+let game = openSlot(slot);
 const view = {selectedId:null, draft:null, debug:false, zoom:1};
-let page = '', stockTab = false, visitorNote = null, walking = false, skipTarget = null;
+let page = '', buildTab = 'catalog', stockId = null, expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
 const savedItem = id => game.stock.find(e => String(e.id) === String(id));
 const selected = () => item(view.selectedId);
 const tanks = () => game.items.filter(e => CATALOG[e.type]?.capacity);
 const monthlyUpkeep = () => calculateUpkeep(game);
-const kinds = ['small','medium','large','round','plant','bench','sign','lamp','shop','wall','door','floor'];
+const kinds = ['door','small','floor','wall','medium','large','round','plant','bench','sign','lamp','shop'];
 const fallbackNames = {clown:'クマノミ',ray:'エイ',shark:'サメ',jelly:'クラゲ',carp:'コイ',tetra:'テトラ',tang:'ナンヨウハギ'};
 const fishName = id => SPECIES[id]?.name || fallbackNames[id] || String(id);
 function thumb(type, equipment=null, cls='') {
@@ -44,17 +65,33 @@ function toast(text) {
   const e=$('toast'); e.textContent=text; e.hidden=false; e.classList.add('show','visible');
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>{e.classList.remove('show','visible');e.hidden=true;},3300);
 }
-const MANUAL_KEY = 'shuu-aquarium-game:prototype:manual:1';
 function readCheckpoint(){
-  return loadGame({getItem:()=>localStorage.getItem(MANUAL_KEY)}) || loadGame();
+  return loadSlot(slot,'manual') || loadSlot(slot);
 }
 function storeGame(announce=false) {
-  if(game.bankrupt){if(announce)toast('営業終了前のセーブを保持しています');return;}
-  try {
-    const result=saveGame(game);
-    if(result===false || (typeof result==='string' && result))throw new Error();
-    if(announce){localStorage.setItem(MANUAL_KEY,JSON.stringify(game));toast('現在の展示と経営状況を保存したよ');}
-  } catch { if(announce)toast('このブラウザでは保存できません'); }
+  if(game.bankrupt){if(announce)toast('営業終了前のセーブを保持しています');return true;}
+  const saved = saveGame(game,undefined,slotKey(slot)) && (!announce || saveGame(game,undefined,slotKey(slot,'manual')));
+  if(announce)toast(saved ? mapNames[slot]+'を保存したよ' : 'このブラウザでは保存できません');
+  return saved;
+}
+function showMap(state){
+  game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';view.zoom=1;
+  clearDraft();closePanel();scene.resetCamera?.();setHud();
+}
+function switchMap(name){
+  if(!Object.hasOwn(mapNames,name) || (name==='legacy'&&!hasLegacy))return;
+  if(name===slot){closePanel();return;}
+  if(!storeGame()){toast('現在の水族館を保存できなかったので、切替を中止したよ');return;}
+  const state=openSlot(name);
+  try{localStorage.setItem(SLOT_PREFIX+'active',name);}catch{toast('このブラウザでは保存できません');return;}
+  slot=name;showMap(state);storeGame();toast(mapNames[name]+'に切り替えたよ');
+}
+function restartMap(){
+  if(slot==='legacy')return;
+  const fresh = slot==='sample' ? createSampleGame() : createGame();
+  if(slot==='sample')bootstrapVisitors(fresh);
+  if(!saveGame(fresh,undefined,slotKey(slot))){toast('このブラウザでは保存できません');return;}
+  showMap(fresh);toast(slot==='sample'?'サンプルを初期配置に戻したよ':'更地で新しい経営を始めたよ');
 }
 function closePanel(){page='';view.selectedId=null;visitorNote=null;renderPanel();}
 function clearDraft(){view.draft=null;draftKey='';renderDraft();}
@@ -78,27 +115,40 @@ function exitWalk(){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',animals:'animals',fish:'animals',facilities:'facilities',staff:'staff',finance:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',facilities:'facilities',staff:'staff',finance:'finance',maps:'finance',restart:'finance',detail:'facilities',skip:'finance'})[page];
+  $('map-name').textContent=mapNames[slot];
+  $('start-building').hidden=!!(game.items.length || page || view.draft || walking);
   document.querySelectorAll('[data-menu]').forEach(b=>{const ok=b.dataset.menu===active;b.classList.toggle('selected',ok);b.setAttribute('aria-pressed',String(ok));});
   const dbg=document.querySelector('[data-action="debug"]');if(dbg){dbg.classList.toggle('selected',view.debug);dbg.setAttribute('aria-pressed',String(view.debug));}
 }
 function setHud(){
-  const d=dateParts(game.minute),open=isOpen(game),speed=skipTarget!==null?'skip':game.speed;
-  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open].join('|');if(key===hudKey)return;hudKey=key;
+  const d=dateParts(game.minute),open=isOpen(game),preparing=!game.bankrupt && !!openingReadiness(game),speed=skipTarget!==null?'skip':game.speed;
+  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open,preparing,game.bankrupt].join('|');if(key===hudKey)return;hudKey=key;
   $('date').textContent=d.year+'年 '+d.month+'月'+d.day+'日';
   $('time').textContent=String(d.hour).padStart(2,'0')+':'+String(d.minute).padStart(2,'0');
   $('cash').textContent=yen(game.cash);$('profit').textContent=signedYen(game.profit);
   $('profit').classList.toggle('negative',game.profit<0);
-  $('count').textContent=game.visitors.length+'人';$('open-status').textContent=open?'営業中':'閉館中';
+  $('count').textContent=game.visitors.length+'人';$('open-status').textContent=game.bankrupt?'営業終了':preparing?'開館準備':open?'営業中':'閉館中';
   $('open-status').classList.toggle('closed',!open);
   document.querySelectorAll('[data-speed]').forEach(b=>{const yes=Number(b.dataset.speed)===speed;b.classList.toggle('selected',yes);b.setAttribute('aria-pressed',String(yes));});
 }
 function catalog(){
-  const tabs='<div class="panel-tabs">'+btn('catalog','建築素材',stockTab?'':'primary')+btn('stocks','ストック '+game.stock.length,stockTab?'primary':'')+'</div>';
-  if(stockTab){
-    return tabs+(game.stock.length?'<div class="tiles">'+game.stock.map(e=>'<button class="tile" data-reuse="'+esc(e.id)+'">'+thumb(e.type,e)+'<strong>'+esc(CATALOG[e.type].name)+'</strong><small>再設置 ¥0</small></button>').join('')+'</div>':'<p class="note">撤去した設備をここから再設置できるよ。</p>');
+  const tabs='<div class="panel-tabs">'+[['catalog','建築素材'],['stocks','ストック '+game.stock.length],['land','土地拡張']].map(([action,label])=>btn(action,label,buildTab===action?'primary':'','aria-pressed="'+(buildTab===action)+'"')).join('')+'</div>';
+  if(buildTab==='stocks'){
+    return tabs+(game.stock.length?game.stock.map(e=>'<div class="stock-card"><div class="stock-summary">'+thumb(e.type,e)+'<div><strong>'+esc(CATALOG[e.type].name)+'</strong><small>Lv.'+e.level+' · 耐久度 '+Math.round(e.durability)+'％</small></div></div><div class="stock-actions"><button class="btn primary" data-reuse="'+esc(e.id)+'">再設置 ¥0</button><button class="btn" data-sale="'+esc(e.id)+'">売却 '+yen(salePrice(e))+'</button></div></div>').join(''):'<p class="note">撤去した設備はここに保管されるよ。再設置は無料。</p>');
   }
-  return tabs+'<div class="tiles">'+kinds.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+yen(CATALOG[k].price)+'</small></button>').join('')+'</div>';
+  if(buildTab==='land'){
+    const {w,h}=landBounds(game), next=nextExpansion(game);
+    let panel=row('現在の敷地',w+' × '+h+' マス');
+    if(next){
+      panel+=row('拡張後の敷地',next.w+' × '+next.h+' マス')+row('土地代',yen(next.price));
+      panel+='<div class="actions">'+btn('expand','拡張の確認へ','primary',game.cash<next.price?'disabled':'')+'</div>';
+      if(game.cash<next.price)panel+='<p class="note">土地代が現金残高を上回っているよ。</p>';
+    } else panel+='<p class="note">敷地は最大まで開放されているよ。</p>';
+    return tabs+panel;
+  }
+  const prep=openingReadiness(game);
+  return tabs+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'')+'<div class="tiles">'+kinds.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+yen(CATALOG[k].price)+'</small></button>').join('')+'</div>';
 }
 function detail(e){
   const c=CATALOG[e.type],cap=capacity(e);
@@ -122,7 +172,14 @@ function finances(){
   let s=row('現金残高',yen(game.cash))+row('当月売上',yen(game.revenue))+row('当月支出',yen(game.expenses))+row('当月利益',signedYen(game.profit))+row('設備の月間維持費',yen(monthlyUpkeep()))+row('営業時間','09:00 – 18:00');
   if(game.monthlyReport){const r=game.monthlyReport;s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('月間利益',signedYen(r.profit))+row('月末残高',yen(r.cash));}
   if(game.lastEvent)s+='<p class="note">'+esc(game.lastEvent.message)+'</p>';
-  s+='<div class="actions">'+btn('skip','指定日まで進める')+btn('save','保存')+btn('load','セーブを読み込む')+'</div>';return s;
+  s+='<div class="actions">'+btn('skip','指定日まで進める')+btn('save','保存')+btn('load','セーブを読み込む')+btn('maps','水族館の切替')+'</div>';return s;
+}
+function mapChoices(){
+  const descriptions={sample:'完成済み展示室を開く',legacy:'更新前の記録を開く',
+    player:slot!=='player' && !loadSlot('player') && !loadSlot('player','manual')?'更地から新規ゲーム':'続きを開く'};
+  let body='<div class="map-choices">'+Object.entries(mapNames).filter(([name])=>name!=='legacy'||hasLegacy).map(([name,label])=>'<button type="button" data-slot="'+name+'" class="btn map-choice '+(name===slot?'selected':'')+'"><strong>'+label+'</strong><small>'+(name===slot?'選択中':descriptions[name])+'</small></button>').join('')+'</div>';
+  if(slot!=='legacy')body+='<div class="actions">'+btn('restart',slot==='sample'?'サンプルを初期配置に戻す':'更地から新規ゲーム','')+'</div>';
+  return body;
 }
 function dayForm(){
   const next=dateParts((Math.floor(game.minute/1440)+1)*1440);
@@ -135,9 +192,22 @@ function renderPanel(){
   else if(page==='detail' && selected())html=detail(selected());
   else if(page==='fish' && selected())html=fishPanel(selected());
   else if(page==='animals')html=title('生体管理',animals());
-  else if(page==='facilities')html=title('施設一覧',game.items.filter(e=>!['floor','wall'].includes(e.type)).map(e=>'<button class="facility-row" data-select="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(CATALOG[e.type].name)+'</span><small>Lv.'+e.level+'</small></button>').join(''));
+  else if(page==='facilities')html=title('施設一覧',game.items.map(e=>'<button class="facility-row" data-select="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(CATALOG[e.type].name)+'</span><small>Lv.'+e.level+'</small></button>').join('')||'<p class="note">設置済みの設備はまだないよ。</p>'+btn('build','建築素材を選ぶ','primary'));
   else if(page==='staff')html=title('スタッフ',staffInfo());
   else if(page==='finance')html=title('経営',finances());
+  else if(page==='maps')html=title('水族館の切替',mapChoices());
+  else if(page==='restart'){
+    const sample=slot==='sample';
+    html=title(sample?'初期配置に戻す':'更地から新規ゲーム','<p class="note">'+(sample?'サンプルの自動セーブを、最初の展示室に置き換える。':'自分の水族館の自動セーブを、新しい更地に置き換える。')+'手動で保存した記録は「経営」から読み込めるよ。</p><div class="actions">'+btn('do-restart',sample?'初期配置に戻す':'更地から始める','primary')+btn('maps','取消')+'</div>');
+  }
+  else if(page==='expand' && nextExpansion(game)){
+    const next=nextExpansion(game);
+    html=title('土地拡張の確認',row('拡張後の敷地',next.w+' × '+next.h+' マス')+row('土地代',yen(next.price))+row('購入後の残高',yen(game.cash-next.price))+'<div class="actions">'+btn('do-expand','拡張を確定','primary')+btn('land','取消')+'</div>');
+  }
+  else if(page==='sell' && savedItem(stockId)){
+    const stored=savedItem(stockId);
+    html=title('ストック設備の売却',row('設備',esc(CATALOG[stored.type].name))+row('売却代金',yen(salePrice(stored)))+'<div class="actions">'+btn('do-sell','売却を確定','primary')+btn('stocks','取消')+'</div>');
+  }
   else if(page==='skip')html=title('指定日までスキップ',dayForm(),'finance');
   else if(page==='visitor')html=title('来館者の感想','<blockquote class="thought">'+esc(visitorNote)+'</blockquote>');
   else if(page==='upgrade' && selected()){const e=selected();html=title('設備強化',row('対象',esc(CATALOG[e.type].name))+row('レベル',e.level+' → '+(e.level+1))+row('強化費',yen(upgradePrice(e)))+'<div class="actions">'+btn('do-upgrade','強化する','primary')+btn('detail','取消')+'</div>');}
@@ -145,8 +215,8 @@ function renderPanel(){
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
 }
 function firstSpot(d){
-  const mx=Math.round(W*.55),my=Math.round(H*.65),positions=[];
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++)positions.push({x,y});
+  const {w,h}=landBounds(game),mx=Math.floor(w/2),my=Math.floor(h/2),positions=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)positions.push({x,y});
   positions.sort((a,b)=>Math.abs(a.x-mx)+Math.abs(a.y-my)-Math.abs(b.x-mx)-Math.abs(b.y-my));
   for(const pt of positions){Object.assign(d,pt);if(!validateBuild(game,d))return;}d.x=mx;d.y=my;
 }
@@ -176,8 +246,22 @@ function doAction(action,b){
   const e=selected();
   switch(action){
     case 'close':closePanel();break;
-    case 'catalog':stockTab=false;renderPanel();break;
-    case 'stocks':stockTab=true;renderPanel();break;
+    case 'build':buildTab='catalog';setPage('build');break;
+    case 'catalog':case 'stocks':case 'land':buildTab=action;setPage('build');break;
+    case 'expand':expansionLevel=game.landLevel;setPage('expand');break;
+    case 'do-expand':{
+      if(page!=='expand')break;
+      const err=expandLand(game,expansionLevel);
+      if(err){toast(err);break;}
+      syncVisitorRoutes(game);scene.resetCamera?.();storeGame();setHud();setPage('build');
+      const {w,h}=landBounds(game);toast('敷地が '+w+' × '+h+' マスに広がったよ');break;
+    }
+    case 'do-sell':{
+      if(page!=='sell')break;
+      const err=sellStock(game,stockId);
+      if(err){toast(err);break;}
+      stockId=null;setPage('build');storeGame();setHud();toast('設備を売却したよ');break;
+    }
     case 'detail':if(e)select(e.id);break;
     case 'fish':if(e){page='fish';renderPanel();}break;
     case 'transfer':if(e){const err=transfer(game,e.id,b.dataset.fish,b.dataset.dir);if(err)toast(err);else storeGame();renderPanel();}break;
@@ -191,7 +275,10 @@ function doAction(action,b){
     case 'debug':view.debug=!view.debug;navState();toast(view.debug?'判定表示 · 緑は通路、赤は障害物':'判定表示を終了');break;
     case 'save':storeGame(true);break;
     case 'load':setPage('load');break;
-    case 'do-load':{const s=readCheckpoint();if(!s){toast('読み込めるセーブが見つかりません');break;}game=s;skipTarget=null;lastFrame=null;clearDraft();scene.resetCamera?.();closePanel();setHud();toast('セーブを読み込んだよ');break;}
+    case 'do-load':{const s=readCheckpoint();if(!s){toast('読み込めるセーブが見つかりません');break;}showMap(s);storeGame();toast(mapNames[slot]+'のセーブを読み込んだよ');break;}
+    case 'maps':setPage('maps');break;
+    case 'restart':if(slot!=='legacy')setPage('restart');break;
+    case 'do-restart':if(page==='restart')restartMap();break;
     case 'finance':setPage('finance');break;
     case 'skip':if(game.bankrupt){toast('この経営は終了しました');break;}setPage('skip');break;
     case 'exit-walk':exitWalk();break;
@@ -206,11 +293,13 @@ document.addEventListener('click',ev=>{
   if(b.dataset.menu){
     if(b.dataset.menu==='walk'){enterWalk();return;}
     if(walking)exitWalk();if(page===b.dataset.menu){closePanel();return;}
-    if(b.dataset.menu==='build')stockTab=false;
+    if(b.dataset.menu==='build')buildTab='catalog';
     setPage(b.dataset.menu);return;
   }
   if(b.dataset.build){beginDraft('new',b.dataset.build);return;}
   if(b.dataset.reuse){const obj=savedItem(b.dataset.reuse);if(obj)beginDraft('stock',obj.type,obj);return;}
+  if(b.dataset.sale){const obj=savedItem(b.dataset.sale);if(obj){stockId=obj.id;setPage('sell');}return;}
+  if(b.dataset.slot){switchMap(b.dataset.slot);return;}
   if(b.dataset.select){const obj=item(b.dataset.select);if(obj){select(obj.id);scene.centerOn?.(obj.id);}return;}
   if(b.dataset.fishTank){const obj=item(b.dataset.fishTank);if(obj){page='fish';view.selectedId=obj.id;renderPanel();}return;}
   if(b.dataset.action)doAction(b.dataset.action,b);

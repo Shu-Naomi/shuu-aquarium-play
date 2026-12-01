@@ -1,5 +1,5 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
-import { CATALOG, cells, entrance, monthlyUpkeep, pathTo, walkable } from './model.js';
+import { CATALOG, cells, entrance, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -29,9 +29,30 @@ export function dateParts(value) {
   };
 }
 
+const readinessByLayout = new WeakMap();
+
+export function openingReadiness(state) {
+  const cached = readinessByLayout.get(state);
+  if (cached?.version === state.layoutVersion && cached?.items === state.items) return cached.reason;
+  const gate = entrance(state);
+  let reason = '';
+  if (!gate) {
+    reason = '出入口を設置してね。';
+  } else {
+    const tanks = exhibits(state);
+    if (!tanks.length) reason = '展示用の水槽を設置してね。';
+    else if (!tanks.some(tank => cells(tank, 'use').some(point =>
+      sameCell(point, gate) || pathTo(state, gate, point).length > 0))) {
+      reason = '出入口から水槽までの通路を確保してね。';
+    }
+  }
+  readinessByLayout.set(state, { version: state.layoutVersion, items: state.items, reason });
+  return reason;
+}
+
 export function isOpen(state) {
   const m = state.minute % DAY;
-  return m >= OPEN && m < CLOSE;
+  return !state.bankrupt && m >= OPEN && m < CLOSE && !openingReadiness(state);
 }
 
 // The optional future activities share this same clock; their speed factor is provisional.
@@ -87,6 +108,19 @@ function leave(state, v) {
   if (gate) route(state, v, gate);
 }
 
+function approachExhibit(state, v, tank) {
+  const sites = cells(tank, 'use');
+  for (let j = 0; j < sites.length; j++) {
+    const dest = sites[(v.id + v.views + j) % sites.length];
+    if (!route(state, v, dest)) continue;
+    v.phase = 'walk';
+    v.targetId = tank.id;
+    v.emotion = '';
+    return true;
+  }
+  return false;
+}
+
 function chooseExhibit(state, v) {
   const tanks = exhibits(state);
   if (!tanks.length) return false;
@@ -94,15 +128,7 @@ function chooseExhibit(state, v) {
   for (let i = 0; i < tanks.length; i++) {
     const tank = tanks[(offset + i) % tanks.length];
     if (v.viewed.includes(tank.id)) continue;
-    const sites = cells(tank, 'use');
-    for (let j = 0; j < sites.length; j++) {
-      const dest = sites[(v.id + v.views + j) % sites.length];
-      if (!route(state, v, dest)) continue;
-      v.phase = 'walk';
-      v.targetId = tank.id;
-      v.emotion = '';
-      return true;
-    }
+    if (approachExhibit(state, v, tank)) return true;
   }
   return false;
 }
@@ -114,8 +140,10 @@ function beginWatching(state, v) {
     return;
   }
   v.phase = 'watch';
-  v.views++;
-  v.viewed.push(tank.id);
+  if (!v.viewed.includes(tank.id)) {
+    v.views++;
+    v.viewed.push(tank.id);
+  }
   v.watchUntil = state.minute + 13 + (v.id * 7 % 18);
   const count = tank.fish?.length ?? 0;
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
@@ -139,8 +167,13 @@ function beginWatching(state, v) {
     v.emotion = '♪';
     v.thought = '魚が向きを変えると、うろこの色まで変わって見える！';
   }
-  const dx = tank.x + 0.5 - v.x;
-  const dy = tank.y + 0.5 - v.y;
+  faceExhibit(v, tank);
+}
+
+function faceExhibit(v, tank) {
+  const size = rotatedSize(tank);
+  const dx = tank.x + size.w / 2 - v.x;
+  const dy = tank.y + size.h / 2 - v.y;
   v.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'east' : 'west') : (dy > 0 ? 'south' : 'north');
 }
 
@@ -195,7 +228,11 @@ export function syncVisitorRoutes(state) {
     const tank = state.items.find(item => item.id === v.targetId);
     const reachable = tank && v.destination && cells(tank, 'use').some(c => sameCell(c, v.destination))
       && route(state, v, v.destination);
-    if (reachable) continue;
+    if (reachable) {
+      if (v.phase === 'watch') faceExhibit(v, tank);
+      continue;
+    }
+    if (tank && approachExhibit(state, v, tank)) continue;
     if (!chooseExhibit(state, v)) leave(state, v);
   }
 }
@@ -265,12 +302,13 @@ function closeMonth(state) {
 
 function inspectEquipment(state) {
   const index = Math.floor(state.minute / DAY);
+  state.nextIncidentMinute += (11 + index % 8) * DAY;
   const tanks = exhibits(state);
   const tank = tanks.length ? tanks[index % tanks.length] : null;
+  if (!tank && !state.items.some(e => e.type === 'shop' || e.type === 'lamp')) return '';
   const cost = tank ? Math.max(600, Math.round(CATALOG[tank.type].upkeep * 0.12)) : 650;
   const what = tank ? CATALOG[tank.type].name + 'の循環ポンプ' : '館内の配電盤';
   expense(state, cost);
-  state.nextIncidentMinute += (11 + index % 8) * DAY;
   state.lastEvent = { type: 'inspection', minute: state.minute, cost,
     message: what + 'に異常を検知。緊急点検を完了し、' + cost.toLocaleString('ja-JP') + '円を計上した。' };
   return state.lastEvent.message;
@@ -282,7 +320,7 @@ function tick(state) {
   if (minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
   if (state.bankrupt) return report;
   if (minuteOfDay === CLOSE) closeDoors(state);
-  if (isOpen(state) && (minuteOfDay - OPEN) % 16 === 3) admit(state);
+  if ((minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) admit(state);
   if (state.visitors.length) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));

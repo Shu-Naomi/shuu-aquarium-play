@@ -153,7 +153,14 @@ button:disabled { opacity:.48; cursor:default; }
   background:linear-gradient(140deg,#102b46f2,#102b45c4); box-shadow:0 2px 5px #06182f4f,inset 0 0 0 1px #2f5373;
   color:#ecf4e5; font-size:clamp(11px,.93cqw,14px); font-weight:720; letter-spacing:.1em;
 }
-.map-plaque > span { border-right:1px solid #82a2a3; padding-right:.45em; color:#ffdb87; font:800 .95em/1.1 ui-monospace,monospace; letter-spacing:.02em; }
+.map-plaque { padding:0 .65em 0 0; gap:.6em; }
+#map-switch {
+  pointer-events:auto; display:flex; align-items:center; gap:6px; min-height:32px; padding:3px 8px;
+  border:0; border-right:1px solid #688795; border-radius:0; background:#14314caa; color:var(--pale);
+  font:inherit; letter-spacing:inherit; box-shadow:none;
+}
+#map-switch span:last-child { color:var(--gold); }
+#start-building { position:absolute; left:var(--stage-inset); top:calc(var(--stage-inset) + 41px); min-height:36px; }
 .map-tools { position:absolute; bottom:var(--stage-inset); left:var(--stage-inset); display:flex; gap:4px; }
 .toolbar button {
   width:clamp(34px,2.75cqw,44px); height:clamp(34px,2.75cqw,44px); display:grid; place-items:center; padding:0;
@@ -359,7 +366,17 @@ button:active:not(:disabled) { filter:brightness(.94); }
   @keyframes panel-in { from { transform:translateX(7px); opacity:.65; } }
 }
 
-.panel-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:0 0 9px; }
+.panel-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:0 0 7px; }
+.panel-tabs .btn { min-width:0; padding:4px 1px; font-size:13px; white-space:nowrap; }
+.build-hint { margin:6px 0 8px; color:#c9deda; font-size:12px; }
+.stock-card { margin-bottom:7px; padding:5px 7px 7px; border:1px solid #597f94; border-radius:5px; background:#1b3d59; }
+.stock-summary { display:flex; align-items:center; gap:8px; }
+.stock-summary .equipment-thumb { width:45px; height:35px; }
+.stock-summary small,.map-choice small { display:block; color:#c4dedf; font-size:12px; }
+.stock-actions,.map-choices { display:grid; gap:5px; }
+.stock-actions { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:5px; }
+.stock-actions .btn { min-width:0; padding:4px 2px; font-size:13px; }
+.map-choices .map-choice { display:flex; justify-content:space-between; align-items:center; gap:6px; text-align:left; min-height:38px; }
 .back-btn { min-height:29px; padding:3px 9px; margin-bottom:5px; font-size:12px; }
 .floor-swatch { display:block; width:56px; height:38px; margin:2px auto; background:repeating-linear-gradient(28deg,transparent 0 9px,#8595a899 10px 11px),repeating-linear-gradient(-28deg,#99aabd 0 10px,#748491 11px 12px); clip-path:polygon(50% 7%,98% 48%,98% 60%,49% 98%,2% 60%,2% 48%); }
 .floor-swatch.panel-img { width:90px; height:64px; }

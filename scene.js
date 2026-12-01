@@ -1,5 +1,5 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, W, H, cells, walkable, rotatedSize, validateBuild } from './model.js';
+import { CATALOG, landBounds, cells, walkable, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 
 const HALF_W=36, HALF_H=15;
@@ -66,31 +66,57 @@ function flatDisc(g,x,y,rx,ry,color){
 function sideFace(g,a,b,top,bottom,color) {
   poly(g,[{x:a.x,y:a.y+top},{x:b.x,y:b.y+top},{x:b.x,y:b.y+bottom},{x:a.x,y:a.y+bottom}],color);
 }
-function stageFloor() {
-  const offsetX=H*HALF_W+40,offsetY=18;
-  const c=document.createElement('canvas');c.width=(W+H)*HALF_W+80;c.height=(W+H)*HALF_H+100;
+function layFoundation(g,w,h){
+  // Exposed, levelled aggregate. Keep the grid legible without implying bought flooring.
+  const gravel=['#b1afa0','#b7b4a4','#b2b2a1','#abae9f','#b6b3a1'];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    tile(g,x,y,1,1,gravel[Math.floor(hash(x,y)*gravel.length)],'#939d96');
+    for(let n=0;n<38;n++){
+      const p=project(x+hash(x*53+n,y+12),y+hash(x+27,y*41+n));
+      const px=Math.round(p.x),py=Math.round(p.y),long=n%7===0;
+      g.fillStyle=n%3?'#969f9580':'#d5d2b7';g.fillRect(px,py,long?3:1,1);
+      if(long){g.fillStyle='#d7d3ba';g.fillRect(px+1,py-1,1,1);}
+    }
+  }
+  for(const [inset,color,lineWidth] of [[0,'#596f74',2],[.07,'#dad1af',1.2]]){
+    poly(g,floorPoly(inset,inset,w-inset*2,h-inset*2),null,color,lineWidth);
+  }
+  // Inlaid survey marks identify grid corners among the aggregate.
+  for(let y=0;y<=h;y++)for(let x=0;x<=w;x++){
+    const p=project(x,y);
+    g.fillStyle='#788885';g.fillRect(Math.round(p.x)-1,Math.round(p.y),3,1);
+    g.fillStyle='#e4d9b6';g.fillRect(Math.round(p.x),Math.round(p.y)-1,1,2);
+  }
+}
+function stageFloor(width,height,finished) {
+  const offsetX=height*HALF_W+40,offsetY=18;
+  const c=document.createElement('canvas');c.width=(width+height)*HALF_W+80;c.height=(width+height)*HALF_H+100;
   const g=c.getContext('2d');g.translate(offsetX,offsetY);
-  const outer=floorPoly(-.19,-.19,W+.38,H+.38);
+  const outer=floorPoly(-.19,-.19,width+.38,height+.38);
   sideFace(g,outer[1],outer[2],3,27,'#223549');sideFace(g,outer[2],outer[3],3,27,'#293e57');
   sideFace(g,outer[1],outer[2],18,20,'#75859a');sideFace(g,outer[2],outer[3],18,20,'#8391a1');
   sideFace(g,outer[1],outer[2],24,27,'#132b40');sideFace(g,outer[2],outer[3],24,27,'#20384b');
-  for(let j=0;j<H;j++) {
-    const a=project(W+.17,j+.22),b=project(W+.17,j+.62);
+  for(let j=0;j<height;j++) {
+    const a=project(width+.17,j+.22),b=project(width+.17,j+.62);
     sideFace(g,a,b,7,14,'#122e43');sideFace(g,a,b,8,9,'#96b8bb');sideFace(g,a,b,12,13,'#567888');
   }
-  for(let i=0;i<W;i++) {
-    const a=project(i+.16,H+.17),b=project(i+.74,H+.17);
+  for(let i=0;i<width;i++) {
+    const a=project(i+.16,height+.17),b=project(i+.74,height+.17);
     sideFace(g,a,b,7,14,'#243c53');sideFace(g,a,b,8,9,'#94aeb6');sideFace(g,a,b,12,13,'#536a83');
   }
   poly(g,outer,'#cfbd94','#6c7f8a',1);
+  if(!finished){
+    layFoundation(g,width,height);
+    return {image:c,x:-offsetX,y:-offsetY};
+  }
   // Cut stone slabs, raised grout and chipped flecks remain associated with each floor tile.
   const palettes=[
     ['#b3bebc','#b9c4bf','#b8c6c5','#c3c7bd','#aebdc1'],
     ['#a0b7c0','#a9bec5','#a8bac1','#acc0c5','#acbac0'],
     ['#97aeb8','#a2b7bd','#9bb2bf','#aabcc3','#b0bdbd']
   ];
-  for(let x=0;x<W;x++)for(let y=0;y<H;y++){
-    const h=hash(x,y),edge=x===0||y===0||x===W-1||y===H-1;
+  for(let x=0;x<width;x++)for(let y=0;y<height;y++){
+    const h=hash(x,y),edge=x===0||y===0||x===width-1||y===height-1;
     const zone=edge?2:((x===8||x===9||y===6)?0:1);
     const tint=palettes[zone][Math.floor(h*5)];tile(g,x,y,1,1,tint,'#8399a6');
     gridLine(g,x+.02,y+.025,x+.98,y+.025,'#e1e2ce',.95);
@@ -110,8 +136,8 @@ function stageFloor() {
     }
   }
   // A double brass and blue perimeter inlay helps distinguish the editable land from the pier lip.
-  for(const [inset,color,width] of [[.12,'#688a96',1.7],[.19,'#e3d5aa',1],[.26,'#859da5',1]]){
-    poly(g,floorPoly(inset,inset,W-2*inset,H-2*inset),null,color,width);
+  for(const [inset,color,lineWidth] of [[.12,'#688a96',1.7],[.19,'#e3d5aa',1],[.26,'#859da5',1]]){
+    poly(g,floorPoly(inset,inset,width-2*inset,height-2*inset),null,color,lineWidth);
   }
   const center=project(8.2,6.1);
   g.save();g.translate(center.x,center.y);g.scale(1,HALF_H/HALF_W);
@@ -345,7 +371,9 @@ function bubble(g,x,y,emotion,scale){
   g.fillStyle=text==='♥'?'#d97883':colors[2];g.textAlign='center';g.textBaseline='middle';g.font='bold 12px sans-serif';g.fillText(text,0,-.3);g.restore();
 }
 export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZoom}){
-  const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt(),floor=stageFloor();
+  const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
+  let floor=null,floorKey='';
+  let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
   let bg=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
   let panX=0,panY=0,localZoom=1,active=[],prevTime=0,anim=0;
   const pointers=new Map();let pinch=null;
@@ -367,13 +395,27 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     return true;
   }
   function camera(){
-    const b=getView()||{}, worldW=(W+H)*HALF_W,worldH=(W+H)*HALF_H;
+    const b=getView()||{},state=getState();
+    const {w,h}=landBounds(state), worldW=(w+h)*HALF_W,worldH=(w+h)*HALF_H;
+    const finished=state.mapKind!=='player';
     // Frame the high rear tank and the shop at the front of the promenade at 1×.
-    const galleryTop = -3.7 * HALF_H, galleryBottom = worldH * .91;
+    // Camera the empty pier tightly; after building, leave room for the tallest rear sprite.
+    if(!finished){
+      const loaded=assetTypes.reduce((count,type)=>count+Number(Boolean(assets[type].bounds)),0);
+      if(framedState!==state||framedVersion!==state.layoutVersion||framedAssets!==loaded){
+        plotTop=-3.5*HALF_H;
+        for(const e of state.items){
+          if(e.type!=='floor')plotTop=Math.min(plotTop,itemRect(e,objectRecord(e)).y-6);
+        }
+        framedState=state;framedVersion=state.layoutVersion;framedAssets=loaded;
+      }
+    }
+    const galleryTop = finished ? -3.7 * HALF_H : plotTop;
+    const galleryBottom = finished ? worldH * .91 : worldH + 32;
     const galleryHeight = galleryBottom - galleryTop;
-    const fit = Math.min(width / (worldW * .86), height / galleryHeight);
+    const fit = Math.min(width / (worldW * (finished ? .86 : 1.06)), height / galleryHeight);
     const z=(b.zoom||1)*(onZoom?1:localZoom),s=fit*z;
-    const anchor=project(W*.51,H*.48);
+    const anchor=finished ? project(w*.51,h*.48) : project(w/2,h/2);
     panX=clamp(panX,-worldW*s*.64,worldW*s*.64);panY=clamp(panY,-worldH*s*.74,worldH*s*.74);
     const normalY = (height - galleryHeight * fit) * .5 - galleryTop * fit;
     const originY = height * .52 + (normalY - height * .52) * z;
@@ -390,6 +432,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     if(state.speed!==0)anim+=dt;
     const c=camera();g.setTransform(pixelRatio,0,0,pixelRatio,0,0);g.imageSmoothingEnabled=false;
     g.drawImage(bg,0,0,width,height);g.save();g.translate(c.x,c.y);g.scale(c.scale,c.scale);g.imageSmoothingEnabled=false;
+    const land=landBounds(state),finished=state.mapKind!=='player';
+    const key=land.w+'/'+land.h+'/'+finished;
+    if(key!==floorKey){floor=stageFloor(land.w,land.h,finished);floorKey=key;}
     g.drawImage(floor.image,floor.x,floor.y);
     for(const item of state.items){if(item.type==='floor')drawAccentedTile(g,item);}
     const visible={x:-c.x/c.scale-40,y:-c.y/c.scale-50,w:width/c.scale+80,h:height/c.scale+100};
@@ -457,7 +502,8 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     const p={x:(pp.x+nn.x)/2,y:(pp.y+nn.y)/2};flatDisc(ctx,p.x,p.y,5,3,color);
   }
   function drawDebugFloors(ctx,s){
-    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const {w,h}=landBounds(s);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const open=walkable(s,x,y);poly(ctx,floorPoly(x+.035,y+.035,.93,.93),open?'rgba(76,226,179,.26)':'rgba(250,95,102,.48)',open?'#4fbaab88':'#b4455dbb',.8);
     }
   }
@@ -515,7 +561,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(measure())draw(performance.now());const n=(getView()?.zoom||1)*(onZoom?1:localZoom);zoomTo(n*Math.exp(-e.deltaY*.0017),pointerInElement(canvas,e));},{passive:false});
   function centerOn(id){const e=getState().items.find(v=>v.id===id);if(!e)return;const sz=rotatedSize(e);measure();camera();
     const target=project(e.x+sz.w/2,e.y+sz.h/2);panX+=width*.5-(cam.x+target.x*cam.scale);panY+=height*.55-(cam.y+target.y*cam.scale);}
-  function resetCamera(){panX=0;panY=0;localZoom=1;camera();}
+  function resetCamera(){panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
   return {draw,centerOn,resetCamera};
 }
 function positiveRotation(rot){return ((rot||0)%4+4)%4;}

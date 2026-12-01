@@ -3,7 +3,34 @@
 export const W = 16;
 export const H = 12;
 export const SAVE_KEY = 'shuu-aquarium-game:prototype:1';
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
+
+const LAND = [
+  { w: 8, h: 6, price: 0 },
+  { w: 12, h: 9, price: 60000 },
+  { w: W, h: H, price: 120000 }
+];
+
+export function landBounds(state) {
+  const { w, h } = LAND[state.landLevel];
+  return { w, h };
+}
+
+export function nextExpansion(state) {
+  const offer = LAND[state.landLevel + 1];
+  return offer ? { ...offer } : null;
+}
+
+export function expandLand(state, expectedLevel) {
+  if (state.landLevel !== expectedLevel) return '敷地が更新されたよ。現在の区画を確認してね。';
+  const offer = nextExpansion(state);
+  if (!offer) return 'すべての区画を開放したよ。';
+  if (state.cash < offer.price) return '土地の拡張資金が足りないよ。';
+  state.cash -= offer.price;
+  state.landLevel++;
+  state.layoutVersion++;
+  return '';
+}
 
 export const SPECIES = {
   tang: { name: 'ナンヨウハギ', water: '海水' },
@@ -71,12 +98,22 @@ export function rotatedSize(item) {
 
 const inside = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < W && y < H;
 const cellIndex = (x, y) => y * W + x;
-const edge = (x, y) => x === 0 || y === 0 || x === W - 1 || y === H - 1;
+export function isUnlocked(state, x, y) {
+  const land = LAND[state.landLevel];
+  return inside(x, y) && x < land.w && y < land.h;
+}
+function edge(state, x, y) {
+  const { w, h } = LAND[state.landLevel];
+  return x === 0 || y === 0 || x === w - 1 || y === h - 1;
+}
 const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const navCache = new WeakMap();
 
-function makeGrid(items) {
+function makeGrid(state, items) {
   const grid = new Uint8Array(W * H);
+  const { w, h } = LAND[state.landLevel];
+  for (let y = 0; y < h; y++) grid.fill(1, y * W + w, (y + 1) * W);
+  grid.fill(1, h * W);
   for (const item of items) {
     for (const { x, y } of cells(item, 'walk')) {
       if (inside(x, y)) grid[cellIndex(x, y)] = 1;
@@ -87,7 +124,7 @@ function makeGrid(items) {
 function gridOf(state) {
   const cached = navCache.get(state);
   if (cached && cached.version === state.layoutVersion && cached.items === state.items) return cached.grid;
-  const grid = makeGrid(state.items);
+  const grid = makeGrid(state, state.items);
   navCache.set(state, { grid, version: state.layoutVersion, items: state.items });
   return grid;
 }
@@ -95,7 +132,8 @@ export function walkable(state, x, y) {
   return inside(x, y) && gridOf(state)[cellIndex(x, y)] === 0;
 }
 function doorPoint(items) {
-  const item = items.find(e => e.type === 'door' && edge(e.x, e.y));
+  // A gate that originally bordered the parcel remains a working entrance after expansion.
+  const item = items.find(e => e.type === 'door');
   return item ? { x: item.x, y: item.y } : null;
 }
 export function entrance(state) {
@@ -144,13 +182,20 @@ function defaultItem(id, type, x, y, rot = 0) {
 }
 
 export function createGame() {
-  const state = {
-    schema: SAVE_VERSION,
+  return {
+    schema: SAVE_VERSION, mapKind: 'player', landLevel: 0,
     cash: 325000, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 1,
     items: [], stock: [], reserve: ['tetra', 'clown', 'tang', 'jelly'], visitors: [],
     staff: [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }],
-    nextId: 1, layoutVersion: 0, player: { x: 8.5, y: 7.5, angle: -2.0 }
+    nextId: 1, layoutVersion: 0, player: { x: 4.5, y: 3.5, angle: -2.0 }
   };
+}
+
+export function createSampleGame() {
+  const state = createGame();
+  state.mapKind = 'sample';
+  state.landLevel = LAND.length - 1;
+  state.player = { x: 8.5, y: 7.5, angle: -2.0 };
   function place(type, x, y, rot = 0, fish = []) {
     const e = defaultItem('eq-' + state.nextId++, type, x, y, rot);
     e.fish = fish;
@@ -212,8 +257,11 @@ function candidate(state, draft) {
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0));
   const footprint = cells(item);
-  if (footprint.some(p => !inside(p.x, p.y))) return { error: '設備全体が館内に入る場所を選んでね。' };
-  if (item.type === 'door' && !edge(item.x, item.y)) return { error: '出入口は館内の外周に置けるよ。' };
+  if (footprint.some(p => !isUnlocked(state, p.x, p.y))) return { error: '設備全体を開放済みの敷地に収めてね。' };
+  const rotatingGate = draft.kind === 'move' && src.x === item.x && src.y === item.y;
+  if (item.type === 'door' && !rotatingGate && !edge(state, item.x, item.y)) {
+    return { error: '出入口は開放済みの敷地の外周に置けるよ。' };
+  }
   const layer = CATALOG[type].layer || 'fixture';
   const occupied = new Set(footprint.map(p => cellIndex(p.x, p.y)));
   const collides = items.some(e => (CATALOG[e.type].layer || 'fixture') === layer &&
@@ -229,13 +277,16 @@ function review(state, draft) {
   const { cost } = buildCost(state, draft);
   if (cost > 0 && state.cash < cost) return { error: '確定に必要な資金が足りないよ。' };
   const exit = doorPoint(proposal.items);
-  if (!exit) return { error: '少なくとも1か所は館内の出入口を残してね。' };
-  const grid = makeGrid(proposal.items);
-  const access = search(grid, cellIndex(exit.x, exit.y));
+  if (!exit && state.visitors.length) return { error: '来館者が退館するまで、出入口を1か所残してね。' };
+  const grid = makeGrid(state, proposal.items);
+  // Before opening, the director's foot anchors the accessible construction area.
+  const start = exit || { x: Math.floor(state.player.x), y: Math.floor(state.player.y) };
+  if (grid[cellIndex(start.x, start.y)]) return { error: '人が立っているマスには置けないよ。' };
+  const access = search(grid, cellIndex(start.x, start.y));
   const canReach = ({ x, y }) => inside(x, y) && access[cellIndex(x, y)] !== -1;
   // Even an empty hall must have a route leading out from its entrance.
-  if (!DIRECTIONS.some(([dx, dy]) => canReach({ x: exit.x + dx, y: exit.y + dy }))) {
-    return { error: '出入口の前に通路を残してね。' };
+  if (!DIRECTIONS.some(([dx, dy]) => canReach({ x: start.x + dx, y: start.y + dy }))) {
+    return { error: exit ? '出入口の前に通路を残してね。' : '館長が歩ける通路を残してね。' };
   }
   for (const p of [state.player, ...state.visitors]) {
     if (!p) continue;
@@ -274,6 +325,20 @@ export function commitBuild(state, draft) {
   return '';
 }
 
+export function salePrice(item) {
+  const condition = Math.max(0, Math.min(100, item.durability));
+  return Math.floor(CATALOG[item.type].price * condition / 200);
+}
+
+export function sellStock(state, id) {
+  const index = state.stock.findIndex(e => e.id === id);
+  if (index < 0) return 'この設備はストックにないよ。';
+  const item = state.stock[index];
+  state.cash += salePrice(item);
+  state.stock.splice(index, 1);
+  return '';
+}
+
 export const upgradeCost = e => Math.round(CATALOG[e.type].price * (0.30 + 0.12 * (e.level - 1)));
 export function capacityOf(e) {
   const base = CATALOG[e.type].capacity || 0;
@@ -306,20 +371,27 @@ export function transfer(state, id, species, direction) {
   target.push(species);
   return '';
 }
-export function saveGame(state, storage) {
+export function saveGame(state, storage, key = SAVE_KEY) {
   try {
-    (storage || globalThis.localStorage).setItem(SAVE_KEY, JSON.stringify(state));
+    (storage || globalThis.localStorage).setItem(key, JSON.stringify(state));
     return true;
   } catch {
     return false;
   }
 }
-export function loadGame(storage) {
+export function loadGame(storage, key = SAVE_KEY) {
   try {
-    const raw = (storage || globalThis.localStorage).getItem(SAVE_KEY);
+    const raw = (storage || globalThis.localStorage).getItem(key);
     if (!raw) return null;
     const state = JSON.parse(raw);
-    if (state.schema !== SAVE_VERSION || !Array.isArray(state.items) || !Array.isArray(state.stock) ||
+    if (state.schema === 1) {
+      // Every v0.1.1 hall used the entire gallery. Preserve its layout, fish, visitors and accounts.
+      state.schema = SAVE_VERSION;
+      state.landLevel = LAND.length - 1;
+      state.mapKind = 'legacy';
+    }
+    if (state.schema !== SAVE_VERSION || !Number.isInteger(state.landLevel) || !LAND[state.landLevel] ||
+        !['player', 'sample', 'legacy'].includes(state.mapKind) || !Array.isArray(state.items) || !Array.isArray(state.stock) ||
         !Array.isArray(state.reserve) || !Array.isArray(state.visitors) || !state.player ||
         !Number.isFinite(state.cash) || !Number.isFinite(state.minute) || !Number.isInteger(state.nextId)) return null;
     const ids = new Set();
@@ -327,7 +399,6 @@ export function loadGame(storage) {
       if (!e || !Object.hasOwn(CATALOG, e.type) || !Array.isArray(e.fish) || ids.has(e.id)) return null;
       ids.add(e.id);
     }
-    if (!doorPoint(state.items)) return null;
     return state;
   } catch {
     return null;

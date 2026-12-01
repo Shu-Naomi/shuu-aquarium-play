@@ -37,7 +37,8 @@
     </header>
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備や来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
-      <div class="map-plaque"><span>1F</span>展示ホール <small id="app-version" aria-label="ゲームバージョン"></small></div>
+      <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="水族館の切替" title="水族館の切替"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><small id="app-version" aria-label="ゲームバージョン"></small></div>
+      <button id="start-building" type="button" class="btn primary" data-action="build" hidden>更地から建築する</button>
       <div class="map-tools toolbar" aria-label="表示と保存">
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
         <button type="button" data-action="zoom-in" aria-label="拡大" title="拡大"><span class="sprite icon-zoom-in"></span></button>
