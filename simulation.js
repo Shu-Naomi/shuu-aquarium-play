@@ -1,6 +1,7 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
-import { CATALOG, cells, openingAccess, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
+import { CATALOG, cells, openingAccess, landBounds, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
+import { isCreator } from './modes.js';
 import { settleMonthlyLoan } from './operations.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
@@ -8,7 +9,7 @@ const DAY = 1440;
 const YEAR = 365 * DAY;
 const OPEN = 9 * 60;
 const CLOSE = 18 * 60;
-const MAX_VISITORS = 18;
+export const MAX_VISITORS = 18;
 const EPSILON = 1e-8;
 
 export function dateMinute(year, month, day) {
@@ -31,6 +32,49 @@ export function dateParts(value) {
   };
 }
 
+// Creator edits the clock on the current date. Preserve timers' remaining time so
+// jumping to an evening view does not trigger a backlog of inspections or end a visit.
+export function setCreatorTime(state, minuteOfDay) {
+  if (!isCreator(state)) return 'クリエイターモード専用の設定だよ。';
+  if (!Number.isInteger(minuteOfDay) || minuteOfDay < 0 || minuteOfDay >= DAY) return '時刻を確認してね。';
+  const shift = minuteOfDay - state.minute % DAY;
+  state.minute += shift;
+  state.clockFraction = 0;
+  for (const v of state.visitors) {
+    if (v.phase === 'watch') v.watchUntil += shift;
+    v.prevX = v.x;
+    v.prevY = v.y;
+  }
+  if (Number.isFinite(state.nextIncidentMinute)) state.nextIncidentMinute += shift;
+  return '';
+}
+
+export function setCreatorSetting(state, key, value) {
+  if (!isCreator(state)) return 'クリエイターモード専用の設定だよ。';
+  const settings = state.creatorSettings;
+  if (key === 'visitors') {
+    if (!Number.isInteger(value) || value < 0 || value > MAX_VISITORS) return '来館者数は0～18人で指定してね。';
+    settings.visitors = value;
+    syncVisitorRoutes(state);
+    return '';
+  }
+  if (key === 'lighting') {
+    if (!['normal', 'bright', 'dim'].includes(value)) return '照明の明るさを選んでね。';
+    settings.lighting = value;
+    return '';
+  }
+  if (!['incidents', 'complaints', 'pauseBuilding'].includes(key) || typeof value !== 'boolean') {
+    return '設定の内容を確認してね。';
+  }
+  settings[key] = value;
+  if (key === 'complaints' && !value) {
+    for (const v of state.visitors) {
+      if (v.phase === 'watch' && ['!', '…'].includes(v.emotion)) enjoyScenery(v);
+    }
+  }
+  return '';
+}
+
 export function openingReadiness(state) {
   const access = openingAccess(state);
   if (!access.door) return '敷地の外から入れる向きにドアを置いて、内側に歩ける空間を空けてね。';
@@ -47,6 +91,7 @@ export function openingChecklist(state) {
 }
 
 export function startBusiness(state, acceptNoStaff = false) {
+  if (isCreator(state)) return '開館手続きは経営モードで利用できるよ。';
   if (state.bankrupt) return 'この水族館の経営は終了したよ。';
   if (state.hasOpened) return 'この水族館は開館済みだよ。';
   const reason = openingReadiness(state);
@@ -61,6 +106,7 @@ export function startBusiness(state, acceptNoStaff = false) {
 }
 
 export function setAdmission(state, adult, child) {
+  if (isCreator(state)) return '入場料は経営モードで設定できるよ。';
   if (![adult, child].every(n => Number.isSafeInteger(n) && n >= 0)) {
     return '入場料は0円以上の整数で入力してね。';
   }
@@ -74,6 +120,7 @@ export function visitorSatisfaction(state) {
 }
 
 export function isOpen(state) {
+  if (isCreator(state)) return !!openingAccess(state).door;
   const m = state.minute % DAY;
   return state.hasOpened && !state.bankrupt && m >= OPEN && m < CLOSE && !openingReadiness(state);
 }
@@ -172,12 +219,22 @@ function recordExperience(v, score) {
   v.scoreCount = (v.scoreCount ?? 0) + 1;
 }
 
+function enjoyScenery(v) {
+  v.emotion = '♪';
+  v.thought = 'ゆっくり散策を楽しんでいるよ。';
+}
+
 function emptyHall(state, v) {
   v.phase = 'watch';
   v.targetId = null;
   v.watchUntil = state.minute + 9;
+  if (isCreator(state) && !state.creatorSettings.complaints) {
+    enjoyScenery(v);
+    recordExperience(v, 85);
+    return;
+  }
   v.emotion = '…';
-  v.thought = '受付を通ったけど、見られる展示がまだないよ。';
+  v.thought = isCreator(state) ? '見られる展示がまだないよ。' : '受付を通ったけど、見られる展示がまだないよ。';
   recordExperience(v, 15);
 }
 
@@ -196,7 +253,10 @@ function beginWatching(state, v) {
   const count = tank.fish?.length ?? 0;
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
-  if (!count) {
+  const calm = isCreator(state) && !state.creatorSettings.complaints;
+  if (calm && (!count || neighbours >= 3)) {
+    enjoyScenery(v);
+  } else if (!count) {
     v.emotion = '…';
     v.thought = '空の水槽だったよ。次は泳いでいる魚を見たいな。';
   } else if (neighbours >= 3) {
@@ -215,7 +275,7 @@ function beginWatching(state, v) {
     v.emotion = '♪';
     v.thought = '魚が向きを変えると、うろこの色まで変わって見える！';
   }
-  recordExperience(v, !count ? 30 : neighbours >= 3 ? 64 : 90);
+  recordExperience(v, calm ? 90 : !count ? 30 : neighbours >= 3 ? 64 : 90);
   faceExhibit(v, tank);
 }
 
@@ -228,6 +288,7 @@ function faceExhibit(v, tank) {
 
 function routeToReception(state, v) {
   const {door, inside, deskPoint} = openingAccess(state);
+  if (isCreator(state)) return !!door && route(state, v, inside);
   if (!door || !deskPoint) return false;
   if (!sameCell(foot(v), door)) return route(state, v, deskPoint);
   if (!route(state, v, inside)) return false;
@@ -240,7 +301,7 @@ function routeToReception(state, v) {
 
 function admit(state, skin) {
   const {door: gate, deskPoint} = openingAccess(state);
-  if (!gate || !deskPoint || state.visitors.length >= MAX_VISITORS) return null;
+  if (!gate || (!isCreator(state) && !deskPoint) || state.visitors.length >= MAX_VISITORS) return null;
   const id = state.nextVisitorId++;
   const v = {
     id, x: gate.x + 0.5, y: gate.y + 0.5, prevX: gate.x + 0.5, prevY: gate.y + 0.5,
@@ -250,16 +311,18 @@ function admit(state, skin) {
   };
   if (!routeToReception(state, v)) return null;
   // The visitor pays the price offered at the entrance after reaching the desk.
-  v.ticket = skin === 2 || skin === 6 ? state.childAdmission : state.admission;
+  if (!isCreator(state)) v.ticket = skin === 2 || skin === 6 ? state.childAdmission : state.admission;
   state.visitors.push(v);
   return v;
 }
 
 function payAtReception(state, v) {
-  state.cash += v.ticket;
-  state.revenue += v.ticket;
-  state.profit += v.ticket;
-  state.monthAdmissions++;
+  if (!isCreator(state)) {
+    state.cash += v.ticket;
+    state.revenue += v.ticket;
+    state.profit += v.ticket;
+    state.monthAdmissions++;
+  }
   if (!chooseExhibit(state, v)) emptyHall(state, v);
 }
 
@@ -282,6 +345,7 @@ export function bootstrapVisitors(state) {
   initialize(state);
   if (state.visitorsBootstrapped) return;
   state.visitorsBootstrapped = true;
+  if (isCreator(state)) { syncVisitorRoutes(state); return; }
   if (!isOpen(state) || state.visitors.length) return;
   for (let n = 0; n < 6; n++) {
     const v = admit(state, (state.nextVisitorId * 3) % 8);
@@ -304,7 +368,42 @@ export function bootstrapVisitors(state) {
   }
 }
 
+function syncCreatorVisitors(state, placeImmediately = false) {
+  const { door, inside } = openingAccess(state);
+  const target = door ? state.creatorSettings.visitors : 0;
+  if (state.visitors.length > target) state.visitors.length = target;
+  if (state.visitors.length >= target) return;
+  initialize(state);
+  // A headcount edit also works in a paused photo/architecture view. Place new
+  // guests on reachable ground throughout the lot rather than stacking them all at the gate.
+  const spots = [];
+  if (placeImmediately) {
+    const {w, h} = landBounds(state);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (walkable(state, x, y)) spots.push({ x, y });
+    }
+  }
+  while (state.visitors.length < target) {
+    const v = admit(state, (state.nextVisitorId * 3) % 8);
+    if (!v) break;
+    if (spots.length) {
+      const start = Math.floor((v.id * .61803398875 % 1) * spots.length);
+      for (let i = 0; i < spots.length; i++) {
+        const point = spots[(start + i) % spots.length];
+        if (!sameCell(inside, point) && !pathTo(state, inside, point).length) continue;
+        v.prevX = v.x = point.x + .5;
+        v.prevY = v.y = point.y + .5;
+        v.destination = point;
+        v.path = [];
+        if (!chooseExhibit(state, v)) emptyHall(state, v);
+        break;
+      }
+    }
+  }
+}
+
 export function syncVisitorRoutes(state) {
+  if (isCreator(state)) syncCreatorVisitors(state, true);
   for (const v of state.visitors) {
     if (v.layoutVersion === (state.layoutVersion ?? 0)) continue;
     v.layoutVersion = state.layoutVersion ?? 0;
@@ -362,7 +461,7 @@ function stepVisitor(state, v) {
   if (v.path.length) return true;
   if (v.phase === 'exit') {
     if (!v.destination || !sameCell(foot(v), v.destination)) return true;
-    if (v.scoreCount) {
+    if (!isCreator(state) && v.scoreCount) {
       state.visitScoreTotal += Math.round(v.scoreSum / v.scoreCount);
       state.ratedVisits++;
     }
@@ -412,11 +511,17 @@ function closeMonth(state) {
 function inspectEquipment(state) {
   const index = Math.floor(state.minute / DAY);
   state.nextIncidentMinute += (11 + index % 8) * DAY;
+  if (isCreator(state) && !state.creatorSettings.incidents) return '';
   const tanks = exhibits(state);
   const tank = tanks.length ? tanks[index % tanks.length] : null;
   if (!tank && !state.items.some(e => e.type === 'shop' || e.type === 'lamp')) return '';
   const cost = tank ? Math.max(600, Math.round(CATALOG[tank.type].upkeep * 0.12)) : 650;
   const what = tank ? CATALOG[tank.type].name + 'の循環ポンプ' : '館内の配電盤';
+  if (isCreator(state)) {
+    state.lastEvent = { type: 'inspection', minute: state.minute, cost: 0,
+      message: what + 'に異常を検知。設備の点検を終えたよ。' };
+    return state.lastEvent.message;
+  }
   expense(state, cost);
   const inHouse = state.staff.some(person => ['整備員', '設備管理員'].includes(person.role));
   const charge = inHouse ? '設備担当が点検。部品代' : '外部業者に点検を依頼。緊急点検費';
@@ -427,21 +532,24 @@ function inspectEquipment(state) {
 
 function tick(state) {
   const minuteOfDay = state.minute % DAY;
+  const creator = isCreator(state);
   let report = '';
-  if (minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
+  if (!creator && minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
   if (state.bankrupt) return report;
-  if (minuteOfDay === CLOSE) closeDoors(state);
-  if ((minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
+  if (!creator && minuteOfDay === CLOSE) closeDoors(state);
+  if (!creator && (minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
   if (state.visitors.length) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));
   }
+  if (creator && state.visitors.length !== state.creatorSettings.visitors) syncCreatorVisitors(state);
   if (state.minute >= state.nextIncidentMinute) return inspectEquipment(state);
   return report;
 }
 
-export function advance(state, deltaMinutes, { stopOnEvent = false } = {}) {
-  if (!state.hasOpened || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
+export function advance(state, deltaMinutes, { stopOnEvent = false, building = false } = {}) {
+  const paused = isCreator(state) ? building && state.creatorSettings.pauseBuilding : !state.hasOpened;
+  if (paused || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
   initialize(state);
   const start = state.minute + state.clockFraction;
   const amount = state.clockFraction + deltaMinutes;

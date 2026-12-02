@@ -511,3 +511,18 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .animal-offer { display:flex; justify-content:space-between; gap:8px; }
 .animal-offer span { display:grid; text-align:left; }
 .animal-offer small { color:#c4dedf; }
+
+.identity-type .mode-label { font:650 clamp(10px,.92cqw,13px)/1.12 system-ui,sans-serif; letter-spacing:.02em; color:#bee7e1; }
+#panel[data-page=modes] { width:min(450px,64cqw); }
+.mode-choices { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.mode-choice { display:grid; align-content:start; justify-items:center; gap:3px; padding:8px 5px; }
+.mode-choice .sprite { width:clamp(32px,5.5cqw,58px); }
+.mode-choice small { font-size:clamp(10px,1.4cqw,13px); color:#c5e3e2; }
+.mode-note { color:#d3e4dd; font-size:13px; line-height:1.45; margin:8px 0; }
+.creator-mode #panel[data-page=finance] { width:max(var(--panel-width),min(380px,54cqw)); }
+.creator-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+.creator-fields label { display:grid; gap:3px; font-size:12px; }
+.creator-fields input,.creator-fields select { min-width:0; width:100%; }
+.setup-form .creator-toggle { display:flex; justify-content:space-between; align-items:center; min-height:30px; }
+.creator-toggle input[type=checkbox] { min-height:0; width:18px; height:18px; accent-color:#b9dec9; }
+#creator-form { gap:3px; }

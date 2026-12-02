@@ -2,10 +2,12 @@
 // are independent. All cameras and visitors use these world coordinates.
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL } from './economy.js';
 
+import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
+
 export const W = 16;
 export const H = 12;
 export const SAVE_KEY = 'shuu-aquarium-game:prototype:1';
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 export const AQUARIUM_NAME_LIMIT = 24;
 export const STARTING_CAPITAL = INITIAL_CAPITAL;
 
@@ -26,7 +28,7 @@ export function landBounds(state) {
 export function nextExpansion(state) {
   const nextLevel = state.landLevel + 1;
   const bounds = landStages(state)[nextLevel];
-  return bounds ? { ...bounds, price: LAND_PRICES[nextLevel] } : null;
+  return bounds ? { ...bounds, price: isCreator(state) ? 0 : LAND_PRICES[nextLevel] } : null;
 }
 
 export function expandLand(state, expectedLevel) {
@@ -34,7 +36,7 @@ export function expandLand(state, expectedLevel) {
   if (state.landLevel !== expectedLevel) return '敷地が更新されたよ。現在の区画を確認してね。';
   const offer = nextExpansion(state);
   if (!offer) return 'すべての区画を開放したよ。';
-  if (state.cash < offer.price) return '土地の拡張資金が足りないよ。';
+  if (offer.price > 0 && state.cash < offer.price) return '土地の拡張資金が足りないよ。';
   state.cash -= offer.price;
   state.landLevel++;
   state.layoutVersion++;
@@ -127,6 +129,14 @@ function gridOf(state) {
 }
 export function walkable(state, x, y) {
   return inside(x, y) && gridOf(state)[cellIndex(x, y)] === 0;
+}
+export function directorFits(state, x, y, grid = gridOf(state)) {
+  const radius = 0.14;
+  const left = Math.floor(x-radius), right = Math.floor(x+radius);
+  const top = Math.floor(y-radius), bottom = Math.floor(y+radius);
+  return inside(left, top) && inside(right, bottom) &&
+    !grid[cellIndex(left, top)] && !grid[cellIndex(right, top)] &&
+    !grid[cellIndex(left, bottom)] && !grid[cellIndex(right, bottom)];
 }
 // Turn zero faces into the grounds along local +Y. A former boundary gate
 // keeps its outside approach after expansion while the corridor to the edge is clear.
@@ -225,8 +235,8 @@ function defaultItem(id, type, x, y, rot = 0) {
   return base;
 }
 
-export function createGame() {
-  return {
+export function createGame(mode = 'management') {
+  const state = {
     schema: SAVE_VERSION, mapKind: 'player', landPlan: 'fine', landLevel: 0,
     setupStage: 'name', aquariumName: '', hasOpened: false, noStaffAcknowledged: false,
     cash: 0, debt: 0, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 0,
@@ -234,6 +244,8 @@ export function createGame() {
     staff: [],
     nextId: 1, layoutVersion: 0, player: { x: 4.5, y: 3.5, angle: -2.0 }
   };
+  if (mode === 'creator') state.creatorSettings = { ...CREATOR_DEFAULTS };
+  return bindMode(state, mode);
 }
 
 export function nameAquarium(state, input) {
@@ -243,7 +255,7 @@ export function nameAquarium(state, input) {
     return '水族館の名前を1〜' + AQUARIUM_NAME_LIMIT + '文字で入力してね。';
   }
   state.aquariumName = name;
-  state.cash = STARTING_CAPITAL;
+  state.cash = isCreator(state) ? 0 : STARTING_CAPITAL;
   state.setupStage = 'entrance';
   return '';
 }
@@ -290,6 +302,7 @@ export function createSampleGame() {
 }
 
 export function monthlyUpkeep(state) {
+  if (isCreator(state)) return 0;
   return state.items.reduce((sum, e) => sum + CATALOG[e.type].upkeep, 0);
 }
 function sourceOf(state, draft) {
@@ -298,7 +311,7 @@ function sourceOf(state, draft) {
   return list.find(e => e.id === draft.id);
 }
 export function buildCost(state, draft) {
-  if (!draft) return { cost: 0, upkeep: 0 };
+  if (!draft || isCreator(state)) return { cost: 0, upkeep: 0 };
   const item = sourceOf(state, draft);
   const def = CATALOG[item ? item.type : draft.type];
   if (!def) return { cost: 0, upkeep: 0 };
@@ -324,6 +337,7 @@ function candidate(state, draft) {
   }
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0));
+  if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
   const footprint = cells(item);
   if (footprint.some(p => !isUnlocked(state, p.x, p.y))) return { error: '設備全体を開放済みの敷地に収めてね。' };
@@ -353,7 +367,7 @@ function review(state, draft) {
   const accessAfter = inspectAccess(state, proposal.items, grid);
   const exit = accessAfter.door;
   const time = state.minute % 1440;
-  const currentlyTrading = state.hasOpened && !state.bankrupt && time >= 540 && time < 1080 &&
+  const currentlyTrading = !isCreator(state) && state.hasOpened && !state.bankrupt && time >= 540 && time < 1080 &&
     openingAccess(state).counter;
   if (!exit && (state.visitors.length || currentlyTrading)) {
     return { error: '営業中や来館者の滞在中は、有効な入場ドアを1か所残してね。' };
@@ -377,7 +391,11 @@ function review(state, draft) {
   if (!DIRECTIONS.some(([dx, dy]) => canReach({ x: start.x + dx, y: start.y + dy }))) {
     return { error: exit ? '出入口の前に通路を残してね。' : '館長が歩ける通路を残してね。' };
   }
-  for (const p of [state.player, ...state.visitors]) {
+  const director = state.player;
+  if (directorFits(state, director.x, director.y) && !directorFits(state, director.x, director.y, grid)) {
+    return { error: '館長の足元に設備がかかっているよ。少し離れた場所を選んでね。' };
+  }
+  for (const p of [director, ...state.visitors]) {
     if (!p) continue;
     const x = Math.floor(p.x), y = Math.floor(p.y);
     if (!inside(x, y)) continue;
@@ -419,7 +437,8 @@ export function commitBuild(state, draft) {
   return '';
 }
 
-export function salePrice(item) {
+export function salePrice(item, state) {
+  if (isCreator(state)) return 0;
   const condition = Math.max(0, Math.min(100, item.durability));
   return Math.floor((item.purchasePrice ?? CATALOG[item.type].price) * condition / 200);
 }
@@ -428,12 +447,12 @@ export function sellStock(state, id) {
   const index = state.stock.findIndex(e => e.id === id);
   if (index < 0) return 'この設備はストックにないよ。';
   const item = state.stock[index];
-  state.cash += salePrice(item);
+  state.cash += salePrice(item, state);
   state.stock.splice(index, 1);
   return '';
 }
 
-export const upgradeCost = e => Math.round(CATALOG[e.type].price * (0.30 + 0.12 * (e.level - 1)));
+export const upgradeCost = (e, state) => isCreator(state) ? 0 : Math.round(CATALOG[e.type].price * (0.30 + 0.12 * (e.level - 1)));
 export function capacityOf(e) {
   const base = CATALOG[e.type].capacity || 0;
   return base + (base ? (e.level - 1) * 2 : 0);
@@ -442,8 +461,8 @@ export function upgrade(state, id) {
   const e = state.items.find(item => item.id === id);
   if (!e) return '設備が見つからないよ。';
   if (e.level >= 5) return '試作での最高レベルに到達しているよ。';
-  const cost = upgradeCost(e);
-  if (state.cash < cost) return '強化資金が足りないよ。';
+  const cost = upgradeCost(e, state);
+  if (cost > 0 && state.cash < cost) return '強化資金が足りないよ。';
   state.cash -= cost;
   e.level++;
   return '';
@@ -465,60 +484,122 @@ export function transfer(state, id, species, direction) {
   target.push(species);
   return '';
 }
-export function saveGame(state, storage, key = SAVE_KEY) {
+// New and existing browser slots pin a mode independently of the JSON's own mode field.
+// Unnamed test/legacy keys use the historical management format.
+function saveSlot(key) {
+  const prefix = 'shuu-aquarium-game:maps:';
+  if (!key.startsWith(prefix)) return { mode: 'management' };
+  const match = /^(player|sample|legacy|creator):(auto|manual)$/.exec(key.slice(prefix.length));
+  if (!match) return null;
+  const creator = match[1] === 'creator';
+  return { mode: creator ? 'creator' : 'management', mapKind: creator ? 'player' : match[1] };
+}
+
+function validSave(state, slot) {
+  if (!state || Object.hasOwn(state, 'blueprints') || Object.hasOwn(state, 'creatorBlueprints')) return false;
+  if (state.schema !== SAVE_VERSION || state.mode !== slot.mode ||
+      (slot.mapKind && state.mapKind !== slot.mapKind) || !['player', 'sample', 'legacy'].includes(state.mapKind)) return false;
+  if (isCreator(state)) {
+    if (state.mapKind !== 'player' || !validCreatorSettings(state.creatorSettings) ||
+        state.cash !== 0 || state.debt !== 0) return false;
+  } else if (Object.hasOwn(state, 'creatorSettings')) return false;
+  if (!Number.isInteger(state.landLevel) || !landStages(state)[state.landLevel] ||
+      !['name', 'entrance', 'ready'].includes(state.setupStage) || typeof state.aquariumName !== 'string' ||
+      !Array.isArray(state.items) || !Array.isArray(state.stock) || !Array.isArray(state.reserve) ||
+      !Array.isArray(state.visitors) || !Array.isArray(state.staff) || !state.player ||
+      ![state.player.x, state.player.y, state.player.angle, state.cash, state.debt, state.profit,
+        state.revenue, state.expenses, state.minute].every(Number.isFinite) ||
+      !Number.isSafeInteger(state.nextId) || state.nextId < 1) return false;
+  const pointOnLand = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    isUnlocked(state, Math.floor(p.x), Math.floor(p.y));
+  const knownSpecies = id => typeof id === 'string' && Object.hasOwn(SPECIES, id);
+  if (!pointOnLand(state.player) || !state.reserve.every(knownSpecies)) return false;
+  if (!state.staff.every(member => member && typeof member.id === 'string' &&
+      typeof member.role === 'string' && typeof member.name === 'string' &&
+      (member.salary == null || Number.isFinite(member.salary)))) return false;
+  if (!state.visitors.every(v => pointOnLand(v) && Number.isSafeInteger(v.id) &&
+      Array.isArray(v.path) && v.path.every(p => pointOnLand(p) && Number.isInteger(p.x) && Number.isInteger(p.y)) &&
+      Array.isArray(v.viewed) && typeof v.phase === 'string')) return false;
+  const ids = new Set();
+  for (const e of [...state.items, ...state.stock]) {
+    if (!e || !Object.hasOwn(CATALOG, e.type) || typeof e.id !== 'string' || !e.id || ids.has(e.id) || !Array.isArray(e.fish) ||
+        !e.fish.every(knownSpecies) || !Number.isInteger(e.x) || !Number.isInteger(e.y) ||
+        !Number.isInteger(e.rot) || e.rot < 0 || e.rot > 3 || !Number.isInteger(e.level) || e.level < 1 ||
+        !Number.isFinite(e.durability)) return false;
+    const {w,h} = rotatedSize(e);
+    if (!isUnlocked(state,e.x,e.y) || !isUnlocked(state,e.x+w-1,e.y+h-1)) return false;
+    const serial = /^eq-(\d+)$/.exec(e.id);
+    if (serial && Number(serial[1]) >= state.nextId) return false;
+    ids.add(e.id);
+  }
+  return true;
+}
+
+function decodeSave(raw, slot) {
+  const state = JSON.parse(raw);
+  if (!state || ![1, 2, 3, SAVE_VERSION].includes(state.schema)) return null;
+  // Only pre-mode files can enter legacy migration, and only in a management slot.
+  if (state.schema < SAVE_VERSION && (slot.mode !== 'management' ||
+      Object.hasOwn(state, 'mode') || Object.hasOwn(state, 'creatorSettings'))) return null;
+  if (state.schema === 1) {
+    // Every v0.1.1 hall used the entire gallery. Preserve its layout, fish, visitors and accounts.
+    state.schema = 2;
+    state.landLevel = ORIGINAL_LAND.length - 1;
+    state.mapKind = 'legacy';
+  }
+  if (state.schema === 2) {
+    state.schema = 3;
+    state.setupStage = 'ready';
+    state.aquariumName = state.mapKind === 'sample' ? '潮音水族館' : 'わたしの水族館';
+    state.noStaffAcknowledged = false;
+    state.debt ??= 0;
+    state.hasOpened = !!(state.monthAdmissions || state.visitors?.length || state.revenue ||
+      state.nextVisitorId > 1 || state.monthlyReport?.visitors || state.monthlyReport?.revenue);
+    for (const e of [...state.items, ...state.stock]) e.purchasePrice ??= V2_PURCHASE_PRICES[e.type] ?? CATALOG[e.type].price;
+    // Older doors had no facing rule. Keep their visuals and choose the working
+    // interior approach from their installation boundary until explicitly edited.
+    const grid = makeGrid(state, state.items);
+    for (const e of state.items.filter(e => e.type === 'door')) {
+      if (validDoor(state, e, grid)) continue;
+      const level = ORIGINAL_LAND.slice(0, state.landLevel + 1).find(l => e.x < l.w && e.y < l.h &&
+        (e.x === 0 || e.y === 0 || e.x === l.w - 1 || e.y === l.h - 1));
+      if (!level) continue;
+      const turn = INWARD.findIndex(([dx, dy], i) => {
+        const ox = e.x - dx, oy = e.y - dy;
+        return (ox < 0 || oy < 0 || ox >= level.w || oy >= level.h) &&
+          validDoor(state, { ...e, legacyInward: i }, grid);
+      });
+      if (turn >= 0) e.legacyInward = turn;
+    }
+  }
+  if (state.schema === 3) {
+    state.schema = SAVE_VERSION;
+    state.mode = 'management';
+  }
+  return validSave(state, slot) ? bindMode(state, state.mode) : null;
+}
+
+export function saveGame(state, storage, key = SAVE_KEY, expectedMode) {
   try {
-    (storage || globalThis.localStorage).setItem(key, JSON.stringify(state));
+    const slot = saveSlot(key);
+    if (!slot || (expectedMode !== undefined && slot.mode !== expectedMode) || !validSave(state, slot)) return false;
+    const destination = storage || globalThis.localStorage;
+    // A rejected load must never let the next autosave replace the original file.
+    const existing = destination.getItem(key);
+    if (existing != null && !decodeSave(existing, slot)) return false;
+    destination.setItem(key, JSON.stringify(state));
     return true;
   } catch {
     return false;
   }
 }
-export function loadGame(storage, key = SAVE_KEY) {
+
+export function loadGame(storage, key = SAVE_KEY, expectedMode) {
   try {
+    const slot = saveSlot(key);
+    if (!slot || (expectedMode !== undefined && slot.mode !== expectedMode)) return null;
     const raw = (storage || globalThis.localStorage).getItem(key);
-    if (!raw) return null;
-    const state = JSON.parse(raw);
-    if (state.schema === 1) {
-      // Every v0.1.1 hall used the entire gallery. Preserve its layout, fish, visitors and accounts.
-      state.schema = 2;
-      state.landLevel = ORIGINAL_LAND.length - 1;
-      state.mapKind = 'legacy';
-    }
-    if (state.schema === 2) {
-      state.schema = SAVE_VERSION;
-      state.setupStage = 'ready';
-      state.aquariumName = state.mapKind === 'sample' ? '潮音水族館' : 'わたしの水族館';
-      state.noStaffAcknowledged = false;
-      state.debt ??= 0;
-      state.hasOpened = !!(state.monthAdmissions || state.visitors?.length || state.revenue ||
-        state.nextVisitorId > 1 || state.monthlyReport?.visitors || state.monthlyReport?.revenue);
-      for (const e of [...state.items, ...state.stock]) e.purchasePrice ??= V2_PURCHASE_PRICES[e.type] ?? CATALOG[e.type].price;
-      // Older doors had no facing rule. Keep their visuals and choose the working
-      // interior approach from their installation boundary until explicitly edited.
-      const grid = makeGrid(state, state.items);
-      for (const e of state.items.filter(e => e.type === 'door')) {
-        if (validDoor(state, e, grid)) continue;
-        const level = ORIGINAL_LAND.slice(0, state.landLevel + 1).find(l => e.x < l.w && e.y < l.h &&
-          (e.x === 0 || e.y === 0 || e.x === l.w - 1 || e.y === l.h - 1));
-        if (!level) continue;
-        const turn = INWARD.findIndex(([dx, dy], i) => {
-          const ox = e.x - dx, oy = e.y - dy;
-          return (ox < 0 || oy < 0 || ox >= level.w || oy >= level.h) &&
-            validDoor(state, { ...e, legacyInward: i }, grid);
-        });
-        if (turn >= 0) e.legacyInward = turn;
-      }
-    }
-    if (state.schema !== SAVE_VERSION || !Number.isInteger(state.landLevel) || !landStages(state)[state.landLevel] ||
-        !['player', 'sample', 'legacy'].includes(state.mapKind) || !Array.isArray(state.items) || !Array.isArray(state.stock) ||
-        !Array.isArray(state.reserve) || !Array.isArray(state.visitors) || !state.player ||
-        !Number.isFinite(state.cash) || !Number.isFinite(state.minute) || !Number.isInteger(state.nextId)) return null;
-    const ids = new Set();
-    for (const e of [...state.items, ...state.stock]) {
-      if (!e || !Object.hasOwn(CATALOG, e.type) || !Array.isArray(e.fish) || ids.has(e.id)) return null;
-      ids.add(e.id);
-    }
-    return state;
+    return raw ? decodeSave(raw, slot) : null;
   } catch {
     return null;
   }

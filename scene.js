@@ -1,6 +1,7 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, walkable, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureSprite } from './fixture-art.js';
 
 const HALF_W=36, HALF_H=15;
@@ -556,6 +557,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       if(a.item){spriteShape(g,a.item,a.rect,a.rec,anim);}
       else {g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);}
     }
+    drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
     const pickScale=Math.max(.83,Math.min(1.3,1/c.scale));
     for(const e of active){if(e.v?.phase==='watch'){
       const bx=e.pt.x+4,by=e.rect.y-(8*pickScale)-Math.sin(anim*.002+numericId(e.v.id))*.85;

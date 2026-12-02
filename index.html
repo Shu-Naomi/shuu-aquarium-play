@@ -16,7 +16,7 @@
     <header id="hud" aria-label="水族館の経営状況">
       <div class="identity" aria-labelledby="venue-title">
         <span class="sprite icon-whale" aria-hidden="true"></span>
-        <div class="identity-type"><strong id="venue-title">潮音水族館</strong><span id="venue-subtitle" lang="en">SHIONE AQUARIUM</span></div>
+        <div class="identity-type"><strong id="venue-title">潮音水族館</strong><span id="venue-subtitle">SHIONE AQUARIUM</span></div>
       </div>
       <div class="hud-cell calendar">
         <div><span class="sprite icon-calendar" aria-hidden="true"></span><span id="date">1年 1月1日</span></div>
@@ -37,7 +37,7 @@
     </header>
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備や来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
-      <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="水族館の切替" title="水族館の切替"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><small id="app-version" aria-label="ゲームバージョン"></small></div>
+      <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><small id="app-version" aria-label="ゲームバージョン"></small></div>
       <button id="start-building" type="button" class="btn primary" data-action="setup" hidden>館名を決める</button>
       <div class="map-tools toolbar" aria-label="表示と保存">
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
@@ -50,7 +50,7 @@
       <div id="draftbar" aria-label="建築操作"></div>
       <div id="walk-layer" hidden>
         <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面"></canvas>
-        <button type="button" class="walk-return" data-action="exit-walk">経営に戻る</button>
+        <button type="button" class="walk-return" data-action="exit-walk" id="return-label">経営に戻る</button>
       </div>
       <div id="display-message" role="status" aria-live="polite" hidden></div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -61,7 +61,7 @@
       <button type="button" data-menu="animals"><span class="sprite icon-fish" aria-hidden="true"></span><span>生体</span></button>
       <button type="button" data-menu="facilities"><span class="sprite icon-facility" aria-hidden="true"></span><span>施設</span></button>
       <button type="button" data-menu="staff"><span class="sprite icon-staff" aria-hidden="true"></span><span>スタッフ</span></button>
-      <button type="button" data-menu="finance"><span class="sprite icon-chart" aria-hidden="true"></span><span>経営</span></button>
+      <button type="button" data-menu="finance"><span class="sprite icon-chart" aria-hidden="true"></span><span id="finance-label">経営</span></button>
       <button type="button" data-menu="walk"><span class="sprite icon-walk" aria-hidden="true"></span><span>散策</span></button>
       <span class="reef right sprite icon-coral" aria-hidden="true"></span>
     </nav>

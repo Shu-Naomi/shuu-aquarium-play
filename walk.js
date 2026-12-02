@@ -1,6 +1,7 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, W, H, landBounds, entrance, walkable, rotatedSize } from './model.js';
+import { CATALOG, W, H, landBounds, entrance, walkable, directorFits, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 
 const EYE = 1.18;
@@ -528,14 +529,10 @@ export function createWalk(canvas,{getState,onExit}) {
       panel(a,b,0,2.92,oldWall,len*.6);
     }
   }
-  function occupied(state,x,y) {
-    return !walkable(state,Math.floor(x),Math.floor(y));
-  }
   function safeMove(state,dx,dy) {
     const p=state.player;
-    const fits=(x,y)=>!occupied(state,x-.14,y-.14)&&!occupied(state,x+.14,y-.14)&&!occupied(state,x-.14,y+.14)&&!occupied(state,x+.14,y+.14);
-    if(fits(p.x+dx,p.y))p.x+=dx;
-    if(fits(p.x,p.y+dy))p.y+=dy;
+    if(directorFits(state,p.x+dx,p.y))p.x+=dx;
+    if(directorFits(state,p.x,p.y+dy))p.y+=dy;
   }
   function update(state,dt) {
     const p=state.player;
@@ -590,6 +587,7 @@ export function createWalk(canvas,{getState,onExit}) {
       const sprite=visitorSprite(v,step,face), height=sprite.child?1.12:1.52;
       billboard(v.x,v.y,height,height*sprite.image.width/sprite.image.height,sprite.image);
     }
+    drawAmbientLight(g,state,0,0,w,h);
   }
   function setStick(ev){
     const point=pointerInElement(pad,ev),rad=pad.offsetWidth*.5;
@@ -631,7 +629,7 @@ export function createWalk(canvas,{getState,onExit}) {
     if(active)return;active=true;last=lastPaint=0;
     const state=getState();
     pitch=state.mapKind==='player'?-.16:0;
-    if(!state.player||!Number.isFinite(state.player.x)||!Number.isFinite(state.player.y)||occupied(state,state.player.x,state.player.y)){
+    if(!state.player||!directorFits(state,state.player.x,state.player.y)){
       const [x,y]=nearestOpen(state);state.player={x,y,angle:-Math.PI*.5};
       const target=state.items.find(e=>e.type==='large');
       if(target){const b=bounds(target);state.player.angle=Math.atan2(b.y+b.h*.5-y,b.x+b.w*.5-x);}

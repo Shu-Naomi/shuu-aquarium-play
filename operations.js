@@ -1,3 +1,4 @@
+import { isCreator } from './modes.js';
 import { STAFF_SALARIES, monthlyPayroll } from './economy.js';
 
 // All values are trial terms in game yen. A single outstanding balance shares one limit.
@@ -5,7 +6,7 @@ const LOAN_LIMIT = 5_000_000;
 const INSTALMENT = 100_000;
 const STAFF_NAMES = ['ユイ', 'レン', 'ハル', 'ソラ', 'ナギ', 'メイ', 'リオ', 'ケイ'];
 
-export const debtOf = state => state.debt ?? 0;
+export const debtOf = state => isCreator(state) ? 0 : state.debt ?? 0;
 
 export function nextLoanPayment(state) {
   const debt = debtOf(state);
@@ -30,6 +31,7 @@ function canOperate(state) {
 }
 
 export function borrow(state, amount) {
+  if (isCreator(state)) return '融資は経営モードで利用できるよ。';
   if (!canOperate(state)) return '営業の準備を確認してね。';
   if (!Number.isSafeInteger(amount) || amount < INSTALMENT || amount % INSTALMENT) return '借入は10万円単位だよ。';
   if (debtOf(state) + amount > LOAN_LIMIT) return '借入限度額を超えているよ。';
@@ -39,6 +41,7 @@ export function borrow(state, amount) {
 }
 
 export function repay(state, amount) {
+  if (isCreator(state)) return '返済は経営モードで利用できるよ。';
   if (!canOperate(state)) return '営業の準備を確認してね。';
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > debtOf(state)) return '返済できる借入残高を確認してね。';
   if (state.cash < amount) return '繰上返済に必要な現金が足りないよ。';
@@ -54,7 +57,7 @@ export function hireStaff(state, role) {
   let serial = state.nextStaffId ?? 1;
   while (staff.some(person => person.id === 'staff-' + serial)) serial++;
   const name = STAFF_NAMES[(serial - 1) % STAFF_NAMES.length];
-  staff.push({ id: 'staff-' + serial, name, role, salary: STAFF_SALARIES[role] });
+  staff.push({ id: 'staff-' + serial, name, role, salary: isCreator(state) ? 0 : STAFF_SALARIES[role] });
   state.nextStaffId = serial + 1;
   return '';
 }
@@ -87,13 +90,14 @@ export function staffControls(state) {
   }
   body += '<div class="section-title">採用</div>';
   for (const [role, wage] of Object.entries(STAFF_SALARIES)) {
-    body += '<div class="row"><span>' + role + '<br>月給 ' + money(wage) + '</span>' +
+    body += '<div class="row"><span>' + role + '<br>月給 ' + money(isCreator(state) ? 0 : wage) + '</span>' +
       button('hire', role, role + 'を雇う', !canOperate(state)) + '</div>';
   }
   return body;
 }
 
 export function financeControls(state) {
+  if (isCreator(state)) return '';
   const debt = debtOf(state);
   const payment = nextLoanPayment(state);
   const locked = !canOperate(state);
