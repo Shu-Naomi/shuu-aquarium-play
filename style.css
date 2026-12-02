@@ -54,7 +54,7 @@ button:disabled { opacity:.48; cursor:default; }
 }
 #aquarium {
   width:100%; height:100%;
-  display:grid; grid-template-rows:auto minmax(0,1fr) auto;
+  display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hud" "build" "world" "dock";
   padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   background:#0c2141; overflow:hidden;
 }
@@ -76,7 +76,7 @@ button:disabled { opacity:.48; cursor:default; }
 .icon-debug { --y:100%; --x:28.571429%; } .icon-save { --y:100%; --x:42.857143%; }
 
 #hud {
-  min-height:clamp(60px,8.6cqh,82px);
+  grid-area:hud; min-height:clamp(60px,8.6cqh,82px);
   display:flex; align-items:center; gap:0; position:relative; z-index:4;
   padding:5px clamp(12px,1.4cqw,25px) 6px;
   border-top:1px solid #486575; border-bottom:2px solid #b59a61;
@@ -144,7 +144,7 @@ button:disabled { opacity:.48; cursor:default; }
 .skip-icon { position:relative; width:1.04em; height:1em; border-right:.2em solid; align-self:center; }
 .skip-icon::before { content:""; position:absolute; inset:0 auto 0 0; width:0;height:0;border-left:.78em solid; border-top:.5em solid transparent;border-bottom:.5em solid transparent; }
 
-#world-wrap { position:relative; min-height:0; overflow:hidden; isolation:isolate; background:#163754; }
+#world-wrap { grid-area:world; position:relative; min-height:0; overflow:hidden; isolation:isolate; background:#163754; }
 #world, #walk-canvas { display:block; width:100%; height:100%; touch-action:none; }
 #world { position:absolute; inset:0; outline:none; }
 .map-plaque {
@@ -172,7 +172,7 @@ button:hover:not(:disabled) { filter:brightness(1.1); }
 button:active:not(:disabled) { filter:brightness(.94); }
 
 #dock {
-  --dock-pad:clamp(28px,4.4cqw,81px);
+  grid-area:dock; --dock-pad:clamp(28px,4.4cqw,81px);
   position:relative; z-index:4; isolation:isolate; display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
   align-items:center; gap:clamp(7px,1.03cqw,20px);
   min-height:clamp(72px,10.9cqh,112px); overflow:hidden;
@@ -277,17 +277,42 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .panel-body input,.panel-body select {
   color:var(--pale); background:#112b46; border:1px solid #77979f; padding:6px 8px; border-radius:4px; min-height:35px; max-width:100%;
 }
+/* Placement commands have their own row above the map. Camera resizes, safe
+   areas and the on-screen keyboard never push the confirm button below it. */
 #draftbar {
-  position:absolute; z-index:7; bottom:var(--stage-inset); left:50%; transform:translateX(-50%);
-  display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:5px 8px;
-  max-width:calc(100% - 2 * var(--stage-inset)); width:max-content;
-  padding:6px 10px; border:1px solid var(--brass); border-radius:5px;
-  background:linear-gradient(180deg,#193e5af3,#102c47f5); box-shadow:0 2px 5px #07172e80,inset 0 1px #547b85;
+  grid-area:build; position:relative; z-index:3; min-width:0;
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  padding:5px clamp(6px,1.3cqw,18px); gap:clamp(5px,1.1cqw,16px);
+  border-bottom:1px solid var(--brass);
+  background:linear-gradient(180deg,#1c405a,#102c47); box-shadow:inset 0 1px #537884;
   font-size:13px; line-height:1.3;
 }
-#draftbar + #walk-layer { isolation:isolate; }
-#draftbar .btn { min-height:31px; }
-#world-wrap:has(#draftbar:not(:empty):not([hidden])) .map-tools { visibility:hidden; }
+#draftbar.choose-gate { grid-template-columns:auto minmax(0,1fr) auto; }
+#draftbar .draft-buttons .btn { min-height:42px; min-width:44px; }
+#draftbar .draft-buttons .primary { padding-inline:clamp(10px,1.4cqw,20px); white-space:nowrap; }
+#aquarium.placing-entrance #dock { display:none; }
+#draftbar .gate-style {
+  display:flex; align-items:center; gap:5px; padding:2px 6px;
+  text-align:left; font-size:11px; color:var(--mist);
+}
+.gate-style .equipment-thumb { width:35px; height:36px; }
+.gate-style strong { display:block; color:var(--pale); font-size:clamp(11px,1.35cqw,14px); }
+.gate-guide { display:flex; flex-wrap:wrap; align-items:baseline; gap:1px 10px; }
+.gate-guide strong { color:#ffe0a2; font-size:clamp(13px,1.5cqw,18px); }
+.gate-guide small { font-size:clamp(12px,1.2cqw,14px); color:#cfe8e0; }
+.gate-guide small.invalid { color:#ffbc9d; }
+.gate-ledger { flex-basis:100%; display:flex; flex-wrap:wrap; gap:0 10px; color:var(--mist); font-variant-numeric:tabular-nums; font-size:clamp(11px,1.15cqw,14px); }
+#panel[data-page=door-styles] { width:min(490px,64cqw); bottom:auto; max-height:calc(100% - 2 * var(--stage-inset)); }
+.door-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; align-items:stretch; }
+.door-choices .tile { padding:4px 2px; font-size:clamp(11px,1.45cqw,14px); }
+.door-choices .equipment-thumb { width:100%; height:clamp(45px,14cqh,83px); max-width:none; }
+@container aquarium-game (max-width:620px) {
+  #draftbar.choose-gate { column-gap:5px; }
+  .gate-guide { display:grid; }
+  .gate-style .equipment-thumb { width:26px; }
+  #draftbar .draft-buttons { gap:3px; }
+  #draftbar .draft-buttons .btn { padding-inline:4px; }
+}
 #toast,.toast {
   position:absolute; z-index:14; left:50%; top:var(--stage-inset); transform:translateX(-50%);
   max-width:min(88%,590px); width:max-content; padding:7px 12px; border-radius:4px;
@@ -352,8 +377,8 @@ button:active:not(:disabled) { filter:brightness(.94); }
   .tile .equipment-thumb { height:34px; }
   .map-plaque { font-size:10px; }
   .toolbar button { width:32px; height:32px; }
-  #draftbar { padding:4px 6px; bottom:4px; gap:4px; font-size:12px; }
-  #draftbar .btn { font-size:12px; min-height:30px; padding:3px 7px; }
+  #draftbar { padding-block:3px; font-size:12px; }
+  #draftbar .draft-buttons .btn { font-size:13px; padding-inline:7px; }
 }
 @container aquarium-game (max-width:640px) {
   .identity .sprite { width:27px; } .identity-type { display:none; }
@@ -473,33 +498,8 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #panel[data-page=opening] { width:max(var(--panel-width),min(388px,53cqw)); }
 #panel[data-page=name] { width:clamp(259px,34cqw,370px); }
 .staff-warning { font-size:15px; line-height:1.65; }
-/* The first entrance has no position until the player touches the lot.
-   Reserve the inactive dock's row for its controls so every edge can be tapped. */
-#world-wrap:has(.gate-ledger) { display:grid; grid-template-rows:minmax(0,1fr) auto; }
-#world-wrap:has(.gate-ledger) #world { position:static; grid-row:1; min-height:0; min-width:0; }
-#aquarium:has(.gate-ledger) #dock { display:none; }
-#draftbar:has(.gate-ledger) {
-  position:static; grid-row:2; transform:none; width:100%; max-width:none; border-radius:0;
-  display:grid; grid-template-columns:minmax(0,1fr) auto auto; justify-content:normal;
-  gap:clamp(8px,2cqw,26px); align-items:center; padding:8px clamp(10px,2.3cqw,36px);
-  border-width:2px 0 0; background:linear-gradient(180deg,#183951,#102a47);
-}
-.gate-guide { display:grid; gap:3px; }
-.gate-guide strong { color:#ffe0a2; font-size:clamp(14px,1.7cqw,21px); }
-.gate-guide small { color:#d0e4e1; font-size:clamp(11px,1.25cqw,14px); }
-.gate-guide small.invalid { color:#ffbd9b; }
-.gate-ledger { display:grid; grid-template-columns:repeat(3,auto); gap:1px clamp(6px,1.4cqw,16px); line-height:1.4; }
-.gate-ledger div { display:grid; }
-.gate-ledger span { font-size:11px; color:#c1dadc; }
-.gate-ledger b { color:#fff4d9; font-variant-numeric:tabular-nums; }
-#draftbar:has(.gate-ledger) .btn { min-height:40px; min-width:44px; }
 @container aquarium-game (max-height:480px) {
   .opening-check { display:flex; align-items:center; justify-content:space-between; gap:3px; }
-  #draftbar:has(.gate-ledger) { padding-block:5px; }
-}
-@container aquarium-game (max-width:620px) {
-  #draftbar:has(.gate-ledger) { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
-  .gate-guide { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 }
 .panel-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .panel-tabs .btn { font-size:clamp(11px,1.6cqw,13px); }

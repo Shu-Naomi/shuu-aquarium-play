@@ -1,6 +1,15 @@
 // Yen. Maintenance is the monthly equipment charge; payroll and food are separate.
 export const INITIAL_CAPITAL = 10_000_000;
 export const STAFF_SALARIES = { '受付係': 180_000, '飼育員': 240_000 };
+export const DOOR_STYLES = {
+  classic: { name: 'イルカのアーチ門' },
+  tide: { name: '波紋のガラス門' },
+  harbor: { name: '港の灯台門' }
+};
+
+export function normalizeDoorStyle(value) {
+  return typeof value === 'string' && Object.hasOwn(DOOR_STYLES, value) ? value : 'classic';
+}
 
 export function monthlyPayroll(state) {
   return (state.staff || []).reduce((sum, member) => {

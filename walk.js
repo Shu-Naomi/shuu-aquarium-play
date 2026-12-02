@@ -3,6 +3,7 @@ import { CATALOG, W, H, landBounds, entrance, walkable, directorFits, rotatedSiz
 import { fishFrame, visitorSprite } from './life-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
+import { entrancePlate, hasEntranceArt } from './entrance-art.js';
 
 const EYE = 1.18;
 const NEAR = 0.065;
@@ -339,6 +340,29 @@ export function createWalk(canvas,{getState,onExit}) {
       if(eye>top)fixtureTop(corners,top,faces.top);
     }
   }
+  function drawEntrance(e){
+    const p=entrancePlate(e.doorStyle),rot=e.rot||0;
+    const center=[e.x+.5,e.y+.5],ux=[1,0,-1,0][rot],uy=[0,1,0,-1][rot];
+    const depth=p.depth*.5,height=2.3;
+    const point=(u,d)=>[center[0]+(u-.5)*ux-d*uy,center[1]+(u-.5)*uy+d*ux];
+    const uCam=.5+(cam.x-center[0])*ux+(cam.y-center[1])*uy;
+    const dCam=-(cam.x-center[0])*uy+(cam.y-center[1])*ux;
+    const face=d=>panel(point(0,d),point(1,d),0,height,p.art);
+    const inside=Math.abs(dCam)<depth,near=dCam>=0?depth:-depth;
+    // Only the opaque rim has thickness; the open passage and gaps in the lantern gallery
+    // show whatever is physically behind the entrance.
+    if(!inside)face(-near);
+    for(const edge of p.sides){
+      const z=(1-edge.v)*height;
+      if(edge.dx){
+        if((uCam-edge.u)*edge.dx<=0)continue;
+        panel(point(edge.u,-depth),point(edge.u,depth),(1-edge.v2)*height,z,null,1,edge.color);
+      }else if((eye-z)*(-edge.dy)>0){
+        clippedPoly([point(edge.u,-depth),point(edge.u2,-depth),point(edge.u2,depth),point(edge.u,depth)],z,edge.color);
+      }
+    }
+    if(!inside)face(near);
+  }
   function drawBlock(e){
     const type=e.type, tank=WATER.has(type), cat=CATALOG[type];
     if(!cat)return;
@@ -374,6 +398,7 @@ export function createWalk(canvas,{getState,onExit}) {
       return;
     }
     if(type==='door'){
+      if(hasEntranceArt(e.doorStyle)){drawEntrance(e);return;}
       const tangent=e.rot%2===0 ? [1,0] : [0,1];
       const center=[x+bw*.5,y+bh*.5],half=.5;
       const a=[center[0]-tangent[0]*half,center[1]-tangent[1]*half],b=[center[0]+tangent[0]*half,center[1]+tangent[1]*half];

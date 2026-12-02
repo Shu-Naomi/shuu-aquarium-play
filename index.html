@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#112b48">
   <meta name="color-scheme" content="dark">
   <title>潮音水族館 | 水族館経営シミュレーション</title>
@@ -35,6 +35,7 @@
         <button type="button" data-action="skip" aria-label="指定日までスキップ" title="指定日までスキップ"><span class="skip-icon" aria-hidden="true"></span></button>
       </div>
     </header>
+    <section id="draftbar" aria-label="建築操作" hidden></section>
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備や来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
       <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><a id="app-version" aria-label="ゲームバージョン"></a></div>
@@ -47,7 +48,6 @@
         <button type="button" data-action="save" aria-label="保存" title="保存"><span class="sprite icon-save"></span></button>
       </div>
       <aside id="panel" aria-label="操作パネル"></aside>
-      <div id="draftbar" aria-label="建築操作"></div>
       <div id="walk-layer" hidden>
         <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面"></canvas>
         <button type="button" class="walk-return" data-action="exit-walk" id="return-label">経営に戻る</button>

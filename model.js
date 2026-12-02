@@ -1,6 +1,6 @@
 // The floor, placement geometry, solid cells, visitor access points and drawing height
 // are independent. All cameras and visitors use these world coordinates.
-import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL } from './economy.js';
+import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
 
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
 
@@ -226,8 +226,9 @@ export function pathTo(state, from, to) {
   return route.reverse();
 }
 
-function defaultItem(id, type, x, y, rot = 0) {
+function defaultItem(id, type, x, y, rot = 0, doorStyle) {
   const base = { id, type, x, y, rot, level: 1, durability: 100, purchasePrice: CATALOG[type].price, fish: [] };
+  if (type === 'door') base.doorStyle = normalizeDoorStyle(doorStyle);
   if (CATALOG[type].capacity) {
     base.quality = 96;
     base.water = CATALOG[type].water;
@@ -336,7 +337,7 @@ function candidate(state, draft) {
     return { error: '置きたいマスを選んでね。' };
   }
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
-    : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0));
+    : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0), draft.doorStyle);
   if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
   const footprint = cells(item);
@@ -576,7 +577,11 @@ function decodeSave(raw, slot) {
     state.schema = SAVE_VERSION;
     state.mode = 'management';
   }
-  return validSave(state, slot) ? bindMode(state, state.mode) : null;
+  if (!validSave(state, slot)) return null;
+  for (const item of [...state.items, ...state.stock]) {
+    if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
+  }
+  return bindMode(state, state.mode);
 }
 
 export function saveGame(state, storage, key = SAVE_KEY, expectedMode) {

@@ -3,6 +3,7 @@ import { CATALOG, landBounds, cells, walkable, rotatedSize, validateBuild } from
 import { fishFrame, visitorSprite } from './life-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureSprite } from './fixture-art.js';
+import { entranceSprite, hasEntranceArt } from './entrance-art.js';
 
 const HALF_W=36, HALF_H=15;
 const tankTypes=new Set(['tiny','small','medium','large','round']);
@@ -18,8 +19,9 @@ const edgeSlope={
   bench:.295,'bench-back':.212,sign:.125,'sign-back':.137,
   wall:.297,'wall-tile':.297,door:.202,plant:.347,lamp:.307
 };
-export function equipmentArtKey(type,rot=0){
+export function equipmentArtKey(type,rot=0,doorStyle){
   const turn=positiveRotation(rot);
+  if(type==='door'&&hasEntranceArt(doorStyle))return 'door-'+doorStyle+'-'+turn;
   if(modular.has(type))return type+'-'+turn;
   if(baseArt[type])return baseArt[type];
   // Local +Y faces us on turns 0 and 3. The other two expose the rear.
@@ -35,13 +37,19 @@ for(const type of Object.keys(CATALOG)){
     return {key,flip,shear};
   }));
 }
-export function equipmentView(type,rot=0){
+export function equipmentView(type,rot=0,doorStyle){
+  if(type==='door'&&hasEntranceArt(doorStyle))return {key:equipmentArtKey(type,rot,doorStyle),flip:false,shear:0};
   return viewsByType.get(type)[positiveRotation(rot)];
 }
-export function equipmentAsset(type,rot=0){
-  const key=equipmentArtKey(type,rot);
-  if(!modular.has(type))return new URL('./assets/'+key+'.webp',import.meta.url).href;
-  if(!thumbnailURLs.has(key))thumbnailURLs.set(key,fixtureSprite(type,positiveRotation(rot)).toDataURL());
+function generatedSprite(type,rot,doorStyle){
+  const turn=positiveRotation(rot);
+  if(type==='door'&&hasEntranceArt(doorStyle))return entranceSprite(doorStyle,turn);
+  return modular.has(type)?fixtureSprite(type,turn):null;
+}
+export function equipmentAsset(type,rot=0,doorStyle){
+  const key=equipmentArtKey(type,rot,doorStyle);
+  if(!modular.has(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
+  if(!thumbnailURLs.has(key))thumbnailURLs.set(key,generatedSprite(type,rot,doorStyle).toDataURL());
   return thumbnailURLs.get(key);
 }
 // Coordinates are local to the sprite before its translation onto the floor.
@@ -225,7 +233,7 @@ const artSpec={
 function itemRect(e,record){
   const {w,h}=rotatedSize(e);
   const center=project(e.x+w/2,e.y+h/2);
-  const view=equipmentView(e.type,e.rot);
+  const view=equipmentView(e.type,e.rot,e.doorStyle);
   const sw=(w+h)*HALF_W*(artSpec[e.type]?.width??1);
   const image=record?.image;
   const sh=image?.width?sw*image.height/image.width:sw*.78;
@@ -398,12 +406,12 @@ function fetchArt() {
   }
   return {
     get revision(){return revision;},
-    get(type,rot){
-      const key=equipmentArtKey(type,rot);
+    get(type,rot,doorStyle){
+      const key=equipmentArtKey(type,rot,doorStyle);
       if(!records.has(key)){
         const record={};records.set(key,record);
-        if(modular.has(type)){
-          record.image=fixtureSprite(type,positiveRotation(rot));
+        record.image=generatedSprite(type,rot,doorStyle);
+        if(record.image){
           measure(record,key);
         }else{
           record.image=new Image();
@@ -508,7 +516,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     return cam;
   }
   function objectRecord(item){
-    return isSurface(item)?null:assets.get(item.type,item.rot);
+    return isSurface(item)?null:assets.get(item.type,item.rot,item.doorStyle);
   }
   function draw(t){
     measure();if(width<3||height<3)return;
@@ -622,7 +630,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
   function selectAt(p){
     const w=worldPoint(p);const v=getView()||{};
     const cell=unproject(w.x,w.y);
-    if(v.draft){onCell?.(Math.floor(cell.x),Math.floor(cell.y));return;}
+    if(v.draft){onCell?.(Math.floor(cell.x),Math.floor(cell.y),cell);return;}
     for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}}
     for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.item&&hitAlpha(a.rec,a.rect,w)){onPick?.(a.item.id);return;}
       if(a.v&&w.x>=a.rect.x+3&&w.x<=a.rect.x+a.rect.w-3&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onVisitor?.(a.v.id);return;}}
