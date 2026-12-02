@@ -4,6 +4,7 @@ const scope = new URL(self.registration.scope);
 const cachePrefix = 'shuu-aquarium-game:pages:' + scope.pathname + ':';
 const releaseCache = cachePrefix + APP_VERSION + ':' + BUILD_ID;
 const indexURL = new URL('index.html', scope).href;
+const updateURL = new URL('update.html', scope).href;
 const graphics = [
   'small', 'medium', 'large', 'round', 'plant', 'bench', 'sign', 'lamp',
   'shop', 'wall', 'door', 'bench-back', 'sign-back', 'shop-back', 'wall-tile'
@@ -29,9 +30,43 @@ self.addEventListener('activate', event => {
     const names = await caches.keys();
     await Promise.all(names.filter(name => name.startsWith(cachePrefix) && name !== releaseCache)
       .map(name => caches.delete(name)));
-    // No skipWaiting: an older release and its assets stay together until its last client closes.
     await self.clients.claim();
   })());
+});
+
+function clientPage(client) {
+  if (client?.type !== 'window') return '';
+  const url = new URL(client.url);
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+self.addEventListener('message', event => {
+  const request = event.data;
+  const port = event.ports[0];
+  if (request?.type !== 'aquarium-update' || !port) return;
+
+  const reply = status => port.postMessage({ version: APP_VERSION, build: BUILD_ID, status });
+  event.waitUntil((async () => {
+    if ((request.version != null && request.version !== APP_VERSION) ||
+        (request.build != null && request.build !== BUILD_ID)) return reply('different');
+    if (request.activate !== true) return reply('current');
+    if (clientPage(event.source) !== updateURL ||
+        request.version !== APP_VERSION || request.build !== BUILD_ID) return reply('denied');
+    if (!self.registration.waiting) return reply('current');
+
+    // A waiting worker has no controlled windows yet. Include the older worker's
+    // clients and first-load windows, but only count this game's entry points.
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const playing = windows.some(client => {
+      const page = clientPage(client);
+      return page === scope.href || page === indexURL;
+    });
+    if (playing) return reply('busy');
+    await self.skipWaiting();
+    reply('activating');
+  })().catch(() => reply('denied')));
 });
 
 self.addEventListener('fetch', event => {

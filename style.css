@@ -440,6 +440,10 @@ button:active:not(:disabled) { filter:brightness(.94); }
 }
 
 #app-version { font:600 10px/1.1 ui-monospace,monospace; letter-spacing:0; color:#cadbdc; }
+#app-version[href] {
+  pointer-events:auto; display:inline-flex; align-items:center; min-height:32px; padding:0 4px;
+  color:var(--gold); text-underline-offset:3px;
+}
 #fullscreen-toggle { width:auto; gap:3px; padding:0 6px; grid-auto-flow:column; }
 .fullscreen-glyph { font:700 19px/1 sans-serif; }
 .fullscreen-label { font-size:12px; font-weight:700; }

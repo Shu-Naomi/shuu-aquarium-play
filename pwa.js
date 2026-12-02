@@ -2,10 +2,15 @@ import { APP_VERSION, BUILD_ID } from './version.js';
 
 const badge = document.getElementById('app-version');
 const version = 'v' + APP_VERSION + (BUILD_ID === 'local' ? '' : ' · ' + BUILD_ID.slice(0, 7));
-if (badge) {
-  badge.textContent = version;
-  badge.title = '潮音水族館 v' + APP_VERSION + ' · ' + BUILD_ID;
+function showVersion(waiting) {
+  if (!badge) return;
+  badge.textContent = waiting ? version + ' ↻ 更新する' : version;
+  badge.title = waiting ? '更新画面を開く' : '潮音水族館 v' + APP_VERSION + ' · ' + BUILD_ID;
+  badge.setAttribute('aria-label', waiting ? version + '。更新画面を開く' : badge.title);
+  if (waiting) badge.href = new URL('./update.html', import.meta.url).href;
+  else badge.removeAttribute('href');
 }
+showVersion(false);
 
 async function registerGameWorker() {
   const root = new URL('./', import.meta.url);
@@ -16,11 +21,7 @@ async function registerGameWorker() {
   });
 
   function notifyWaiting() {
-    if (registration.waiting && navigator.serviceWorker.controller && badge) {
-      badge.textContent = version + ' ↻';
-      badge.title = '更新を準備できたよ。開いている水族館をすべて閉じてから起動すると切り替わるよ。';
-      badge.setAttribute('aria-label', version + '。' + badge.title);
-    }
+    showVersion(Boolean(registration.waiting && navigator.serviceWorker.controller));
   }
 
   function watchInstallation() {
@@ -29,6 +30,7 @@ async function registerGameWorker() {
     notifyWaiting();
   }
   registration.addEventListener('updatefound', watchInstallation);
+  navigator.serviceWorker.addEventListener('controllerchange', notifyWaiting);
   watchInstallation();
 }
 

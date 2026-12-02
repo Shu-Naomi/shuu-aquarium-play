@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#112e49">
+  <title>更新 | 潮音水族館</title>
+  <style>
+    * { box-sizing: border-box }
+    html { color-scheme: dark; background: #0b223a; color: #f5f5e9; font: 16px/1.6 system-ui, sans-serif }
+    body { min-height: 100vh; min-height: 100svh; margin: 0; display: grid; place-items: center; padding: 14px max(20px, env(safe-area-inset-right)) 14px max(20px, env(safe-area-inset-left)); background: linear-gradient(165deg, #143e55, #0b253f 60%, #081c30) }
+    main { width: min(100%, 36rem); padding: clamp(18px, 4vw, 32px); background: #102b43; border: 1px solid #8eafba; border-top: 3px solid #d1b879; border-radius: 6px; box-shadow: 0 8px 24px #06172a70 }
+    h1 { margin: 0; font-size: clamp(1.3rem, 4vw, 1.65rem); color: #ffedbe; letter-spacing: .04em }
+    p { margin: 12px 0; overflow-wrap: anywhere }
+    nav { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap }
+    a, button { min-height: 44px; display: inline-flex; align-items: center; font: inherit; cursor: pointer }
+    a { color: #b6e9f0; text-underline-offset: .2em }
+    button { padding: 6px 18px; border: 1px solid #a3e8ed; border-radius: 5px; background: #216679; color: white }
+    [hidden] { display: none }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>潮音水族館の更新</h1>
+    <p id="message" role="status" aria-live="polite">公開中のバージョンを確認中…</p>
+    <nav>
+      <button id="retry" type="button" hidden>もう一度確認</button>
+      <a href="./">ゲームに戻る</a>
+    </nav>
+  </main>
+  <script>
+    'use strict';
+    const root = new URL('./', location.href);
+    const message = document.getElementById('message');
+    const retry = document.getElementById('retry');
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    function bounded(promise, ms) {
+      let timer;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
+      ]).finally(() => clearTimeout(timer));
+    }
+
+    async function publicRelease() {
+      // Older workers map version.js, including all its query variants, to their own cached file.
+      const url = new URL('release.json', root);
+      url.searchParams.set('check', Date.now());
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 12000);
+      try {
+        const response = await fetch(url, { cache: 'no-store', signal: abort.signal });
+        if (!response.ok) throw new Error('release unavailable');
+        const release = await response.json();
+        if (typeof release.version !== 'string' || !release.version ||
+            typeof release.build !== 'string' || !release.build) throw new Error('invalid release');
+        return release;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function ask(worker, release, activate) {
+      return new Promise(resolve => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => finish(null), 900);
+        function finish(reply) {
+          clearTimeout(timer);
+          channel.port1.close();
+          resolve(reply);
+        }
+        channel.port1.onmessage = event => {
+          const reply = event.data;
+          finish(reply && reply.version === release.version && reply.build === release.build ? reply.status : null);
+        };
+        try {
+          worker.postMessage({
+            type: 'aquarium-update', version: release.version, build: release.build, activate
+          }, [channel.port2]);
+        } catch {
+          finish(null);
+        }
+      });
+    }
+
+    async function update() {
+      retry.hidden = true;
+      message.textContent = '公開中のバージョンを確認中…';
+      try {
+        const release = await publicRelease();
+        if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+          location.replace(root.href);
+          return;
+        }
+        message.textContent = 'v' + release.version + ' のゲームを準備中…';
+        const service = navigator.serviceWorker;
+        let registration;
+        try {
+          registration = await bounded(service.register(new URL('sw.js', root), {
+            type: 'module', scope: root.href, updateViaCache: 'none'
+          }), 15000);
+        } catch (error) {
+          if (!service.controller && ['SecurityError', 'NotSupportedError'].includes(error.name)) {
+            location.replace(root.href);
+            return;
+          }
+          throw error;
+        }
+        if (registration.active && !registration.installing && !registration.waiting) {
+          await bounded(registration.update(), 15000);
+        } else if (registration.waiting) {
+          // A suspended tab may still have an intermediate, older release waiting.
+          const waiting = registration.waiting;
+          if (await ask(waiting, release, false) !== 'current') {
+            await bounded(registration.update(), 15000);
+          }
+        }
+
+        const deadline = Date.now() + 55000;
+        while (Date.now() < deadline) {
+          const controller = service.controller;
+          if (controller && await ask(controller, release, false) === 'current' &&
+              service.controller === controller && controller.state === 'activated') {
+            location.replace(root.href);
+            return;
+          }
+          const waiting = registration.waiting;
+          if (waiting) {
+            const status = await ask(waiting, release, true);
+            if (status === 'busy') {
+              message.textContent = 'ほかに開いている水族館で保存して、そのタブやホーム画面版を閉じてね。この更新画面は開いたまま「もう一度確認」を押してね。';
+              retry.hidden = false;
+              return;
+            }
+          }
+          await sleep(400);
+        }
+        throw new Error('release not ready');
+      } catch {
+        message.textContent = navigator.onLine === false
+          ? 'オフラインだよ。ネットにつながったら「もう一度確認」を押してね。'
+          : '公開版の更新を確認できなかったよ。通信状態を確認して、少し待ってから「もう一度確認」を押してね。';
+        retry.hidden = false;
+      }
+    }
+    retry.addEventListener('click', update);
+    update();
+  </script>
+</body>
+</html>
