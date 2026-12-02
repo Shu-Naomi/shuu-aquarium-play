@@ -166,6 +166,7 @@ button:disabled { opacity:.48; cursor:default; }
   width:clamp(34px,2.75cqw,44px); height:clamp(34px,2.75cqw,44px); display:grid; place-items:center; padding:0;
   background:linear-gradient(180deg,#1e4763f5,#102a43f2);
 }
+.toolbar #idle-view { width:auto; padding-inline:7px; font-size:12px; font-weight:700; white-space:nowrap; }
 .toolbar .sprite { width:70%; }
 .toolbar button.active,.toolbar button.selected,.toolbar button[aria-pressed=true] { border-color:var(--gold); background:#315a70; }
 button:hover:not(:disabled) { filter:brightness(1.1); }
@@ -422,10 +423,13 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .day-fields label { display:flex; align-items:center; gap:3px; font-size:13px; }
 .day-fields input { width:100%; min-width:0; }
 .draft-copy { display:grid; grid-template-columns:auto auto; align-items:center; gap:1px 9px; }
+.draft-copy.batch-copy { display:flex; flex-wrap:wrap; min-width:0; }
+.batch-copy small { flex-basis:100%; }
 .draft-copy strong { color:var(--gold); }
 .draft-copy small { grid-column:1/-1; color:#c4dbd8; font-size:12px; }
 .draft-copy .invalid { color:#ffc2a3; }
 .draft-buttons { display:flex; gap:4px; }
+.draft-buttons .btn { white-space:nowrap; }
 .thought { margin:4px 0; background:#21475f; border:1px solid #648b98; border-radius:8px 8px 8px 0; padding:12px; color:#fff3d0; font-size:15px; }
 @container aquarium-game (max-width:580px) { .draft-copy { display:flex; flex-wrap:wrap; justify-content:center; } .draft-copy small { flex-basis:100%; text-align:center; } }
 @container aquarium-game (min-width:680px) and (max-width:920px) {

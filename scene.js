@@ -1,12 +1,15 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, landBounds, cells, walkable, rotatedSize, validateBuild } from './model.js';
+import { CATALOG, landBounds, cells, usePositions, directorFits, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureSprite } from './fixture-art.js';
 import { entranceSprite, hasEntranceArt } from './entrance-art.js';
+import { isJoint, jointMask } from './joint-tanks.js';
+import { jointSprite } from './joint-art.js';
+import { jointSwimmers } from './joint-livestock.js';
 
 const HALF_W=36, HALF_H=15;
-const tankTypes=new Set(['tiny','small','medium','large','round']);
+const tankTypes=new Set(['tiny','small','medium','large','round','jointStraight','jointCurve']);
 const modular=new Set(fixtureKinds);
 const baseArt={tiny:'small',plantSmall:'plant',plantLarge:'plant',wallTile:'wall-tile'};
 const rearViews=new Set(['bench','sign','shop']);
@@ -22,7 +25,7 @@ const edgeSlope={
 export function equipmentArtKey(type,rot=0,doorStyle){
   const turn=positiveRotation(rot);
   if(type==='door'&&hasEntranceArt(doorStyle))return 'door-'+doorStyle+'-'+turn;
-  if(modular.has(type))return type+'-'+turn;
+  if(modular.has(type)||isJoint(type))return type+'-'+turn;
   if(baseArt[type])return baseArt[type];
   // Local +Y faces us on turns 0 and 3. The other two expose the rear.
   return (turn===1||turn===2)&&rearViews.has(type)?type+'-back':type;
@@ -41,14 +44,15 @@ export function equipmentView(type,rot=0,doorStyle){
   if(type==='door'&&hasEntranceArt(doorStyle))return {key:equipmentArtKey(type,rot,doorStyle),flip:false,shear:0};
   return viewsByType.get(type)[positiveRotation(rot)];
 }
-function generatedSprite(type,rot,doorStyle){
+function generatedSprite(type,rot,doorStyle,mask=0){
   const turn=positiveRotation(rot);
   if(type==='door'&&hasEntranceArt(doorStyle))return entranceSprite(doorStyle,turn);
+  if(isJoint(type))return jointSprite(type,turn,mask);
   return modular.has(type)?fixtureSprite(type,turn):null;
 }
 export function equipmentAsset(type,rot=0,doorStyle){
   const key=equipmentArtKey(type,rot,doorStyle);
-  if(!modular.has(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
+  if(!modular.has(type)&&!isJoint(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
   if(!thumbnailURLs.has(key))thumbnailURLs.set(key,generatedSprite(type,rot,doorStyle).toDataURL());
   return thumbnailURLs.get(key);
 }
@@ -146,6 +150,23 @@ function drawParcelGrid(g,w,h,scale){
   poly(g,floorPoly(0,0,w,h),null,'rgba(252,248,210,.92)',1.35/scale);
   g.restore();
 }
+function drawSmallGrid(g,w,h,scale){
+  g.save();g.beginPath();
+  for(let x=.5;x<w;x++){
+    const a=project(x,0),b=project(x,h);g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);
+  }
+  for(let y=.5;y<h;y++){
+    const a=project(0,y),b=project(w,y);g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);
+  }
+  g.setLineDash([2/scale,2/scale]);g.lineWidth=1.3/scale;g.strokeStyle='#315c675c';g.stroke();
+  g.lineDashOffset=2/scale;g.lineWidth=.85/scale;g.strokeStyle='#dbffffa8';g.stroke();g.restore();
+}
+function drawEntranceCenters(g,w,h,scale){
+  // Mark the centre of the boundary cell without covering its placement target.
+  const tick=(x,y,dx,dy)=>gridLine(g,x-.32*dx,y-.32*dy,x+.32*dx,y+.32*dy,'#ffe1a4',2.7/scale);
+  if(w%2){tick(w/2,0,1,0);tick(w/2,h,1,0);}
+  if(h%2){tick(0,h/2,0,1);tick(w,h/2,0,1);}
+}
 function stageFloor(width,height) {
   const offsetX=height*HALF_W+40,offsetY=18;
   const c=document.createElement('canvas');c.width=(width+height)*HALF_W+80;c.height=(width+height)*HALF_H+100;
@@ -234,6 +255,11 @@ function itemRect(e,record){
   const {w,h}=rotatedSize(e);
   const center=project(e.x+w/2,e.y+h/2);
   const view=equipmentView(e.type,e.rot,e.doorStyle);
+  if(isJoint(e.type)){
+    // Shared world-space registration keeps the water and rims continuous for every bend.
+    const origin=project(e.x,e.y),originY=origin.y-38.5;
+    return {x:origin.x-36,y:originY,w:72,h:70,originY,spriteHeight:70,view};
+  }
   const sw=(w+h)*HALF_W*(artSpec[e.type]?.width??1);
   const image=record?.image;
   const sh=image?.width?sw*image.height/image.width:sw*.78;
@@ -257,6 +283,7 @@ function placeholder(g,e){
   for(const i of [1,2]){const j=(i+1)%4;poly(g,[up[i],up[j],base[j],base[i]],tankTypes.has(e.type)?(i===1?'#368fa7':'#3b84aa'):(i===1?'#947a66':'#8b7c71'),'#53656c');}
 }
 function drawTankLife(g,e,rect,now){
+  const overallAlpha=g.globalAlpha;
   const st=artSpec[e.type];if(!st?.range)return;
   g.save();
   const w=rect.w,h=rect.spriteHeight,seed=numericId(e.id),fish=e.fish||[];
@@ -285,11 +312,11 @@ function drawTankLife(g,e,rect,now){
   for(let j=0;j<14;j++){
     const sx=lo+.025+hash(seed+j,57)*(hi-lo-.05),phase=(now*(.000072+hash(j,9)*.00007)+hash(seed,j))%1;
     const x=sx*w+Math.sin(phase*10+j)*1.6,y=bottom(sx)-(bottom(sx)-top(sx))*phase;
-    const r=j%4===0?1.35:.65;g.globalAlpha=.35+.27*Math.sin(phase*Math.PI);
+    const r=j%4===0?1.35:.65;g.globalAlpha=overallAlpha*(.35+.27*Math.sin(phase*Math.PI));
     g.strokeStyle='#c6fff7';g.lineWidth=.7;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.stroke();
     if(j%4===0){g.fillStyle='#e2fefa';g.fillRect(Math.round(x-.5),Math.round(y-1),1,1);}
   }
-  g.globalAlpha=1;
+  g.globalAlpha=overallAlpha;
   const t=now/1000;
   fish.slice(0,18).forEach((f,i)=>{
     const kind=typeof f==='string'?f:(f.species??'tetra');
@@ -335,14 +362,26 @@ function drawSurface(g,e){
     }
   }
 }
-function spriteShape(g,e,rect,record,t,life=true){
+function drawJointFish(g,item,items,seconds){
+  for(const fish of jointSwimmers(items,item,seconds)){
+    const {image,length}=fishFrame(fish.species,(Math.floor(seconds*7)+fish.seed)%8);
+    const p=project(fish.x,fish.y),size=26*length;
+    const z=8+20*fish.depth;
+    g.save();g.translate(36+p.x,38.5+p.y-z);
+    const turn=Math.min(1,Math.abs(fish.dx-fish.dy));
+    g.scale(fish.facing*(.48+.52*turn),1);
+    g.drawImage(image,-size/2,-size/4,size,size/2);g.restore();
+  }
+}
+function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0){
   if(!record?.image?.width){placeholder(g,e);return;}
   const {view,w,spriteHeight}=rect;
   const origin=equipmentPoint(view,0,0,w),sign=view.flip?-1:1;
   g.save();g.transform(sign,sign*view.shear,0,1,rect.x+origin.x,rect.originY+origin.y);
   g.drawImage(record.image,0,0,w,spriteHeight);
   if(e.type==='wall'||e.type==='wallTile')drawWallFitting(g,e,rect);
-  if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
+  if(life&&isJoint(e.type))drawJointFish(g,e,items,seconds);
+  else if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
   if(life&&e.type==='lamp')glow(g,w/2,spriteHeight*.23,18,19,'rgba(255,222,149,.38)');
   g.restore();
 }
@@ -406,11 +445,11 @@ function fetchArt() {
   }
   return {
     get revision(){return revision;},
-    get(type,rot,doorStyle){
-      const key=equipmentArtKey(type,rot,doorStyle);
+    get(type,rot,doorStyle,mask=0){
+      const key=equipmentArtKey(type,rot,doorStyle)+(mask?'-ports-'+mask:'');
       if(!records.has(key)){
         const record={};records.set(key,record);
-        record.image=generatedSprite(type,rot,doorStyle);
+        record.image=generatedSprite(type,rot,doorStyle,mask);
         if(record.image){
           measure(record,key);
         }else{
@@ -424,6 +463,15 @@ function fetchArt() {
   };
 }
 function overlap(a,b){return a.x+a.w>b.x&&b.x+b.w>a.x&&a.y+a.h>b.y&&b.y+b.h>a.y;}
+function coversSubject(obstacle,subject){
+  const {rect}=subject;
+  if(!overlap(obstacle.rect,rect))return false;
+  for(const height of [.28,.53,.78]){
+    const point={x:rect.x+rect.w*.5,y:rect.y+rect.h*height};
+    if((!subject.rec||hitAlpha(subject.rec,rect,point))&&hitAlpha(obstacle.rec,obstacle.rect,point))return true;
+  }
+  return false;
+}
 function drawOrder(entries){
   // A person's foot can be in front of a tank's long face while still behind its centre in screen Y.
   // Use floor footprint separation only for projected images which can visibly occlude one another.
@@ -515,8 +563,17 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     cam={x:width*.50-anchor.x*s+panX,y:originY+panY,scale:s};
     return cam;
   }
-  function objectRecord(item){
-    return isSurface(item)?null:assets.get(item.type,item.rot,item.doorStyle);
+  function objectRecord(item,items=getState().items){
+    return isSurface(item)?null:assets.get(item.type,item.rot,item.doorStyle,jointMask(items,item));
+  }
+  function previewLayout(state,view){
+    const d=view.draft,staged=view.batchDrafts||[];
+    if(!d||(!isJoint(d.type)&&!staged.some(e=>isJoint(e.type))))return state.items;
+    const result=state.items.filter(e=>!d.id||e.id!==d.id);
+    result.push(...staged);
+    if(d.kind!=='remove'&&Number.isFinite(d.x)&&Number.isFinite(d.y)&&
+       !staged.some(e=>e.x===d.x&&e.y===d.y&&e.type===d.type))result.push(d);
+    return result;
   }
   function draw(t){
     measure();if(width<3||height<3)return;
@@ -536,11 +593,18 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       drawMeadow(g,visible,grass);
       drawParcelGrid(g,land.w,land.h,c.scale);
     }
-    for(const item of state.items){if(isSurface(item))drawSurface(g,item);}
+    const floors=new Set();
+    for(const item of state.items)if(isSurface(item)){
+      drawSurface(g,item);
+      if(view.idleView)floors.add(item.x+','+item.y);
+    }
+    if(view.draft?.subcell)drawSmallGrid(g,land.w,land.h,c.scale);
+    if(state.setupStage==='entrance'&&view.draft?.type==='door')drawEntranceCenters(g,land.w,land.h,c.scale);
+    const previewItems=previewLayout(state,view);
     let entries=[];
     for(const item of state.items){
       if(isSurface(item)||!CATALOG[item.type])continue;
-      const size=rotatedSize(item),rec=objectRecord(item),rr=itemRect(item,rec);
+      const size=rotatedSize(item),rec=objectRecord(item,previewItems),rr=itemRect(item,rec);
       if(!overlap(visible,rr))continue;
       const pt=project(item.x+size.w/2,item.y+size.h/2);
       if(tankTypes.has(item.type))glow(g,pt.x,pt.y+11,(size.w+size.h)*16,(size.w+size.h)*6,'rgba(113,223,238,.41)');
@@ -561,9 +625,25 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       poly(g,floorPoly(selected.x-.018,selected.y-.018,size.w+.036,size.h+.036),'rgba(252,226,143,.13)','#c58e47',3.7);
       poly(g,floorPoly(selected.x-.018,selected.y-.018,size.w+.036,size.h+.036),null,'#ffeaaa',1.8);}
     active=drawOrder(entries);
+    // Only subjects already drawn can be behind an obstacle. Probe painted pixels so an
+    // archway opening or clear area around a plant never triggers a needless fade.
+    const visitorsBehind=[],exhibitsBehind=[];
     for(const a of active){
-      if(a.item){spriteShape(g,a.item,a.rect,a.rec,anim);}
-      else {g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);}
+      if(a.item){
+        const wall=a.item.type==='wall'||a.item.type==='wallTile';
+        if(view.idleView&&!view.draft&&!selected){
+          const hidesVisitor=visitorsBehind.some(person=>coversSubject(a,person));
+          const hidesRoom=wall&&(floors.has((a.x-1)+','+a.y)||floors.has(a.x+','+(a.y-1))||
+            exhibitsBehind.some(exhibit=>coversSubject(a,exhibit)));
+          if(hidesVisitor||hidesRoom)g.globalAlpha=wall?.28:.38;
+        }
+        spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000);
+        g.globalAlpha=1;
+        if(view.idleView&&!wall)exhibitsBehind.push(a);
+      }else{
+        g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);
+        if(view.idleView)visitorsBehind.push(a);
+      }
     }
     drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
     const pickScale=Math.max(.83,Math.min(1.3,1/c.scale));
@@ -573,28 +653,39 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       e.bubble={x:bx,y:by,r:Math.max(13*pickScale,12/c.scale)};
     }}
     if(view.debug)drawDebugRoutes(g,state);
-    if(view.draft)drawDraft(g,state,view.draft,anim);
+    if(view.draft){
+      const batchProblem=view.batchDrafts?.length ? view.batchProblem : null;
+      for(const queued of view.batchDrafts||[]){
+        if(queued.x!==view.draft.x||queued.y!==view.draft.y||queued.type!==view.draft.type)drawDraft(g,state,queued,anim,previewItems,batchProblem,true);
+      }
+      drawDraft(g,state,view.draft,anim,previewItems,batchProblem);
+    }
     g.restore();
   }
-  function drawDraft(ctx,s,d,now){
-    const original=s.items.find(e=>e.id===d.id)||s.stock?.find(e=>e.id===d.id);
-    const obj={...(original||{}),...d,type:d.type||original?.type};
+  function drawDraft(ctx,s,d,now,previewItems,batchProblem,queued=false){
+    const original=d.id ? s.items.find(e=>e.id===d.id)||s.stock?.find(e=>e.id===d.id) : null;
+    const obj=original?{...original,...d,type:d.type||original.type}:d;
     if(!CATALOG[obj.type]||!Number.isFinite(obj.x)||!Number.isFinite(obj.y))return;
     // Path validity is shared with commitBuild. Recheck immediately on edits and periodically
     // while a live visitor might have stepped into the proposed footprint.
-    const key=[d.kind,d.id,d.type,d.x,d.y,d.rot,s.layoutVersion,s.cash].join('/');
-    const stamp=performance.now();
-    if(draftCache.key!==key||stamp-draftCache.checkedAt>150){
-      draftCache={key,checkedAt:stamp,valid:!validateBuild(s,d)};
+    let ok=!batchProblem;
+    if(batchProblem==null&&!queued){
+      const key=[d.kind,d.id,d.type,d.x,d.y,d.rot,s.layoutVersion,s.cash].join('/');
+      const stamp=performance.now();
+      if(draftCache.key!==key||stamp-draftCache.checkedAt>150){
+        draftCache={key,checkedAt:stamp,valid:!validateBuild(s,d)};
+      }
+      ok=draftCache.valid;
     }
-    const ok=draftCache.valid,color=ok?'#87ffe4':'#ff9b91';
-    const size=rotatedSize(obj),rec=objectRecord(obj),r=itemRect(obj,rec);
+    const color=ok?(queued?'#9fd4cd':'#87ffe4'):'#ff9b91';
+    const size=rotatedSize(obj),rec=objectRecord(obj,previewItems),r=itemRect(obj,rec);
     const points=floorPoly(obj.x,obj.y,size.w,size.h);
     poly(ctx,points,ok?'rgba(59,210,179,.35)':'rgba(211,87,88,.35)',color,2.7);
     if(isSurface(obj)){ctx.save();ctx.globalAlpha=.68;drawSurface(ctx,obj);ctx.restore();}
     else {
       ctx.save();ctx.globalAlpha=.52;spriteShape(ctx,obj,r,rec,now,false);ctx.restore();
     }
+    if(queued)return;
     for(const p of points){ctx.fillStyle='#164555';ctx.fillRect(p.x-3,p.y-3,6,6);ctx.fillStyle=color;ctx.fillRect(p.x-2,p.y-2,4,4);}
     if(obj.type==='door'&&d.kind!=='remove'){
       // Inward travel is local +Y. Keep the arrow beyond the door so its jambs never hide it.
@@ -612,16 +703,18 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
   }
   function drawDebugFloors(ctx,s){
     const {w,h}=landBounds(s);
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-      const open=walkable(s,x,y);poly(ctx,floorPoly(x+.035,y+.035,.93,.93),open?'rgba(76,226,179,.26)':'rgba(250,95,102,.48)',open?'#4fbaab88':'#b4455dbb',.8);
+    const step=s.items.some(e=>e.subcell)?.5:1;
+    for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){
+      const open=directorFits(s,x+step/2,y+step/2);poly(ctx,floorPoly(x+.025,y+.025,step-.05,step-.05),open?'rgba(76,226,179,.26)':'rgba(250,95,102,.48)',open?'#4fbaab88':'#b4455dbb',.8);
     }
   }
   function drawDebugRoutes(ctx,s){
     for(const e of s.items){
       if(isSurface(e))continue;
-      for(const p of cells(e,'occupy'))poly(ctx,floorPoly(p.x+.045,p.y+.045,.91,.91),null,'#ffbe68bb',.9);
+      const side=e.subcell?.5:1;
+      for(const p of cells(e,'occupy'))poly(ctx,floorPoly(p.x+.035,p.y+.035,side-.07,side-.07),null,'#ffbe68bb',.9);
       const size=rotatedSize(e),contact=project(e.x+size.w/2,e.y+size.h/2);flatDisc(ctx,contact.x,contact.y,2.4,1.5,'#efd5ff');
-      for(const p of cells(e,'use')){const a=project(p.x+.5,p.y+.5);flatDisc(ctx,a.x,a.y,2.7,1.7,'#d9ffff');}
+      for(const p of usePositions(s,e)){const a=project(p.x+.5,p.y+.5);flatDisc(ctx,a.x,a.y,2.7,1.7,'#d9ffff');}
     }
     const routes=s.visitors||[];
     for(const v of routes){let prev=project(v.x,v.y);flatDisc(ctx,prev.x,prev.y,3,2,'#ffec76');for(const node of v.path||[]){const p=project(node.x+.5,node.y+.5);line(ctx,prev,p,'#203d65',2.8);line(ctx,prev,p,'#91f8ff',1.3);prev=p;}}

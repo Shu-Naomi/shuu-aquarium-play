@@ -2,7 +2,9 @@
 // are independent. All cameras and visitors use these world coordinates.
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
 
+import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
+import { transferPool } from './joint-livestock.js';
 
 export const W = 16;
 export const H = 12;
@@ -11,6 +13,7 @@ const SAVE_VERSION = 4;
 export const AQUARIUM_NAME_LIMIT = 24;
 export const STARTING_CAPITAL = INITIAL_CAPITAL;
 
+const CENTERED_LAND = [{ w: 13, h: 9 }, { w: 15, h: 11 }, { w: 17, h: 13 }];
 const FINE_LAND = [{ w: 12, h: 9 }, { w: 14, h: 10 }, { w: W, h: H }];
 const ORIGINAL_LAND = [{ w: 8, h: 6 }, { w: 12, h: 9 }, { w: W, h: H }];
 const LAND_PRICES = [0, 60000, 120000];
@@ -18,6 +21,7 @@ const LAND_PRICES = [0, 60000, 120000];
 // A saved boundary can contain an entrance. Keep old parcels and their expansion
 // sequence in their original coordinates, including saves made before this flag.
 function landStages(state) {
+  if (state.landPlan === 'centered') return CENTERED_LAND;
   return state.landPlan === 'fine' ? FINE_LAND : ORIGINAL_LAND;
 }
 
@@ -75,10 +79,13 @@ function quarterTurn(rotation) {
   return ((rotation % 4) + 4) % 4;
 }
 
+export function isSmallFixture(type) { return CATALOG[type]?.subcell === true; }
+
 export function cells(item, kind = 'occupy') {
   const def = CATALOG[item.type];
   if (!def) return [];
   const points = kind === 'walk' ? def.solid : kind === 'use' ? def.use : def.occupy;
+  if (item.subcell === true && isSmallFixture(item.type)) return points.length ? [{x:item.x,y:item.y}] : [];
   const rotation = quarterTurn(item.rot || 0);
   return points.map(({ x, y }) => {
     switch (rotation) {
@@ -91,15 +98,14 @@ export function cells(item, kind = 'occupy') {
 }
 
 export function rotatedSize(item) {
+  if (item.subcell === true && isSmallFixture(item.type)) return { w: .5, h: .5 };
   const def = CATALOG[item.type];
   return (quarterTurn(item.rot || 0) % 2) ? { w: def.h, h: def.w } : { w: def.w, h: def.h };
 }
 
-const inside = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < W && y < H;
-const cellIndex = (x, y) => y * W + x;
 export function isUnlocked(state, x, y) {
   const land = landStages(state)[state.landLevel];
-  return inside(x, y) && x < land.w && y < land.h;
+  return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < land.w && y < land.h;
 }
 function edge(state, x, y) {
   const { w, h } = landStages(state)[state.landLevel];
@@ -108,15 +114,39 @@ function edge(state, x, y) {
 const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const navCache = new WeakMap();
 
+// Static solids are half-cell squares. The director and the routing graph both
+// query this same mask with the same foot clearance, including at the plot edge.
+const FOOT_RADIUS = .14;
+function fits(grid, x, y) {
+  const left = Math.floor(2 * (x - FOOT_RADIUS)), right = Math.floor(2 * (x + FOOT_RADIUS));
+  const top = Math.floor(2 * (y - FOOT_RADIUS)), bottom = Math.floor(2 * (y + FOOT_RADIUS));
+  if (left < 0 || top < 0 || right >= grid.w * 2 || bottom >= grid.h * 2) return false;
+  const topRow = top * grid.w * 2, bottomRow = bottom * grid.w * 2;
+  return !grid.solid[topRow + left] && !grid.solid[topRow + right] &&
+    !grid.solid[bottomRow + left] && !grid.solid[bottomRow + right];
+}
+
 function makeGrid(state, items) {
-  const grid = new Uint8Array(W * H);
-  const { w, h } = landStages(state)[state.landLevel];
-  for (let y = 0; y < h; y++) grid.fill(1, y * W + w, (y + 1) * W);
-  grid.fill(1, h * W);
+  const { w, h } = landBounds(state);
+  // Full-size fixtures only need tile centres. Quarter-step navigation also
+  // includes doorway centres and all four subcell centres on a mixed-size map.
+  const scale = items.some(e => e.subcell === true) ? 4 : 1;
+  const grid = {
+    w, h, scale, cols: w * scale, rows: h * scale,
+    solid: new Uint8Array(w * h * 4), blocked: new Uint8Array(w * h * scale * scale)
+  };
   for (const item of items) {
+    const size = item.subcell === true ? 1 : 2;
     for (const { x, y } of cells(item, 'walk')) {
-      if (inside(x, y)) grid[cellIndex(x, y)] = 1;
+      for (let row = 2 * y; row < 2 * y + size; row++) {
+        const start = row * w * 2 + x * 2;
+        grid.solid.fill(1, start, start + size);
+      }
     }
+  }
+  for (let i = 0; i < grid.blocked.length; i++) {
+    const { x, y } = nodePosition(grid, i);
+    if (!fits(grid, x, y)) grid.blocked[i] = 1;
   }
   return grid;
 }
@@ -127,39 +157,74 @@ function gridOf(state) {
   navCache.set(state, { grid, version: state.layoutVersion, items: state.items });
   return grid;
 }
-export function walkable(state, x, y) {
-  return inside(x, y) && gridOf(state)[cellIndex(x, y)] === 0;
+function nodeIndex(grid, x, y) {
+  if (x < 0 || y < 0 || x >= grid.w || y >= grid.h) return -1;
+  const nx = grid.scale === 1 ? Math.floor(x) : Math.round(x * grid.scale);
+  const ny = grid.scale === 1 ? Math.floor(y) : Math.round(y * grid.scale);
+  if (nx >= grid.cols || ny >= grid.rows) return -1;
+  return ny * grid.cols + nx;
 }
-export function directorFits(state, x, y, grid = gridOf(state)) {
-  const radius = 0.14;
-  const left = Math.floor(x-radius), right = Math.floor(x+radius);
-  const top = Math.floor(y-radius), bottom = Math.floor(y+radius);
-  return inside(left, top) && inside(right, bottom) &&
-    !grid[cellIndex(left, top)] && !grid[cellIndex(right, top)] &&
-    !grid[cellIndex(left, bottom)] && !grid[cellIndex(right, bottom)];
+function tileNode(grid, p) { return nodeIndex(grid, p.x + .5, p.y + .5); }
+function clearPoint(grid, p) {
+  const id = tileNode(grid, p);
+  return id >= 0 && !grid.blocked[id];
 }
-// Turn zero faces into the grounds along local +Y. A former boundary gate
-// keeps its outside approach after expansion while the corridor to the edge is clear.
+export function walkable(state, x, y) { return clearPoint(gridOf(state), {x, y}); }
+export function directorFits(state, x, y) { return fits(gridOf(state), x, y); }
+
+// Interaction points and saved routes use world position minus (.5,.5).
+// Prefer the tile centre. If a small fixture occupies a corner, its neighbours
+// can still stand in the free part of the tile to see a tank or visit the desk.
+function interactionPoints(grid, item) {
+  const result = [];
+  for (const {x, y} of cells(item, 'use')) {
+    if (clearPoint(grid, {x, y})) {
+      result.push({x, y});
+    } else if (grid.scale > 1) {
+      for (const dx of [-.25, .25]) for (const dy of [-.25, .25]) {
+        const point = {x: x + dx, y: y + dy};
+        if (clearPoint(grid, point)) result.push(point);
+      }
+    }
+  }
+  return result;
+}
+export function usePositions(state, item) { return interactionPoints(gridOf(state), item); }
+
 const INWARD = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+function doorApproaches(grid, gate, dx, dy) {
+  const center = {x: gate.x + dx, y: gate.y + dy};
+  if (clearPoint(grid, center)) return [center];
+  if (grid.scale === 1) return [];
+  // Only the two near quarters open onto the threshold. A clear far corner
+  // behind a solid strip cannot count as a working doorway.
+  return [-.25, .25].map(side => ({
+    x: gate.x + .75 * dx + side * dy, y: gate.y + .75 * dy - side * dx
+  })).filter(point => clearPoint(grid, point));
+}
 function validDoor(state, item, grid) {
   const [dx, dy] = INWARD[item.legacyInward ?? quarterTurn(item.rot || 0)];
-  const inner = { x: item.x + dx, y: item.y + dy };
-  if (!isUnlocked(state, inner.x, inner.y) || grid[cellIndex(inner.x, inner.y)]) return null;
+  const [inner] = doorApproaches(grid, item, dx, dy);
+  if (!inner) return null;
   const x = item.x - dx, y = item.y - dy;
   if (!isUnlocked(state, x, y)) return inner;
-  if (edge(state, item.x, item.y) || grid[cellIndex(x, y)]) return null;
-  // Land expansion may move the property line past an old entrance. A winding
-  // approach still works, provided guests can reach the boundary without first
-  // crossing the very door they are trying to enter.
-  const outsideGrid = grid.slice();
-  outsideGrid[cellIndex(item.x, item.y)] = 1;
-  const exterior = search(outsideGrid, cellIndex(x, y));
-  const { w, h } = landStages(state)[state.landLevel];
-  for (let xx = 0; xx < w; xx++) {
-    if (exterior[cellIndex(xx, 0)] !== -1 || exterior[cellIndex(xx, h - 1)] !== -1) return inner;
+  if (edge(state, item.x, item.y)) return null;
+  // An old gate may sit inside an expanded lot. Its street-side approach must
+  // connect to the new property line without crossing the gate from the inside.
+  const outer = doorApproaches(grid, item, -dx, -dy);
+  if (!outer.length) return null;
+  const exteriorGrid = { ...grid, blocked: grid.blocked.slice() };
+  for (let i = 0; i < grid.blocked.length; i++) {
+    const p = nodePosition(grid, i);
+    if (Math.floor(p.x) === item.x && Math.floor(p.y) === item.y) exteriorGrid.blocked[i] = 1;
   }
-  for (let yy = 1; yy < h - 1; yy++) {
-    if (exterior[cellIndex(0, yy)] !== -1 || exterior[cellIndex(w - 1, yy)] !== -1) return inner;
+  for (const point of outer) {
+    const exterior = search(exteriorGrid, tileNode(grid, point));
+    for (let i = 0; i < exterior.length; i++) {
+      if (exterior[i] === -1) continue;
+      const p = nodePosition(grid, i);
+      if (edge(state, Math.floor(p.x), Math.floor(p.y))) return inner;
+    }
   }
   return null;
 }
@@ -173,10 +238,9 @@ function inspectAccess(state, items, grid) {
     const door = { x: gate.x, y: gate.y };
     if (!result.door) { result.door = door; result.inside = inner; }
     if (!counters.length) break;
-    const area = search(grid, cellIndex(inner.x, inner.y));
+    const area = search(grid, tileNode(grid,inner));
     for (const counter of counters) {
-      const deskPoint = cells(counter, 'use').find(p => isUnlocked(state, p.x, p.y) &&
-        area[cellIndex(p.x, p.y)] !== -1);
+      const deskPoint = interactionPoints(grid, counter).find(p => area[tileNode(grid, p)] >= 0);
       if (deskPoint) return { door, inside: inner, counter, deskPoint };
     }
   }
@@ -194,36 +258,66 @@ export function entrance(state) {
   return openingAccess(state).door;
 }
 function search(grid, start, goal = -1) {
-  const prev = new Int16Array(W * H).fill(-1);
-  const queue = new Int16Array(W * H);
+  const previous = new Int16Array(grid.blocked.length).fill(-1);
+  if (start < 0 || grid.blocked[start]) return previous;
+  const queue = new Int16Array(previous.length);
   queue[0] = start;
-  prev[start] = start;
+  previous[start] = start;
   let tail = 1;
   for (let head = 0; head < tail; head++) {
     const current = queue[head];
     if (current === goal) break;
-    const cx = current % W, cy = Math.floor(current / W);
+    const cx = current % grid.cols, cy = Math.floor(current / grid.cols);
     for (const [dx, dy] of DIRECTIONS) {
       const x = cx + dx, y = cy + dy;
-      if (!inside(x, y)) continue;
-      const next = cellIndex(x, y);
-      if (grid[next] || prev[next] !== -1) continue;
-      prev[next] = current;
+      if (x < 0 || y < 0 || x >= grid.cols || y >= grid.rows) continue;
+      const next = y * grid.cols + x;
+      if (grid.blocked[next] || previous[next] !== -1) continue;
+      previous[next] = current;
       queue[tail++] = next;
     }
   }
-  return prev;
+  return previous;
+}
+function nodePosition(grid, id) {
+  const offset = grid.scale === 1 ? .5 : 0;
+  return {x: (id % grid.cols) / grid.scale + offset, y: Math.floor(id / grid.cols) / grid.scale + offset};
+}
+function routeNodes(grid, start, goal) {
+  if (start < 0 || goal < 0 || grid.blocked[start] || grid.blocked[goal]) return null;
+  const previous = search(grid, start, goal);
+  if (previous[goal] === -1) return null;
+  const path = [];
+  for (let id = goal; id !== start; id = previous[id]) {
+    const {x, y} = nodePosition(grid, id);
+    path.push({x: x - .5, y: y - .5});
+  }
+  return path.reverse();
 }
 export function pathTo(state, from, to) {
   if (!from || !to) return [];
-  const x = Math.floor(from.x), y = Math.floor(from.y), gx = Math.floor(to.x), gy = Math.floor(to.y);
-  if (!walkable(state, x, y) || !walkable(state, gx, gy)) return [];
-  const start = cellIndex(x, y), goal = cellIndex(gx, gy);
-  const previous = search(gridOf(state), start, goal);
-  if (previous[goal] === -1) return [];
-  const route = [];
-  for (let c = goal; c !== start; c = previous[c]) route.push({ x: c % W, y: Math.floor(c / W) });
-  return route.reverse();
+  const grid = gridOf(state);
+  const start = tileNode(grid, {x: Math.floor(from.x), y: Math.floor(from.y)});
+  return routeNodes(grid, start, tileNode(grid, to)) || [];
+}
+
+// A layout edit can find a guest halfway between old route nodes. Snap toward
+// the nearest clear node; the same half cell's centre is a safe fallback.
+function footNode(grid, foot) {
+  const nearest = nodeIndex(grid, foot.x, foot.y);
+  if (nearest >= 0 && !grid.blocked[nearest]) return nearest;
+  if (grid.scale === 1) return -1;
+  const x = (Math.floor(foot.x * 2) + .5) / 2, y = (Math.floor(foot.y * 2) + .5) / 2;
+  const center = nodeIndex(grid, x, y);
+  return center >= 0 && !grid.blocked[center] ? center : -1;
+}
+export function visitorRoute(state, foot, destination) {
+  const grid = gridOf(state), start = footNode(grid, foot);
+  const path = routeNodes(grid, start, tileNode(grid, destination));
+  if (!path) return null;
+  const p = nodePosition(grid, start);
+  if (Math.abs(foot.x - p.x) + Math.abs(foot.y - p.y) > 1e-8) path.unshift({x: p.x - .5, y: p.y - .5});
+  return path;
 }
 
 function defaultItem(id, type, x, y, rot = 0, doorStyle) {
@@ -238,7 +332,7 @@ function defaultItem(id, type, x, y, rot = 0, doorStyle) {
 
 export function createGame(mode = 'management') {
   const state = {
-    schema: SAVE_VERSION, mapKind: 'player', landPlan: 'fine', landLevel: 0,
+    schema: SAVE_VERSION, mapKind: 'player', landPlan: 'centered', landLevel: 0,
     setupStage: 'name', aquariumName: '', hasOpened: false, noStaffAcknowledged: false,
     cash: 0, debt: 0, profit: 0, revenue: 0, expenses: 0, minute: 9 * 60, speed: 0,
     items: [], stock: [], reserve: [], visitors: [],
@@ -324,6 +418,11 @@ export function buildCost(state, draft) {
   }
 }
 
+function isWall(type) { return type === 'wallTile' || type === 'wall'; }
+function gridAligned(x, compact) {
+  return Number.isFinite(x) && Number.isInteger(x * (compact ? 2 : 1));
+}
+
 function candidate(state, draft) {
   const src = sourceOf(state, draft);
   if (draft.kind !== 'new' && !src) return { error: '対象の設備が見つからないよ。' };
@@ -332,12 +431,22 @@ function candidate(state, draft) {
   if (!Object.hasOwn(CATALOG, type)) return { error: '設備を選んでね。' };
   let items = state.items;
   if (draft.kind === 'move' || draft.kind === 'remove') items = items.filter(e => e.id !== src.id);
+  const movingFloor = src && CATALOG[type].layer === 'floor' && (draft.kind === 'move' || draft.kind === 'remove');
+  if (movingFloor && (draft.kind === 'remove' || src.x !== draft.x || src.y !== draft.y) &&
+      items.some(e => isWall(e.type) && cells(e).some(p => p.x === src.x && p.y === src.y))) {
+    return { error: '先に上の壁を移設するか撤去してね。' };
+  }
   if (draft.kind === 'remove') return { items, src, item: null };
-  if (!Number.isInteger(draft.x) || !Number.isInteger(draft.y) || !Number.isInteger(draft.rot ?? 0)) {
+  if (draft.kind === 'new' && isJoint(type) && !jointAvailable(state)) {
+    return { error: '入場ドアを設置してからジョイント水槽を建築してね。' };
+  }
+  const compact = src ? src.subcell === true : isSmallFixture(type);
+  if (!gridAligned(draft.x, compact) || !gridAligned(draft.y, compact) || !Number.isInteger(draft.rot ?? 0)) {
     return { error: '置きたいマスを選んでね。' };
   }
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0), draft.doorStyle);
+  if (compact) item.subcell = true;
   if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
   const footprint = cells(item);
@@ -347,9 +456,17 @@ function candidate(state, draft) {
     return { error: '出入口は開放済みの敷地の外周に置けるよ。' };
   }
   const layer = CATALOG[type].layer || 'fixture';
-  const occupied = new Set(footprint.map(p => cellIndex(p.x, p.y)));
-  const collides = items.some(e => (CATALOG[e.type].layer || 'fixture') === layer &&
-    cells(e).some(p => occupied.has(cellIndex(p.x, p.y))));
+  if (isWall(type) && !footprint.every(point => items.some(e =>
+    CATALOG[e.type].layer === 'floor' && e.x === point.x && e.y === point.y))) {
+    return { error: '壁の下に床タイルか通路を敷いてね。' };
+  }
+  const size = compact ? .5 : 1;
+  const collides = items.some(e => {
+    if ((CATALOG[e.type].layer || 'fixture') !== layer) return false;
+    const otherSize = e.subcell === true ? .5 : 1;
+    return cells(e).some(q => footprint.some(p =>
+      p.x < q.x + otherSize && q.x < p.x + size && p.y < q.y + otherSize && q.y < p.y + size));
+  });
   if (collides) return { error: layer === 'floor' ? 'このマスにはすでに床か通路が敷いてあるよ。' : 'ほかの設備と重なっているよ。' };
   return { items: [...items, item], item, src };
 }
@@ -384,28 +501,31 @@ function review(state, draft) {
     return { error: '入場ドアの内側と館外への通路を空けてね。' };
   }
   // Before opening, the director's foot anchors the accessible construction area.
-  const start = exit || { x: Math.floor(state.player.x), y: Math.floor(state.player.y) };
-  if (grid[cellIndex(start.x, start.y)]) return { error: '人が立っているマスには置けないよ。' };
-  const access = search(grid, cellIndex(start.x, start.y));
-  const canReach = ({ x, y }) => inside(x, y) && access[cellIndex(x, y)] !== -1;
-  // Even an empty hall must have a route leading out from its entrance.
-  if (!DIRECTIONS.some(([dx, dy]) => canReach({ x: start.x + dx, y: start.y + dy }))) {
-    return { error: exit ? '出入口の前に通路を残してね。' : '館長が歩ける通路を残してね。' };
-  }
-  const director = state.player;
-  if (directorFits(state, director.x, director.y) && !directorFits(state, director.x, director.y, grid)) {
-    return { error: '館長の足元に設備がかかっているよ。少し離れた場所を選んでね。' };
-  }
-  for (const p of [director, ...state.visitors]) {
-    if (!p) continue;
-    const x = Math.floor(p.x), y = Math.floor(p.y);
-    if (!inside(x, y)) continue;
-    if (grid[cellIndex(x, y)]) return { error: '人が立っているマスには置けないよ。' };
-    if (!canReach({ x, y })) return { error: '館内の人が出入口へ戻れる通路を残してね。' };
+  const start = exit ? tileNode(grid, exit) : footNode(grid, state.player);
+  if (start < 0 || grid.blocked[start]) return { error: '人が立っているマスには置けないよ。' };
+  const access = search(grid, start);
+  const canReach = p => access[tileNode(grid, p)] >= 0;
+  const first = nodePosition(grid, start);
+  const hasPassage = access.some((previous, i) => {
+    if (previous < 0) return false;
+    const p = nodePosition(grid, i);
+    return Math.floor(p.x) !== Math.floor(first.x) || Math.floor(p.y) !== Math.floor(first.y);
+  });
+  if (!hasPassage) return { error: exit ? '出入口の前に通路を残してね。' : '館長が歩ける通路を残してね。' };
+  for (const person of [state.player, ...state.visitors]) {
+    if (!person || !isUnlocked(state, person.x, person.y)) continue;
+    if (!fits(grid, person.x, person.y)) {
+      // Historic saves may put a director against a wall. Continue to permit
+      // unrelated edits if their original standing spot remains accessible.
+      if (person !== state.player) return { error: '人が立っているマスには置けないよ。' };
+      if (directorFits(state, person.x, person.y)) return { error: '館長の足元に設備がかかっているよ。少し離れた場所を選んでね。' };
+    }
+    if (!(access[footNode(grid, person)] >= 0)) return { error: '館内の人が出入口へ戻れる通路を残してね。' };
   }
   for (const equipment of proposal.items) {
-    const points = cells(equipment, 'use');
-    if (points.length && !points.some(canReach)) return { error: CATALOG[equipment.type].name + 'まで歩ける通路を残してね。' };
+    if (CATALOG[equipment.type].use.length && !interactionPoints(grid, equipment).some(canReach)) {
+      return { error: CATALOG[equipment.type].name + 'まで歩ける通路を残してね。' };
+    }
     if (equipment.type === 'door' && !canReach(equipment)) return { error: '出入口をふさぐ配置にはできないよ。' };
   }
   return proposal;
@@ -473,12 +593,11 @@ export function transfer(state, id, species, direction) {
   if (!e || !CATALOG[e.type].capacity) return '展示水槽を選んでね。';
   if (!Object.hasOwn(SPECIES, species)) return '移動する生体を選んでね。';
   if (direction !== 'in' && direction !== 'out') return '移動先を選んでね。';
-  if (direction === 'in') {
-    if (SPECIES[species].water !== e.water) return '飼育する水質タイプが違うよ。';
-    if (e.fish.length >= capacityOf(e)) return '水槽の収容上限に達しているよ。';
-  }
-  const source = direction === 'in' ? state.reserve : e.fish;
-  const target = direction === 'in' ? e.fish : state.reserve;
+  if (direction === 'in' && SPECIES[species].water !== e.water) return '飼育する水質タイプが違うよ。';
+  const fish = transferPool(state.items, e, species, direction, capacityOf);
+  if (!fish) return direction === 'in' ? '水槽の収容上限に達しているよ。' : '移動できる個体がいないよ。';
+  const source = direction === 'in' ? state.reserve : fish;
+  const target = direction === 'in' ? fish : state.reserve;
   const index = source.indexOf(species);
   if (index === -1) return '移動できる個体がいないよ。';
   source.splice(index, 1);
@@ -518,17 +637,20 @@ function validSave(state, slot) {
   if (!state.staff.every(member => member && typeof member.id === 'string' &&
       typeof member.role === 'string' && typeof member.name === 'string' &&
       (member.salary == null || Number.isFinite(member.salary)))) return false;
+  const validWaypoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    Number.isInteger(p.x * 4) && Number.isInteger(p.y * 4) && isUnlocked(state, p.x + .5, p.y + .5);
   if (!state.visitors.every(v => pointOnLand(v) && Number.isSafeInteger(v.id) &&
-      Array.isArray(v.path) && v.path.every(p => pointOnLand(p) && Number.isInteger(p.x) && Number.isInteger(p.y)) &&
+      Array.isArray(v.path) && v.path.every(validWaypoint) &&
       Array.isArray(v.viewed) && typeof v.phase === 'string')) return false;
   const ids = new Set();
   for (const e of [...state.items, ...state.stock]) {
     if (!e || !Object.hasOwn(CATALOG, e.type) || typeof e.id !== 'string' || !e.id || ids.has(e.id) || !Array.isArray(e.fish) ||
-        !e.fish.every(knownSpecies) || !Number.isInteger(e.x) || !Number.isInteger(e.y) ||
+        !e.fish.every(knownSpecies) || (e.subcell !== undefined && (e.subcell !== true || !isSmallFixture(e.type))) ||
+        !gridAligned(e.x, e.subcell) || !gridAligned(e.y, e.subcell) ||
         !Number.isInteger(e.rot) || e.rot < 0 || e.rot > 3 || !Number.isInteger(e.level) || e.level < 1 ||
         !Number.isFinite(e.durability)) return false;
-    const {w,h} = rotatedSize(e);
-    if (!isUnlocked(state,e.x,e.y) || !isUnlocked(state,e.x+w-1,e.y+h-1)) return false;
+    const {w, h} = rotatedSize(e), lot = landBounds(state);
+    if (e.x < 0 || e.y < 0 || e.x + w > lot.w || e.y + h > lot.h) return false;
     const serial = /^eq-(\d+)$/.exec(e.id);
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);

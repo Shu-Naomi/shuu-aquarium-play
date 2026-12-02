@@ -1,5 +1,5 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
-import { CATALOG, cells, openingAccess, landBounds, monthlyUpkeep, pathTo, rotatedSize, walkable } from './model.js';
+import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
 import { isCreator } from './modes.js';
 import { settleMonthlyLoan } from './operations.js';
@@ -161,14 +161,10 @@ function exhibits(state) {
 }
 
 function route(state, v, destination) {
-  const start = foot(v);
-  if (!destination || !walkable(state, destination.x, destination.y)) return false;
-  const steps = pathTo(state, start, destination);
-  if (!steps.length && !sameCell(start, destination)) return false;
-  // A changed layout may catch a visitor between two cells. First return
-  // to the centre of the current cell to avoid cutting a newly blocked corner.
-  const offCentre = Math.abs(v.x - start.x - 0.5) + Math.abs(v.y - start.y - 0.5);
-  v.path = offCentre > EPSILON ? [start, ...steps] : [...steps];
+  if (!destination) return false;
+  const path = visitorRoute(state, v, destination);
+  if (!path) return false;
+  v.path = path;
   v.destination = { x: destination.x, y: destination.y };
   return true;
 }
@@ -181,7 +177,8 @@ function leave(state, v) {
   v.destination = null;
   const { door, inside } = openingAccess(state);
   if (door && route(state, v, inside) && !sameCell(inside, door)) {
-    v.path.push(door);
+    const lastLeg = visitorRoute(state, {x: inside.x + .5, y: inside.y + .5}, door);
+    if (lastLeg) v.path.push(...lastLeg);
     v.destination = door;
   } else {
     // A migrated, already admitted guest may still need to leave via an old gate.
@@ -190,7 +187,7 @@ function leave(state, v) {
 }
 
 function approachExhibit(state, v, tank) {
-  const sites = cells(tank, 'use');
+  const sites = usePositions(state, tank);
   for (let j = 0; j < sites.length; j++) {
     const dest = sites[(v.id + v.views + j) % sites.length];
     if (!route(state, v, dest)) continue;
@@ -292,8 +289,8 @@ function routeToReception(state, v) {
   if (!door || !deskPoint) return false;
   if (!sameCell(foot(v), door)) return route(state, v, deskPoint);
   if (!route(state, v, inside)) return false;
-  const toDesk = pathTo(state, inside, deskPoint);
-  if (!toDesk.length && !sameCell(inside, deskPoint)) return false;
+  const toDesk = visitorRoute(state, {x: inside.x + .5, y: inside.y + .5}, deskPoint);
+  if (!toDesk) return false;
   v.path.push(...toDesk);
   v.destination = deskPoint;
   return true;
@@ -390,7 +387,7 @@ function syncCreatorVisitors(state, placeImmediately = false) {
       const start = Math.floor((v.id * .61803398875 % 1) * spots.length);
       for (let i = 0; i < spots.length; i++) {
         const point = spots[(start + i) % spots.length];
-        if (!sameCell(inside, point) && !pathTo(state, inside, point).length) continue;
+        if (!visitorRoute(state, {x: inside.x + .5, y: inside.y + .5}, point)) continue;
         v.prevX = v.x = point.x + .5;
         v.prevY = v.y = point.y + .5;
         v.destination = point;
@@ -417,7 +414,7 @@ export function syncVisitorRoutes(state) {
     }
     if (v.phase === 'watch' && !v.targetId) continue;
     const tank = state.items.find(item => item.id === v.targetId);
-    const reachable = tank && v.destination && cells(tank, 'use').some(c => sameCell(c, v.destination))
+    const reachable = tank && v.destination && usePositions(state, tank).some(c => sameCell(c, v.destination))
       && route(state, v, v.destination);
     if (reachable) {
       if (v.phase === 'watch') faceExhibit(v, tank);

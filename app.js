@@ -6,6 +6,9 @@ import { livestockOffers, buyLivestock } from './livestock.js';
 import { staffControls, financeControls, handleOperation } from './operations.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
 import { createWalk } from './walk.js';
+import { validateBatch, commitBatch } from './build-batch.js';
+import { isJoint } from './joint-tanks.js';
+import { tankContents } from './joint-livestock.js';
 
 const $ = id => document.getElementById(id);
 const yen = n => '¥' + Math.round(n || 0).toLocaleString('ja-JP');
@@ -51,7 +54,9 @@ if(!initial || protectedSlot(initial))slot=null;
 // A fresh field behind the chooser is never saved before a mode is selected.
 let game=slot?initial.state:createGame();
 let pendingSlot=null;
-const view = {selectedId:null, draft:null, debug:false, zoom:1};
+const view = {selectedId:null, draft:null, batchDrafts:[], idleView:false, debug:false, zoom:1};
+let fadeObstructions = true;
+let batchProblem = '', batchCheckMinute = -1;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
@@ -135,7 +140,7 @@ function startNewMap(name){
   enterSlot(name,fresh,true);
 }
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
-function clearDraft(){view.draft=null;draftKey='';renderDraft();}
+function clearDraft(){view.draft=null;view.batchDrafts=[];draftKey='';renderDraft();}
 function setPage(p){clearDraft();page=p;visitorNote=null;if(!['detail','fish'].includes(p))view.selectedId=null;renderPanel();}
 function resumeSetup(){
   if(!slot){setPage('modes');return;}
@@ -152,6 +157,17 @@ const scene=createScene($('world'),{
     const d=view.draft;
     if(!d || d.kind==='remove')return;
     if(page==='door-styles')closePanel();
+    if(d.subcell && point){
+      x=Math.floor(point.x*2)/2;y=Math.floor(point.y*2)/2;
+    }
+    if(isRepeatTool(d)){
+      const bounds=landBounds(game);
+      if(x<0 || y<0 || x>=bounds.w || y>=bounds.h){toast('敷地内のマスをタップしてね');return;}
+      const position=view.batchDrafts.findIndex(other=>other.x===x && other.y===y);
+      if(position>=0)view.batchDrafts.splice(position,1);
+      else view.batchDrafts.push({...d,x,y});
+      showLastBatchDraft();return;
+    }
     if(d.type==='door'){
       const {w,h}=landBounds(game);
       // A fingertip can land just outside the painted boundary. Keep the
@@ -187,6 +203,12 @@ function navState(){
   $('map-switch').title='セーブデータを選ぶ';
   const setup=game.setupStage!=='ready';
   const creator=isCreator(game);
+  const neutralManagement=!!slot && !creator && !setup && !page && !walking && !view.draft;
+  view.idleView=neutralManagement && fadeObstructions;
+  const fade=$('idle-view');
+  fade.hidden=!neutralManagement;
+  fade.setAttribute('aria-pressed',String(fadeObstructions));
+  fade.textContent=fadeObstructions?'透過 ON':'透過 OFF';
   $('aquarium').classList.toggle('creator-mode',creator);
   $('venue-subtitle').classList.toggle('mode-label',!!slot);
   $('finance-label').textContent=creator?'制作設定':'経営';
@@ -243,16 +265,29 @@ function catalog(){
   return tabs+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'')+'<div class="tiles">'+BUILD_TYPES.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+(isCreator(game)?'無料':yen(CATALOG[k].price))+'</small></button>').join('')+'</div>';
 }
 function detail(e){
-  const c=CATALOG[e.type],cap=capacity(e);
+  const c=CATALOG[e.type];
   let s='<div class="item-preview">'+thumb(e.type,e,'panel-img')+'</div>';
-  if(c.capacity)s+=row('展示生体',(e.fish||[]).length+' 匹')+row('飼育可能容量',cap+' 匹')+row('水質タイプ',waterName(c.water))+row('水質',esc(e.quality??100)+'％');
+  if(c.capacity){
+    const area=tankContents(game.items,e,capacity);
+    if(isJoint(e.type))s+=row('接続水域',area.members.length+' 区画');
+    s+=row('展示生体',area.fish.length+' 匹')+row('飼育可能容量',area.capacity+' 匹')
+      +row('水質タイプ',waterName(c.water))+row('水質',area.quality+'％');
+  }
   s+=row('耐久度',Math.round(e.durability??100)+'％')+row('設備レベル','Lv.'+e.level)+row('月間維持費',yen(isCreator(game)?0:c.upkeep));
   s+='<div class="actions">'+(c.capacity?btn('fish','生体管理','primary'):'')+btn('upgrade','設備強化')+btn('move','移設')+btn('turn','向き変更')+btn('remove','撤去・ストック','danger')+'</div>';
   return title(esc(equipmentName(e)),s);
 }
 function waterName(w){return ({sea:'海水',salt:'海水',fresh:'淡水',brackish:'汽水'})[w]||esc(w)||'海水';}
 function animals(){
-  const list=tanks().map(e=>'<button class="facility-row" data-fish-tank="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(CATALOG[e.type].name)+'</span><strong>'+e.fish.length+' 匹</strong></button>').join('');
+  const shown=new Set(), rows=[];
+  for(const e of tanks()){
+    if(shown.has(e.id))continue;
+    const area=tankContents(game.items,e,capacity);
+    area.members.forEach(member=>shown.add(member.id));
+    const name=area.members.length>1?'ジョイント水槽（'+area.members.length+'区画）':CATALOG[e.type].name;
+    rows.push('<button class="facility-row" data-fish-tank="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(name)+'</span><strong>'+area.fish.length+' 匹</strong></button>');
+  }
+  const list=rows.join('');
   return btn('supplier',isCreator(game)?'生体を追加':'仕入れ業者から購入','primary')+'<div class="section-title">展示水槽</div>'
     +(list||'<p class="note">展示水槽はまだないよ。</p>')+'<div class="section-title">予備水槽 · '+game.reserve.length+' 匹</div>'+fishSummary(game.reserve);
 }
@@ -273,7 +308,9 @@ function purchasePanel(){
 function fishSummary(a){return [...speciesCounts(a)].map(([k,n])=>row(esc(fishName(k)),n+' 匹')).join('')||'<p class="note">生体はいません。</p>';}
 function fishPanel(e){
   const list=(a,dir)=>[...speciesCounts(a)].map(([k,n])=>'<div class="row"><span>'+esc(fishName(k))+' × '+n+'</span>'+btn('transfer',dir==='out'?'予備へ':'展示へ','', 'data-fish="'+esc(k)+'" data-dir="'+dir+'"')+'</div>').join('')||'<p class="note">生体はいません。</p>';
-  return title(esc(CATALOG[e.type].name)+'の生体','<div class="section-title">展示中 · '+e.fish.length+' / '+capacity(e)+'</div>'+list(e.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in'),'detail');
+  const area=tankContents(game.items,e,capacity);
+  const name=area.members.length>1?'接続水域（'+area.members.length+'区画）':CATALOG[e.type].name;
+  return title(esc(name)+'の生体','<div class="section-title">展示中 · '+area.fish.length+' / '+area.capacity+'</div>'+list(area.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in'),'detail');
 }
 function nameForm(){
   return '<form id="name-form" class="setup-form"><label for="aquarium-name">水族館の名前</label>'
@@ -400,9 +437,24 @@ function renderPanel(){
   else if(page==='load')html=title('セーブを読み込む','<p class="note">このブラウザに保存した館内と日時に戻る。</p><div class="actions">'+btn('do-load','読み込む','primary')+btn('finance','取消')+'</div>');
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
 }
+function isRepeatTool(d){return d?.kind==='new' && CATALOG[d.type]?.repeatable===true;}
+// batchDrafts holds only unpaid, explicit taps; d is the current tool and its orientation.
+function showLastBatchDraft(){
+  const last=view.batchDrafts.at(-1), d=view.draft;
+  d.x=last?.x??null;d.y=last?.y??null;
+  if(last){d.type=last.type;d.rot=last.rot;}
+  renderDraft();
+}
+function rotateDraft(){
+  const d=view.draft;if(!d || d.kind==='remove')return;
+  d.rot=(d.rot+1)%4;
+  if(isRepeatTool(d) && d.x!==null && view.batchDrafts.length)view.batchDrafts.at(-1).rot=d.rot;
+  renderDraft();
+}
 function firstSpot(d){
   const {w,h}=landBounds(game),mx=Math.floor(w/2),my=Math.floor(h/2),positions=[];
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++)positions.push({x,y});
+  const step=d.subcell ? 0.5 : 1;
+  for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step)positions.push({x,y});
   positions.sort((a,b)=>Math.abs(a.x-mx)+Math.abs(a.y-my)-Math.abs(b.x-mx)-Math.abs(b.y-my));
   for(const pt of positions){Object.assign(d,pt);if(!validateBuild(game,d))return;}d.x=mx;d.y=my;
 }
@@ -411,7 +463,9 @@ function beginDraft(kind,type,e=null){
   if(game.setupStage!=='ready' && !firstGate)return;
   const d={kind,type,x:e?.x??null,y:e?.y??null,rot:e?.rot??(firstGate?2:0)};if(e)d.id=e.id;
   if(type==='door')d.doorStyle=normalizeDoorStyle(e?.doorStyle);
-  if(!firstGate && (kind==='new'||kind==='stock'))firstSpot(d);
+  if(e ? e.subcell===true : CATALOG[type].subcell===true)d.subcell=true;
+  view.batchDrafts=[];
+  if(!firstGate && !isRepeatTool(d) && (kind==='new'||kind==='stock'))firstSpot(d);
   if(kind==='rotate'){d.kind='move';d.rot=(d.rot+1)%4;}
   view.draft=d;page='';view.selectedId=null;renderPanel();renderDraft();
 }
@@ -421,6 +475,32 @@ function renderDraft(){
   const firstGate=game.setupStage==='entrance' && d?.type==='door';
   $('aquarium').classList.toggle('placing-entrance',firstGate);
   if(!d){b.replaceChildren();return;}
+  if(isRepeatTool(d)){
+    const drafts=view.batchDrafts,count=drafts.length;
+    // A visitor can step away from a blocked plan. A valid plan is rechecked
+    // against current positions when the player confirms it.
+    const key=JSON.stringify([d,drafts,game.layoutVersion,game.cash]);
+    if(key===draftKey && (!batchProblem || batchCheckMinute===game.minute))return;
+    draftKey=key;batchCheckMinute=game.minute;
+    b.classList.remove('choose-gate');
+    const problem=batchProblem=count?validateBatch(game,drafts):'';
+    view.batchProblem=problem;
+    let cost=0, upkeep=0;
+    for(const piece of drafts){
+      const price=buildCost(game,piece);cost+=price.cost;upkeep+=price.upkeep;
+    }
+    const joint=isJoint(d.type), direction=joint||d.type==='wallTile';
+    const hint=problem || (d.type==='wallTile'
+      ? '床・通路の上をタップ。同じマスで選択解除'
+      : joint?'接続口を合わせて仮置き。部品を選んで向きを回転'
+      : '敷くマスを順にタップ。同じマスで選択解除');
+    b.innerHTML='<div class="draft-copy batch-copy"><strong>'+esc(equipmentName(d))+' · 連続配置</strong>'
+      +'<span>'+count+'個　予定額 '+yen(cost)+'　維持費 '+signedYen(upkeep)+'/月</span>'
+      +'<small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+esc(hint)+'</small></div>'
+      +'<div class="draft-buttons">'+(joint?btn('joint-shape',d.type==='jointStraight'?'次は曲線':'次は直線'):'')
+      +(direction?btn('rotate','回転'):'')+btn('undo-build','1個戻す','',count?'':'disabled')
+      +btn('cancel',count?'取消':'終了')+btn('confirm',count?count+'個を確定':'確定','primary',count&&!problem?'':'disabled')+'</div>';return;
+  }
   const problem=validateBuild(game,d),price=buildCost(game,d);
   const key=JSON.stringify([d,problem,price,firstGate,game.cash]);if(key===draftKey)return;draftKey=key;
   const names={new:'仮置き',move:'移設・回転',remove:'撤去',stock:'再設置'};
@@ -439,10 +519,21 @@ function renderDraft(){
     return;
   }
   const feeLabel=d.kind==='remove'?'撤去費':'予定額';
-  b.innerHTML=design+'<div class="draft-copy"><strong>'+esc(equipmentName(d))+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':'配置したいマスをタップ')+'</small></div>'+buttons;
+  b.innerHTML=design+'<div class="draft-copy"><strong>'+esc(equipmentName(d))+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':d.subcell?'小さい区画をタップ（1マスに4区画）':'配置したいマスをタップ')+'</small></div>'+buttons;
 }
 function submitDraft(){
-  const d=view.draft;if(!d)return;const wasFirstGate=game.setupStage==='entrance';const err=commitBuild(game,d);if(err){toast(err);renderDraft();return;}
+  const d=view.draft;if(!d)return;
+  if(isRepeatTool(d)){
+    const count=view.batchDrafts.length;
+    if(!count)return;
+    const error=commitBatch(game,view.batchDrafts);
+    if(error){toast(error);draftKey='';renderDraft();return;}
+    view.batchDrafts=[];showLastBatchDraft();
+    syncVisitorRoutes(game);setHud();storeGame();
+    const name=isJoint(d.type)?'ジョイント水槽':equipmentName(d);
+    toast(name+'を'+count+'個設置したよ');return;
+  }
+  const wasFirstGate=game.setupStage==='entrance';const err=commitBuild(game,d);if(err){toast(err);renderDraft();return;}
   syncVisitorRoutes(game);clearDraft();closePanel();setHud();storeGame();
   if(wasFirstGate){buildTab='catalog';setPage('build');toast('入場ドアを設置したよ。自由建築を始めよう');return;}
   toast(d.kind==='remove'?'設備をストックに移したよ':d.kind==='move'?'配置を更新したよ':'設備を設置したよ');
@@ -492,7 +583,16 @@ function doAction(action,b){
     case 'upgrade':if(e){page='upgrade';renderPanel();}break;
     case 'do-upgrade':if(e){const err=upgrade(game,e.id);if(err)toast(err);else{storeGame();toast('設備レベルが上がったよ');}page='detail';renderPanel();setHud();}break;
     case 'move':case 'turn':case 'remove':if(e)beginDraft(action==='turn'?'rotate':action,e.type,e);break;
-    case 'rotate':if(view.draft){view.draft.rot=(view.draft.rot+1)%4;renderDraft();}break;
+    case 'rotate':rotateDraft();break;
+    case 'joint-shape':
+      if(isRepeatTool(view.draft) && isJoint(view.draft.type)){
+        const d=view.draft;
+        d.type=d.type==='jointStraight'?'jointCurve':'jointStraight';
+        d.x=null;d.y=null;renderDraft();
+      }break;
+    case 'undo-build':
+      if(isRepeatTool(view.draft)){view.batchDrafts.pop();showLastBatchDraft();}break;
+    case 'idle-view':fadeObstructions=!fadeObstructions;navState();break;
     case 'cancel':clearDraft();closePanel();break;
     case 'confirm':submitDraft();break;
     case 'zoom-in':case 'zoom-out':view.zoom=Math.max(.7,Math.min(1.8,view.zoom+(action==='zoom-in'?.15:-.15)));break;
@@ -584,7 +684,7 @@ document.addEventListener('submit',ev=>{
 document.addEventListener('keydown',ev=>{
   if(ev.target.closest('input,select,textarea'))return;
   if(ev.key==='Escape'){if(walking)exitWalk();else if(page==='door-styles')closePanel();else if(view.draft){clearDraft();navState();}else closePanel();}
-  if((ev.key==='r'||ev.key==='R')&&view.draft){view.draft.rot=(view.draft.rot+1)%4;renderDraft();}
+  if(ev.key==='r'||ev.key==='R')rotateDraft();
 });
 document.addEventListener('visibilitychange',()=>{
   backgrounded=document.hidden;lastFrame=null;

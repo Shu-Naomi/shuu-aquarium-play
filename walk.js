@@ -1,9 +1,11 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
-import { CATALOG, W, H, landBounds, entrance, walkable, directorFits, rotatedSize } from './model.js';
+import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 import { entrancePlate, hasEntranceArt } from './entrance-art.js';
+import { isJoint, jointOutline, jointEndSide, jointMask } from './joint-tanks.js';
+import { jointSwimmers } from './joint-livestock.js';
 
 const EYE = 1.18;
 const NEAR = 0.065;
@@ -196,9 +198,10 @@ function fixtureSprite(kind) {
 }
 function nearestOpen(state) {
   const p=entrance(state);
-  if(p && walkable(state,p.x,p.y))return [p.x+.5,p.y+.5];
+  if(p && directorFits(state,p.x+.5,p.y+.5))return [p.x+.5,p.y+.5];
   const {w,h}=landBounds(state);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(walkable(state,x,y))return [x+.5,y+.5];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(directorFits(state,x+.5,y+.5))return [x+.5,y+.5];
+  for(let y=.25;y<h;y+=.5)for(let x=.25;x<w;x+=.5)if(directorFits(state,x,y))return [x,y];
   return [.5,.5];
 }
 function bounds(e) {
@@ -221,7 +224,8 @@ function createPad(host) {
 export function createWalk(canvas,{getState,onExit}) {
   const g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','shop','bench','sign'].map(k=>[k,roomTexture(k)]));
-  const beds=Object.fromEntries([...WATER].map(k=>[k,waterBed(k)]));
+  const beds=Object.fromEntries([...WATER,'jointStraight'].map(k=>[k,waterBed(k)]));
+  const jointGlass={id:'joint-glass',type:'jointStraight',fish:[]};
   const sprites={plant:fixtureSprite('plant'),lamp:fixtureSprite('lamp')};
   // Sample a vertical face from the same modular art used by the overhead view.
   // Coordinates describe left/right edge and their top and bottom heights.
@@ -318,18 +322,19 @@ export function createWalk(canvas,{getState,onExit}) {
     }
   }
   function drawFixture(e){
-    const def=CATALOG[e.type], turn=e.rot||0;
-    const point=(x,y)=>{
+    const def=CATALOG[e.type], turn=e.rot||0, scale=e.subcell?.5:1;
+    const point=(u,v)=>{
+      const x=u*scale,y=v*scale;
       switch(turn){
-        case 1: return [e.x+def.h-y,e.y+x];
-        case 2: return [e.x+def.w-x,e.y+def.h-y];
-        case 3: return [e.x+y,e.y+def.w-x];
+        case 1: return [e.x+def.h*scale-y,e.y+x];
+        case 2: return [e.x+def.w*scale-x,e.y+def.h*scale-y];
+        case 3: return [e.x+y,e.y+def.w*scale-x];
         default: return [e.x+x,e.y+y];
       }
     };
     // Countertop, ticket register, awnings and signs use the same geometry in both cameras.
     for(const part of fixtureGeometry(e.type)){
-      const {x,y,z,w,d,h:height,faces}=part, top=z+height;
+      const {x,y,w,d,faces}=part,z=part.z*scale,top=(part.z+part.h)*scale;
       const corners=[point(x,y),point(x+w,y),point(x+w,y+d),point(x,y+d)];
       const materials=[faces.back,faces.side,faces.front,faces.side];
       for(let i=0;i<4;i++){
@@ -363,13 +368,68 @@ export function createWalk(canvas,{getState,onExit}) {
     }
     if(!inside)face(near);
   }
-  function drawBlock(e){
+  function addGlassToClip(path,start,end,top,bottom){
+    let a=camera(...start),b=camera(...end);
+    if(a.z<NEAR&&b.z<NEAR)return;
+    if(a.z<NEAR){
+      const f=(NEAR-a.z)/(b.z-a.z);a={x:a.x+(b.x-a.x)*f,z:NEAR};
+    }else if(b.z<NEAR){
+      const f=(NEAR-b.z)/(a.z-b.z);b={x:b.x+(a.x-b.x)*f,z:NEAR};
+    }
+    const left=sx(a),right=sx(b);
+    if(right<left)[a,b]=[b,a];
+    path.moveTo(sx(a),sy(a,top));path.lineTo(sx(b),sy(b,top));
+    path.lineTo(sx(b),sy(b,bottom));path.lineTo(sx(a),sy(a,bottom));path.closePath();
+  }
+  function drawJoint(e,items,z){
+    const outline=jointOutline(e.type,e.rot),mask=jointMask(items,e);
+    const pts=outline.map(([u,v])=>[e.x+u,e.y+v]);
+    const faces=[];
+    let offset=0;
+    for(let i=0;i<pts.length;i++){
+      const j=(i+1)%pts.length,a=pts[i],b=pts[j],dx=b[0]-a[0],dy=b[1]-a[1];
+      const length=Math.hypot(dx,dy),side=jointEndSide(outline[i],outline[j]);
+      if(dy*(cam.x-a[0])-dx*(cam.y-a[1])>0 && (side<0||!(mask&(1<<side)))){
+        const dist=camera((a[0]+b[0])*.5,(a[1]+b[1])*.5).z;
+        faces.push({a,b,length,offset,dist});
+      }
+      offset+=length;
+    }
+    faces.sort((a,b)=>b.dist-a.dist);
+    const fish=jointSwimmers(items,e,sec),clip=fish.length?new Path2D():null;
+    const texture=texturedTank(jointGlass,0);
+    for(const {a,b,length,offset} of faces){
+      panel(a,b,0,.19,null,1,'#263e57');
+      panel(a,b,.06,.084,null,1,'#c5a876');
+      panel(a,b,.17,.19,null,1,'#6cb0b6');
+      panel(a,b,.19,z-.055,texture,length,null,offset);
+      panel(a,b,z-.055,z-.02,null,1,'#447e95');
+      panel(a,b,z-.02,z,null,1,'#c1ead9');
+      if(clip)addGlassToClip(clip,a,b,z-.055,.19);
+    }
+    if(eye>z)clippedPoly(pts,z,'#81d3d4');
+    if(!clip)return;
+    g.save();g.clip(clip);
+    for(const f of fish){
+      const p=camera(e.x+f.x,e.y+f.y);
+      if(p.z<=NEAR)continue;
+      const {image,length}=fishFrame(f.species,(Math.floor(sec*7)+f.seed)%8);
+      const size=focal*.46*length/p.z, orientation=f.dx*rightX+f.dy*rightY;
+      g.save();g.translate(sx(p),sy(p,.25+(z-.38)*f.depth));
+      g.scale((orientation<0?-1:1)*(.42+.58*Math.abs(orientation)),1);
+      g.drawImage(image,-size/2,-size/4,size,size/2);g.restore();
+    }
+    g.restore();
+  }
+  function drawBlock(e,items){
     const type=e.type, tank=WATER.has(type), cat=CATALOG[type];
     if(!cat)return;
     let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
+    if(isJoint(type)){drawJoint(e,items,z);return;}
     if(MODULAR.has(type)){drawFixture(e);return;}
     if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
-      billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
+      if(e.subcell)z*=.5;
+      billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47*bw:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
     }
     if(type==='sign'){const inset=.18;x+=inset;y+=inset;bw-=inset*2;bh-=inset*2;z=1.04;}
     if(type==='bench'){
@@ -600,7 +660,7 @@ export function createWalk(canvas,{getState,onExit}) {
     }
     objects.sort((a,b)=>b.dist-a.dist);
     for(const o of objects){
-      if(o.entity){drawBlock(o.entity);continue;}
+      if(o.entity){drawBlock(o.entity,state.items);continue;}
       const v=o.visitor;
       const fx=v.direction==='east'?1:v.direction==='west'?-1:0;
       const fy=v.direction==='south'?1:v.direction==='north'?-1:0;
