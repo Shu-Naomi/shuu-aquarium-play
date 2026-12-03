@@ -60,7 +60,7 @@ let warningSignature='', adviceText='', adviceUntil=0;
 const view = {selectedId:null, draft:null, batchDrafts:[], idleView:false, debug:false, zoom:1};
 let fadeObstructions = true;
 let batchProblem = '', batchCheckMinute = -1;
-let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
+let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
 const savedItem = id => game.stock.find(e => String(e.id) === String(id));
@@ -113,7 +113,7 @@ function storeGame(announce=false) {
   return saved;
 }
 function showMap(state){
-  game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';view.zoom=1;
+  game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();scene.resetCamera?.();resumeSetup();setHud();
   refreshNotifications(performance.now());
@@ -280,7 +280,7 @@ function catalog(){
     return tabs+panel;
   }
   const prep=isCreator(game)?'':openingReadiness(game);
-  return tabs+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'')+'<div class="tiles">'+BUILD_TYPES.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+(isCreator(game)?'無料':yen(CATALOG[k].price))+'</small></button>').join('')+'</div>';
+  return tabs+firstExhibitGuide()+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'')+'<div class="tiles">'+BUILD_TYPES.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+(isCreator(game)?'無料':yen(CATALOG[k].price))+'</small></button>').join('')+'</div>';
 }
 function detail(e){
   const c=CATALOG[e.type];
@@ -296,18 +296,45 @@ function detail(e){
   return title(esc(equipmentName(e)),s);
 }
 function waterName(w){return ({sea:'海水',salt:'海水',fresh:'淡水',brackish:'汽水'})[w]||esc(w)||'海水';}
-function animals(){
-  const shown=new Set(), rows=[];
-  for(const e of tanks()){
-    if(shown.has(e.id))continue;
-    const area=tankContents(game.items,e,capacity);
+function exhibitTanks(){
+  const shown=new Set(), entries=[];
+  for(const tank of tanks()){
+    if(shown.has(tank.id))continue;
+    const area=tankContents(game.items,tank,capacity);
     area.members.forEach(member=>shown.add(member.id));
-    const name=area.members.length>1?'ジョイント水槽（'+area.members.length+'区画）':CATALOG[e.type].name;
-    rows.push('<button class="facility-row" data-fish-tank="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(name)+'</span><strong>'+area.fish.length+' 匹</strong></button>');
+    const name=area.members.length>1?'ジョイント水槽（'+area.members.length+'区画）':equipmentName(tank);
+    entries.push({tank,area,name});
   }
-  const list=rows.join('');
+  return entries;
+}
+function firstExhibitGuide(){
+  if(!preparing() || game.setupStage!=='ready' || isCreator(game))return '';
+  const info=openingChecklist(game);
+  if(info.fish>0)return '';
+  let next=info.counter?'':'<p class="note">まず、入口から正面まで通れる場所に受付を置こう。</p>'+btn('build','受付を仮置き','', 'data-build="counter"');
+  if(info.counter){
+    if(!info.tanks)next='<p class="note">展示水槽をひとつ建てよう。超小型水槽から始められるよ。</p>'+btn('build','水槽を建てる');
+    else if(!game.reserve.length)next='<p class="note">水槽の水質に合う魚を仕入れよう。</p>'+btn('supplier','魚を仕入れる');
+    else next='<p class="note">予備水槽の魚を選んで移そう。</p>'+btn('animals','展示先を選ぶ');
+  }
+  return '<div class="section-title">最初の展示を作る</div>'+next;
+}
+function exhibitPicker(){
+  if(!game.reserve.includes(displaySpecies))return '';
+  const entries=exhibitTanks();
+  const rows=entries.map(({tank,area,name})=>{
+    const reason=SPECIES[displaySpecies].water!==tank.water?'水質が違う':area.fish.length>=area.capacity?'満員':'';
+    const label=esc(name)+'（'+(tank.x+1)+', '+(tank.y+1)+'）';
+    return '<div class="row"><span>'+label+' · '+waterName(tank.water)+' · '+area.fish.length+' / '+area.capacity+(reason?' · '+reason:'')+'</span>'
+      +btn('display-in','ここに展示','', 'data-tank="'+esc(tank.id)+'" '+(reason?'disabled':''))+'</div>';
+  }).join('');
+  return '<p class="note">'+esc(fishName(displaySpecies))+' 1匹の展示先を選んでね。</p>'
+    +(rows||'<p class="note">展示水槽がまだないよ。</p>')+btn('build','水槽を建てる');
+}
+function animals(){
+  const list=exhibitTanks().map(({tank,area,name})=>'<button class="facility-row" data-fish-tank="'+esc(tank.id)+'">'+thumb(tank.type,tank)+'<span>'+esc(name)+'</span><strong>'+area.fish.length+' 匹</strong></button>').join('');
   return btn('supplier',isCreator(game)?'生体を追加':'仕入れ業者から購入','primary')+'<div class="section-title">展示水槽</div>'
-    +(list||'<p class="note">展示水槽はまだないよ。</p>')+'<div class="section-title">予備水槽 · '+game.reserve.length+' 匹</div>'+fishSummary(game.reserve);
+    +(list||'<p class="note">展示水槽はまだないよ。</p>')+'<div class="section-title">予備水槽 · '+game.reserve.length+' 匹</div>'+([...speciesCounts(game.reserve)].map(([k,n])=>'<div class="row"><span>'+esc(fishName(k))+' × '+n+'</span>'+btn('choose-display','展示先を選ぶ','', 'data-fish="'+esc(k)+'"')+'</div>').join('')||'<p class="note">生体はいません。</p>');
 }
 function supplierPanel(){
   const held=speciesCounts(game.reserve);
@@ -408,9 +435,14 @@ function openingPanel(){
     +'<h3 class="check-heading">経営の参考情報</h3><div class="opening-figures">'+row('展示水槽',info.tanks+' 基')+row('展示生体',info.fish+' 匹')+row('スタッフ',info.staff+' 人')+row('現金残高',yen(info.cash))
     +row('月間予定維持費',yen(info.upkeep))+row('月間予定給与',yen(info.payroll))+row('月間予定固定支出',yen(info.fixed))+'</div>'
     +(!info.door || !info.counter?'<p class="build-hint">'+esc(openingReadiness(game))+'</p>':'')
+    +(!game.hasOpened && !info.fish?'<p class="build-hint">展示している魚はまだいないよ。そのままでも開館できるけど、先に展示を作るのがおすすめ。</p>'+firstExhibitGuide():'')
     +'<div class="actions">'+(!game.hasOpened?btn('start-business','営業を開始する','primary', !info.door || !info.counter?'disabled':''):'')+btn('build','建築へ')+'</div>';
 }
 function attemptOpen(approved=false){
+  const info=openingChecklist(game);
+  if(!approved && !info.fish && info.door && info.counter){
+    setPage('empty-exhibit');return;
+  }
   const result=startBusiness(game,approved);
   if(result==='no-staff'){setPage('noStaff');return;}
   if(result){toast(result);setPage('opening');return;}
@@ -425,6 +457,7 @@ function finances(){
   if(game.setupStage!=='ready'){
     return management+row('現金残高',yen(game.cash))+'<div class="actions">'+btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';
   }
+  s+=firstExhibitGuide();
   if(game.monthlyReport){const r=game.monthlyReport;s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('月間利益',signedYen(r.profit))+row('月末残高',yen(r.cash));}
   if(game.lastEvent)s+='<p class="note">'+esc(game.lastEvent.message)+'</p>';
   s+='<div class="actions">'+(game.setupStage==='ready' && preparing()?btn('opening','営業開始の確認','primary'):game.hasOpened && openingReadiness(game)?btn('opening','営業条件を確認','primary'):'')+btn('fares','入場料を設定')+btn('skip','指定日まで進める','',preparing()?'disabled':'')+btn('save','保存')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';return s+financeControls(game);
@@ -482,6 +515,9 @@ function renderPanel(){
   else if(page==='advisor' && game.advisor?.joined)html=title('シュウの経営相談',advisorPanel());
   else if(page==='name')html=title('新しい水族館',nameForm());
   else if(page==='opening')html=title(game.hasOpened?'営業条件の確認':'営業開始の確認',openingPanel());
+  else if(page==='empty-exhibit')html=title('魚を展示せずに開館する？','<p class="staff-warning">まだ展示している魚がいないよ。</p>'
+    +(!game.staff.length?'<p class="note">スタッフもまだ雇っていないよ。</p>':'')
+    +'<div class="actions">'+btn('accept-empty-exhibit','このまま営業を開始する','primary')+btn('opening','戻る')+'</div>');
   else if(page==='noStaff')html=title('スタッフ未雇用','<p class="staff-warning">現在、対応可能なスタッフが一人も居ませんが、営業開始しますか？</p><div class="actions">'+btn('accept-no-staff','このまま営業を開始する','primary')+btn('opening','取り消す')+'</div>');
   else if(page==='fares')html=title('入場料の設定',fareForm(),'finance');
   else if(page==='build')html=title('建築',catalog());
@@ -495,6 +531,10 @@ function renderPanel(){
   else if(page==='detail' && selected())html=detail(selected());
   else if(page==='fish' && selected())html=fishPanel(selected());
   else if(page==='animals')html=title('生体管理',animals());
+  else if(page==='bought' && game.reserve.includes(displaySpecies))html=title('魚を迎えたよ','<p class="note">'+esc(fishName(displaySpecies))+' 1匹が予備水槽にいるよ。</p>'
+    +'<div class="actions">'+(tanks().length?btn('choose-display','展示先を選ぶ','primary', 'data-fish="'+esc(displaySpecies)+'"'):btn('build','水槽を建てる','primary'))
+    +btn('supplier',isCreator(game)?'続けて生体を追加':'続けて仕入れる')+'</div>','animals');
+  else if(page==='choose-display' && game.reserve.includes(displaySpecies))html=title('展示先を選ぶ',exhibitPicker(),'animals');
   else if(page==='supplier')html=title(isCreator(game)?'生体を選ぶ':'仕入れ業者',supplierPanel(),'animals');
   else if(page==='purchase' && Object.hasOwn(livestockOffers(game),offerSpecies))html=title(isCreator(game)?'生体追加の確認':'生体購入の確認',purchasePanel());
   else if(page==='facilities')html=title('施設一覧',game.items.map(e=>'<button class="facility-row" data-select="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(equipmentName(e))+'</span><small>Lv.'+e.level+'</small></button>').join('')||'<p class="note">設置済みの設備はまだないよ。</p>'+btn('build','建築素材を選ぶ','primary'));
@@ -603,7 +643,7 @@ function renderDraft(){
     return;
   }
   const feeLabel=d.kind==='remove'?'撤去費':'予定額';
-  b.innerHTML=design+'<div class="draft-copy"><strong>'+esc(equipmentName(d))+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':d.subcell?'小さい区画をタップ（1マスに4区画）':'配置したいマスをタップ')+'</small></div>'+buttons;
+  b.innerHTML=design+'<div class="draft-copy"><strong>'+esc(equipmentName(d))+' · '+names[d.kind]+'</strong><span>'+feeLabel+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span><small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+(problem?esc(problem):d.kind==='remove'?'設備はストック、生体は予備水槽へ':d.subcell?'この位置で確定、または小さい区画をタップ':'この位置で確定、または別のマスをタップ')+'</small></div>'+buttons;
 }
 function submitDraft(){
   const d=view.draft;if(!d)return;
@@ -659,6 +699,7 @@ function doAction(action,b){
     case 'setup':clearDraft();resumeSetup();break;
     case 'opening':if(game.setupStage==='ready' && !game.bankrupt)setPage('opening');break;
     case 'start-business':if(page==='opening')attemptOpen();break;
+    case 'accept-empty-exhibit':if(page==='empty-exhibit')attemptOpen(true);break;
     case 'accept-no-staff':if(page==='noStaff')attemptOpen(true);break;
     case 'fares':setPage('fares');break;
     case 'animals':setPage('animals');break;
@@ -667,7 +708,15 @@ function doAction(action,b){
       if(page!=='purchase' || !Object.hasOwn(livestockOffers(game),offerSpecies))break;
       const species=offerSpecies, error=buyLivestock(game,species);
       if(error){toast(error);renderPanel();break;}
-      offerSpecies='';storeGame();setHud();setPage('supplier');toast(fishName(species)+' 1匹を予備水槽に迎えたよ');break;
+      offerSpecies='';displaySpecies=species;storeGame();setHud();setPage('bought');break;
+    }
+    case 'choose-display':if(game.reserve.includes(b.dataset.fish)){displaySpecies=b.dataset.fish;setPage('choose-display');}break;
+    case 'display-in':{
+      if(page!=='choose-display')break;
+      const id=b.dataset.tank;
+      const error=transfer(game,id,displaySpecies,'in');
+      if(error){toast(error);renderPanel();break;}
+      storeGame();view.selectedId=id;page='fish';renderPanel();toast(fishName(displaySpecies)+'を展示したよ');break;
     }
     case 'build':if(game.setupStage!=='ready'){resumeSetup();break;}buildTab='catalog';setPage('build');break;
     case 'catalog':case 'stocks':case 'land':case 'prices':buildTab=action;setPage('build');break;
