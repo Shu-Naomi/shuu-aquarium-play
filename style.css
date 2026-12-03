@@ -33,7 +33,7 @@ button:focus-visible, canvas:focus-visible, a:focus-visible, input:focus-visible
 }
 button:disabled { opacity:.48; cursor:default; }
 [hidden] { display:none !important; }
-/* All UI breakpoints and dimensions use the logical landscape rectangle. */
+/* Breakpoints use the upright window on desktop and the logical stage on mobile. */
 #landscape-stage {
   --aquarium-quarter-turn:0;
   --safe-top:env(safe-area-inset-top); --safe-right:env(safe-area-inset-right);
@@ -43,7 +43,7 @@ button:disabled { opacity:.48; cursor:default; }
   container:aquarium-game / size;
 }
 @media (orientation:portrait) {
-  #landscape-stage {
+  :root[data-aquarium-display="mobile"] #landscape-stage {
     --aquarium-quarter-turn:1;
     --safe-top:env(safe-area-inset-right); --safe-right:env(safe-area-inset-bottom);
     --safe-bottom:env(safe-area-inset-left); --safe-left:env(safe-area-inset-top);
@@ -569,4 +569,29 @@ button:active:not(:disabled) { filter:brightness(.94); }
   #panel[data-page=management-options] { width:min(640px,84cqw); }
   .management-options { grid-template-columns:1fr 1.12fr; gap:7px 14px; }
   .management-options > button { grid-column:1/-1; }
+}
+
+/* Keep mouse controls and status visible when a desktop window is narrowed. */
+@container aquarium-game (max-width:640px) {
+  :root:not([data-aquarium-display="mobile"]) #hud {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:4px 6px; min-height:0; height:auto;
+  }
+  :root:not([data-aquarium-display="mobile"]) #hud .identity-type { display:flex; min-width:0; }
+  :root:not([data-aquarium-display="mobile"]) #venue-title { max-width:100%; }
+  :root:not([data-aquarium-display="mobile"]) #hud .stat strong { align-self:start; }
+  :root:not([data-aquarium-display="mobile"]) #hud .pace {
+    grid-column:1/-1; justify-content:center; padding-left:0;
+  }
+  :root:not([data-aquarium-display="mobile"]) #hud .hud-cell::before,
+  :root:not([data-aquarium-display="mobile"]) #hud .pace::before { display:none; }
+  :root:not([data-aquarium-display="mobile"]) #draftbar { grid-template-columns:minmax(0,1fr); }
+  :root:not([data-aquarium-display="mobile"]) #draftbar.choose-gate {
+    grid-template-columns:auto minmax(0,1fr);
+  }
+  :root:not([data-aquarium-display="mobile"]) #draftbar .draft-buttons {
+    grid-column:1/-1; justify-content:flex-end; flex-wrap:wrap;
+  }
+  :root:not([data-aquarium-display="mobile"]) #dock button { flex-direction:column; padding:0 2px; }
+  :root:not([data-aquarium-display="mobile"]) #dock button .sprite { width:min(23px,6cqw); }
 }
