@@ -1,6 +1,7 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, usePositions, directorFits, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { residentShu, shuSprite } from './shu.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureSprite } from './fixture-art.js';
 import { entranceSprite, hasEntranceArt } from './entrance-art.js';
@@ -511,7 +512,7 @@ function bubble(g,x,y,emotion,scale){
   g.fillStyle=colors[1];g.fillRect(-9,-5,19,8);g.fillRect(-7,-7,15,12);g.fillRect(-4,4,3,2);
   g.fillStyle=text==='♥'?'#d97883':colors[2];g.textAlign='center';g.textBaseline='middle';g.font='bold 12px sans-serif';g.fillText(text,0,-.3);g.restore();
 }
-export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZoom}){
+export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onAdvisor,onZoom}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let floor=null,floorKey='';
   let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
@@ -618,6 +619,16 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
       if(!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;
       const ent=visitorEntry(v,fraction);if(!overlap(ent.rect,visible))continue;
       flatDisc(g,ent.pt.x,ent.pt.y+1,7.1,2.8,'rgba(37,54,68,.40)');entries.push(ent);
+    }
+    const shu=residentShu(state,t);
+    if(shu){
+      const {x,y}=shu.position,pt=project(x,y);
+      const image=shuSprite(shu,shu.dx-shu.dy<0,shu.dx+shu.dy<0);
+      const rect={x:pt.x-16.5,y:pt.y-30,w:33,h:32};
+      if(overlap(rect,visible)){
+        flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
+        entries.push({shu:true,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});
+      }
     }
     if(view.debug)drawDebugFloors(g,state);
     const selected=state.items.find(e=>e.id===view.selectedId);
@@ -726,6 +737,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,onVisitor,onZ
     if(v.draft){onCell?.(Math.floor(cell.x),Math.floor(cell.y),cell);return;}
     for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}}
     for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.item&&hitAlpha(a.rec,a.rect,w)){onPick?.(a.item.id);return;}
+      if(a.shu&&w.x>=a.rect.x+2&&w.x<=a.rect.x+a.rect.w-2&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onAdvisor?.();return;}
       if(a.v&&w.x>=a.rect.x+3&&w.x<=a.rect.x+a.rect.w-3&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onVisitor?.(a.v.id);return;}}
     const x=Math.floor(cell.x),y=Math.floor(cell.y);
     const onFloor=getState().items.find(e=>isSurface(e)&&e.x===x&&e.y===y);onPick?.(onFloor?.id??null);

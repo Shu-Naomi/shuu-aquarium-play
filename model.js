@@ -330,7 +330,23 @@ function defaultItem(id, type, x, y, rot = 0, doorStyle) {
   return base;
 }
 
-export function createGame(mode = 'management') {
+const difficulties = ['normal', 'strict'];
+
+function bindDifficulty(state, difficulty) {
+  if (!difficulties.includes(difficulty)) throw new TypeError('Unknown management difficulty');
+  Object.defineProperty(state, 'difficulty', { value: difficulty, enumerable: true, writable: false, configurable: false });
+}
+
+function initialAdvisor(joined, choicePending = false) {
+  return { joined, adviceEnabled: joined, choicePending };
+}
+
+function validAdvisor(advisor) {
+  return !!advisor && ['joined', 'choicePending', 'adviceEnabled'].every(key => typeof advisor[key] === 'boolean') &&
+    (!advisor.adviceEnabled || advisor.joined) && !(advisor.joined && advisor.choicePending);
+}
+
+export function createGame(mode = 'management', { difficulty = 'normal', advisorEnabled = true } = {}) {
   const state = {
     schema: SAVE_VERSION, mapKind: 'player', landPlan: 'centered', landLevel: 0,
     setupStage: 'name', aquariumName: '', hasOpened: false, noStaffAcknowledged: false,
@@ -339,7 +355,13 @@ export function createGame(mode = 'management') {
     staff: [],
     nextId: 1, layoutVersion: 0, player: { x: 4.5, y: 3.5, angle: -2.0 }
   };
-  if (mode === 'creator') state.creatorSettings = { ...CREATOR_DEFAULTS };
+  if (mode === 'creator') {
+    state.creatorSettings = { ...CREATOR_DEFAULTS };
+  } else {
+    if (typeof advisorEnabled !== 'boolean') throw new TypeError('Invalid advisor selection');
+    bindDifficulty(state, difficulty);
+    state.advisor = initialAdvisor(advisorEnabled);
+  }
   return bindMode(state, mode);
 }
 
@@ -621,8 +643,10 @@ function validSave(state, slot) {
       (slot.mapKind && state.mapKind !== slot.mapKind) || !['player', 'sample', 'legacy'].includes(state.mapKind)) return false;
   if (isCreator(state)) {
     if (state.mapKind !== 'player' || !validCreatorSettings(state.creatorSettings) ||
+        Object.hasOwn(state, 'difficulty') || Object.hasOwn(state, 'advisor') ||
         state.cash !== 0 || state.debt !== 0) return false;
-  } else if (Object.hasOwn(state, 'creatorSettings')) return false;
+  } else if (Object.hasOwn(state, 'creatorSettings') || !difficulties.includes(state.difficulty) ||
+      !validAdvisor(state.advisor)) return false;
   if (!Number.isInteger(state.landLevel) || !landStages(state)[state.landLevel] ||
       !['name', 'entrance', 'ready'].includes(state.setupStage) || typeof state.aquariumName !== 'string' ||
       !Array.isArray(state.items) || !Array.isArray(state.stock) || !Array.isArray(state.reserve) ||
@@ -699,7 +723,14 @@ function decodeSave(raw, slot) {
     state.schema = SAVE_VERSION;
     state.mode = 'management';
   }
+  // Pre-v0.4 management saves contain neither field. Defer adoption until the
+  // player chooses, without unlocking a second difficulty selection on resume.
+  if (state.mode === 'management' && !Object.hasOwn(state, 'difficulty') && !Object.hasOwn(state, 'advisor')) {
+    state.difficulty = 'normal';
+    state.advisor = initialAdvisor(false, state.mapKind !== 'sample');
+  }
   if (!validSave(state, slot)) return null;
+  if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
   }

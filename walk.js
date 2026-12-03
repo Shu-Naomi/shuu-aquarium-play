@@ -1,6 +1,7 @@
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
+import { residentShu, shuSprite } from './shu.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 import { entrancePlate, hasEntranceArt } from './entrance-art.js';
@@ -658,9 +659,21 @@ export function createWalk(canvas,{getState,onExit}) {
     for(const v of state.visitors||[]){
       if(camera(v.x,v.y).z>.14)objects.push({dist:Math.hypot(cam.x-v.x,cam.y-v.y),visitor:v});
     }
+    const shu=residentShu(state,now);
+    if(shu && camera(shu.position.x,shu.position.y).z>.14){
+      objects.push({dist:Math.hypot(cam.x-shu.position.x,cam.y-shu.position.y),shu});
+    }
     objects.sort((a,b)=>b.dist-a.dist);
     for(const o of objects){
       if(o.entity){drawBlock(o.entity,state.items);continue;}
+      if(o.shu){
+        const dog=o.shu,{x,y}=dog.position;
+        const left=dog.dx*rightX+dog.dy*rightY<0;
+        const back=dog.dx*(cam.x-x)+dog.dy*(cam.y-y)<0;
+        const image=shuSprite(dog,left,back);
+        billboard(x,y,.54,.54*image.width/image.height,image);
+        continue;
+      }
       const v=o.visitor;
       const fx=v.direction==='east'?1:v.direction==='west'?-1:0;
       const fy=v.direction==='south'?1:v.direction==='north'?-1:0;

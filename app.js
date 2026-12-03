@@ -1,6 +1,7 @@
 import { CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, nameAquarium, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, monthlyUpkeep as calculateUpkeep, validateBuild, commitBuild, buildCost, upgrade, transfer } from './model.js';
 import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, setAdmission, visitorSatisfaction, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
 import { isCreator } from './modes.js';
+import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
 import { BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, normalizeDoorStyle } from './economy.js';
 import { livestockOffers, buyLivestock } from './livestock.js';
 import { staffControls, financeControls, handleOperation } from './operations.js';
@@ -52,8 +53,10 @@ let slot=initialSlot();
 const initial=slot && inspectSlot(slot);
 if(!initial || protectedSlot(initial))slot=null;
 // A fresh field behind the chooser is never saved before a mode is selected.
-let game=slot?initial.state:createGame();
+let game=slot?initial.state:createGame('management',{difficulty:'normal',advisorEnabled:false});
 let pendingSlot=null;
+let pendingManagement=null;
+let warningSignature='', adviceText='', adviceUntil=0;
 const view = {selectedId:null, draft:null, batchDrafts:[], idleView:false, debug:false, zoom:1};
 let fadeObstructions = true;
 let batchProblem = '', batchCheckMinute = -1;
@@ -111,7 +114,9 @@ function storeGame(announce=false) {
 }
 function showMap(state){
   game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';view.zoom=1;
+  warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();scene.resetCamera?.();resumeSetup();setHud();
+  refreshNotifications(performance.now());
 }
 function enterSlot(name,state,write=false){
   if(!Object.hasOwn(mapNames,name)||!state||state.mode!==slotMode(name))return;
@@ -132,18 +137,29 @@ function startNewMap(name){
   if(!playableSlot(name)&&name!=='sample')return;
   const data=inspectSlot(name);
   if(protectedSlot(data)){toast('読み込めない記録を保護しているよ');return;}
+  if(name==='player' && page!=='management-options' && page!=='restart'){
+    pendingSlot=name;pendingManagement=null;setPage('management-options');return;
+  }
+  if(name==='player' && !pendingManagement)return;
   if(data.exists && (pendingSlot!==name||page!=='restart')){
     pendingSlot=name;setPage('restart');return;
   }
-  const fresh=name==='sample'?createSampleGame():createGame(slotMode(name));
+  const fresh=name==='sample'?createSampleGame():name==='player'?createGame('management',pendingManagement):createGame('creator');
   if(name==='sample')bootstrapVisitors(fresh);
   enterSlot(name,fresh,true);
 }
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
+function dismissPanel(){
+  const previous=page;
+  closePanel();
+  if(previous==='legacy-advisor')resumeSetup(false);
+  if(previous==='management-options')setPage('modes');
+}
 function clearDraft(){view.draft=null;view.batchDrafts=[];draftKey='';renderDraft();}
 function setPage(p){clearDraft();page=p;visitorNote=null;if(!['detail','fish'].includes(p))view.selectedId=null;renderPanel();}
-function resumeSetup(){
+function resumeSetup(checkAdvisor=true){
   if(!slot){setPage('modes');return;}
+  if(checkAdvisor && game.advisor?.choicePending){setPage('legacy-advisor');return;}
   if(game.setupStage==='name'){setPage('name');return;}
   if(game.setupStage==='entrance')beginDraft('new','door');
 }
@@ -153,6 +169,7 @@ function select(id){
 }
 const scene=createScene($('world'),{
   getState:()=>game,getView:()=>view,onPick:select,
+  onAdvisor:()=>{if(game.advisor?.joined)setPage('advisor');},
   onCell:(x,y,point)=>{
     const d=view.draft;
     if(!d || d.kind==='remove')return;
@@ -193,7 +210,7 @@ function exitWalk(){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');if(game.setupStage!=='ready')resumeSetup();navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff',finance:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
   const customName=playableSlot(slot) && game.aquariumName;
   const headerName=customName || '潮音水族館';
   $('venue-title').textContent=headerName;
@@ -204,6 +221,7 @@ function navState(){
   const setup=game.setupStage!=='ready';
   const creator=isCreator(game);
   const neutralManagement=!!slot && !creator && !setup && !page && !walking && !view.draft;
+  $('advisor-note').hidden=!slot || !!(page || walking || view.draft) || !game.advisor?.adviceEnabled || performance.now()>=adviceUntil;
   view.idleView=neutralManagement && fadeObstructions;
   const fade=$('idle-view');
   fade.hidden=!neutralManagement;
@@ -318,6 +336,66 @@ function nameForm(){
     +'<button type="submit" class="btn primary">館名を決める</button>'
     +'<p class="setup-next">館名を決めたら、'+entrancePrompt+'。</p></form>';
 }
+function managementOptions(){
+  return '<form id="management-options-form" class="management-options">'
+    +'<fieldset><legend>経営難易度</legend><div class="option-pair">'
+    +'<label><input type="radio" name="difficulty" value="normal" checked>普通</label>'
+    +'<label><input type="radio" name="difficulty" value="strict">厳しめ</label></div>'
+    +'<p class="note">資本金はどちらも1,000万円。難易度は開始後固定。厳しめ専用の職員訴訟・賠償は今後の追加予定だよ。</p></fieldset>'
+    +'<fieldset><legend>経営に役立つアドバイザーを有効にしますか？</legend><div class="option-pair">'
+    +'<label><input required type="radio" name="advisor" value="on">シュウを迎える</label>'
+    +'<label><input required type="radio" name="advisor" value="off">無効で始める</label></div>'
+    +'<p class="note">シュウに経営相談するのは無料だよ。重要な警告はどちらを選んでも届くよ。</p></fieldset>'
+    +'<button class="btn primary" type="submit">この設定で進む</button></form>';
+}
+function legacyAdvisorPanel(){
+  return '<p class="note">この館の難易度は「普通」。これまでの施設・生体・資金を引き継いで、経営アドバイザーのシュウを迎えられるよ。</p>'
+    +'<div class="actions">'+btn('legacy-join','シュウを迎える','primary')+btn('legacy-decline','迎えずに続ける')+'</div>'
+    +'<p class="note">どちらを選んでも重要な警告は届くよ。</p>';
+}
+function warningList(warnings){
+  if(!warnings.length)return '<p class="note">現在、対応が必要な警告はないよ。</p>';
+  return warnings.map(w=>'<article class="notice-entry" data-severity="'+esc(w.severity)+'"><h3><span>'
+    +(w.severity==='critical'?'重大':'警告')+'</span> '+esc(w.title)+'</h3><p>'+esc(w.message)+'</p></article>').join('');
+}
+function noticesPanel(){
+  return '<div id="warning-list">'+warningList(systemWarnings(game))+'</div>'
+    +(game.advisor?.joined?'<div class="actions">'+btn('advisor','シュウに相談する（無料）')+'</div>':'');
+}
+function advisorPanel(){
+  const enabled=game.advisor.adviceEnabled;
+  return '<blockquote class="thought" id="consultation">'+esc(advisorConsultation(game))+'</blockquote>'
+    +'<div class="actions">'+btn('toggle-advice','自発的な助言 '+(enabled?'ON':'OFF'),'','aria-pressed="'+enabled+'"')
+    +btn('notices','経営通知を見る')+'</div>';
+}
+function refreshNotifications(now){
+  const management=!!slot && !isCreator(game);
+  const warnings=management?systemWarnings(game):[];
+  const shortcut=$('notice-shortcut'), count=$('notice-count');
+  shortcut.disabled=!management;
+  const critical=warnings.filter(w=>w.severity==='critical').length;
+  const label=critical?'重大 '+critical+'件':warnings.length?'警告 '+warnings.length+'件':management?'経営通知 ▾':'営業状況';
+  if(count.textContent!==label)count.textContent=label;
+  shortcut.dataset.severity=critical?'critical':warnings.length?'warning':'';
+  if(management)shortcut.title=warnings.length?warnings[0].title+' · 経営通知を開く':'経営通知を開く';
+  else shortcut.removeAttribute('title');
+  const signature=JSON.stringify(warnings);
+  if(signature!==warningSignature){
+    warningSignature=signature;
+    if(page==='notices')$('warning-list').innerHTML=warningList(warnings);
+  }
+  const advice=proactiveAdvice(game,warnings);
+  const note=$('advisor-note');
+  if(advice!==adviceText){
+    adviceText=advice;adviceUntil=advice?now+12000:0;
+    note.textContent=advice?'シュウ「'+advice+'」':'';
+  }
+  note.hidden=!advice || now>=adviceUntil || !!(page || walking || view.draft);
+  if(page==='advisor' && game.advisor?.joined){
+    const tip=advisorConsultation(game,warnings), consultation=$('consultation');
+    if(consultation.textContent!==tip)consultation.textContent=tip;
+  }
+}
 function fareForm(){
   const field=(id,label,value)=>'<label>'+label+'（円）<input type="number" name="'+id+'" inputmode="numeric" min="0" step="1" required value="'+value+'"></label>';
   return '<form id="fares-form" class="setup-form"><div class="fare-pair">'+field('adult','大人',game.admission??1200)+field('child','子供',game.childAdmission??600)+'</div>'
@@ -339,11 +417,13 @@ function attemptOpen(approved=false){
   lastFrame=null;setHud();closePanel();storeGame();toast('開館したよ');
 }
 function finances(){
-  let s=row('現金残高',yen(game.cash))+row('当月売上',yen(game.revenue))+row('当月支出',yen(game.expenses))+row('当月利益',signedYen(game.profit))+row('設備の月間維持費',yen(monthlyUpkeep()))+row('営業時間','09:00 – 18:00');
+  const management=row('経営難易度',game.difficulty==='strict'?'厳しめ':'普通')+'<div class="actions">'+btn('notices','経営通知')
+    +(game.advisor?.joined?btn('advisor','シュウに相談する（無料）'):game.advisor?.choicePending?btn('legacy-advisor','シュウの加入を選ぶ'):'')+'</div>';
+  let s=management+row('現金残高',yen(game.cash))+row('当月売上',yen(game.revenue))+row('当月支出',yen(game.expenses))+row('当月利益',signedYen(game.profit))+row('設備の月間維持費',yen(monthlyUpkeep()))+row('営業時間','09:00 – 18:00');
   const score=visitorSatisfaction(game);
   s+=row('来館者満足度',score===null?'—':score+' / 100')+row('大人 / 子供の入場料',yen(game.admission??1200)+' / '+yen(game.childAdmission??600));
   if(game.setupStage!=='ready'){
-    return row('現金残高',yen(game.cash))+'<div class="actions">'+btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';
+    return management+row('現金残高',yen(game.cash))+'<div class="actions">'+btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';
   }
   if(game.monthlyReport){const r=game.monthlyReport;s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('月間利益',signedYen(r.profit))+row('月末残高',yen(r.cash));}
   if(game.lastEvent)s+='<p class="note">'+esc(game.lastEvent.message)+'</p>';
@@ -396,6 +476,10 @@ function renderPanel(){
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('ニューゲーム',modeChoices());
+  else if(page==='management-options')html=title('経営モードの設定',managementOptions());
+  else if(page==='legacy-advisor' && game.advisor?.choicePending)html=title('シュウを迎える？',legacyAdvisorPanel());
+  else if(page==='notices' && slot && !isCreator(game))html=title('経営通知',noticesPanel());
+  else if(page==='advisor' && game.advisor?.joined)html=title('シュウの経営相談',advisorPanel());
   else if(page==='name')html=title('新しい水族館',nameForm());
   else if(page==='opening')html=title(game.hasOpened?'営業条件の確認':'営業開始の確認',openingPanel());
   else if(page==='noStaff')html=title('スタッフ未雇用','<p class="staff-warning">現在、対応可能なスタッフが一人も居ませんが、営業開始しますか？</p><div class="actions">'+btn('accept-no-staff','このまま営業を開始する','primary')+btn('opening','取り消す')+'</div>');
@@ -541,7 +625,31 @@ function submitDraft(){
 function doAction(action,b){
   const e=selected();
   switch(action){
-    case 'close':closePanel();break;
+    case 'close':dismissPanel();break;
+    case 'legacy-advisor':if(game.advisor?.choicePending)setPage('legacy-advisor');break;
+    case 'legacy-join':case 'legacy-decline':{
+      const previous=game.advisor;
+      if(page==='legacy-advisor' && chooseLegacyAdvisor(game,action==='legacy-join')){
+        if(!storeGame()){
+          game.advisor=previous;toast('加入の選択を保存できなかったよ。もう一度選んでね');break;
+        }
+        closePanel();resumeSetup();refreshNotifications(performance.now());
+      }break;
+    }
+    case 'notices':case 'advisor':
+      if(!slot || isCreator(game) || (action==='advisor' && !game.advisor?.joined))break;
+      if(walking)exitWalk();
+      // Reading a warning in the HUD must keep unpaid construction previews.
+      page=action;renderPanel();break;
+    case 'toggle-advice':{
+      const previous=game.advisor?.adviceEnabled;
+      if(page==='advisor' && setAdvisorAdvice(game,!game.advisor.adviceEnabled)){
+        if(!storeGame()){
+          setAdvisorAdvice(game,previous);toast('助言設定を保存できなかったよ。もう一度試してね');break;
+        }
+        renderPanel();refreshNotifications(performance.now());
+      }break;
+    }
     case 'door-styles':
       if(view.draft?.kind==='new' && view.draft.type==='door'){
         page=page==='door-styles'?'':'door-styles';renderPanel();
@@ -648,6 +756,14 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('submit',ev=>{
   const id=ev.target.id;
+  if(id==='management-options-form'){
+    ev.preventDefault();
+    if(page!=='management-options' || pendingSlot!=='player')return;
+    const form=new FormData(ev.target), difficulty=form.get('difficulty'), advisor=form.get('advisor');
+    if(!['normal','strict'].includes(difficulty) || !['on','off'].includes(advisor))return;
+    pendingManagement={difficulty,advisorEnabled:advisor==='on'};
+    startNewMap('player');return;
+  }
   if(!slot || !['name-form','fares-form','skip-form','creator-form'].includes(id))return;
   ev.preventDefault();
   const f=new FormData(ev.target);
@@ -683,7 +799,7 @@ document.addEventListener('submit',ev=>{
 });
 document.addEventListener('keydown',ev=>{
   if(ev.target.closest('input,select,textarea'))return;
-  if(ev.key==='Escape'){if(walking)exitWalk();else if(page==='door-styles')closePanel();else if(view.draft){clearDraft();navState();}else closePanel();}
+  if(ev.key==='Escape'){if(walking)exitWalk();else if(page)dismissPanel();else if(view.draft){clearDraft();navState();}else closePanel();}
   if(ev.key==='r'||ev.key==='R')rotateDraft();
 });
 document.addEventListener('visibilitychange',()=>{
@@ -706,6 +822,7 @@ function frame(now){
   }
   if(walking)walk.draw(now);else scene.draw(now);
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
+  if(now-lastNoticeCheck>=600){refreshNotifications(now);lastNoticeCheck=now;}
   if(page==='finance' && !isCreator(game) && now-lastPanelCheck>=1600){
     const p=$('panel').querySelector('.panel-body');const top=p?.scrollTop||0;
     if(!p?.contains(document.activeElement)){renderPanel();const n=$('panel').querySelector('.panel-body');if(n)n.scrollTop=top;}
@@ -713,5 +830,5 @@ function frame(now){
   }
   requestAnimationFrame(frame);
 }
-let lastDraftCheck=0,lastPanelCheck=0;
-renderPanel();renderDraft();resumeSetup();setHud();requestAnimationFrame(frame);
+let lastDraftCheck=0,lastPanelCheck=0,lastNoticeCheck=0;
+renderPanel();renderDraft();resumeSetup();setHud();refreshNotifications(performance.now());requestAnimationFrame(frame);

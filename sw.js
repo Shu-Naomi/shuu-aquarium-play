@@ -13,7 +13,7 @@ const shell = [
   'index.html', 'style.css', 'app.js', 'model.js', 'simulation.js', 'scene.js',
   'life-art.js', 'walk.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
   'economy.js', 'operations.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
-  'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
+  'advisor.js', 'shu.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
   ...graphics.map(name => 'assets/' + name + '.webp')
 ];

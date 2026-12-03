@@ -534,3 +534,39 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .setup-form .creator-toggle { display:flex; justify-content:space-between; align-items:center; min-height:30px; }
 .creator-toggle input[type=checkbox] { min-height:0; width:18px; height:18px; accent-color:#b9dec9; }
 #creator-form { gap:3px; }
+
+#notice-shortcut { border:0; background:transparent; color:inherit; text-align:left; text-shadow:inherit; }
+#notice-shortcut:disabled { opacity:1; cursor:default; }
+#notice-shortcut:not(:disabled) .hud-label { color:var(--aqua); }
+#notice-shortcut[data-severity=critical] .hud-label,
+#notice-shortcut[data-severity=warning] .hud-label { padding:1px 4px; border-radius:3px; color:#ffdf96; background:#614824; }
+#notice-shortcut[data-severity=critical] .hud-label { color:#ffe1d2; background:#823e39; }
+#advisor-note {
+  position:absolute; left:var(--stage-inset); bottom:calc(var(--stage-inset) + 47px);
+  max-width:min(49%,32em); padding:7px 10px; border:1px solid #a6cfbd;
+  border-radius:7px 7px 7px 0; color:#eff9dc; background:#193d4df4;
+  font-size:clamp(12px,1.3cqw,15px); line-height:1.45; text-align:left;
+}
+#panel[data-page=management-options] { width:min(440px,68cqw); }
+.management-options { display:grid; gap:8px; }
+.management-options fieldset { min-width:0; margin:0; padding:0; border:0; }
+.management-options legend { padding:0 0 4px; color:var(--gold); font-weight:700; }
+.management-options .note { margin:4px 0 0; }
+.option-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.option-pair label {
+  display:flex; align-items:center; gap:5px; min-height:38px; padding:3px 7px; border:1px solid #638797;
+  border-radius:4px; background:#1b3b56; cursor:pointer;
+}
+.option-pair label:has(input:checked) { border-color:#b6dfd5; background:#265568; }
+.option-pair input[type=radio] { width:16px; min-height:16px; height:16px; margin:0; padding:0; accent-color:#9ad9ca; }
+.notice-entry { padding:8px; margin:0 0 6px; border-left:3px solid #dcaf64; background:#19364e; }
+.notice-entry[data-severity=critical] { border-color:#e69884; }
+.notice-entry h3 { margin:0 0 3px; font-size:14px; }
+.notice-entry h3 span { color:#f6d295; }
+.notice-entry[data-severity=critical] h3 span { color:#ffb6a1; }
+.notice-entry p { margin:0; color:#d3e4e4; }
+@container aquarium-game (max-height:480px) and (min-width:600px) {
+  #panel[data-page=management-options] { width:min(640px,84cqw); }
+  .management-options { grid-template-columns:1fr 1.12fr; gap:7px 14px; }
+  .management-options > button { grid-column:1/-1; }
+}
