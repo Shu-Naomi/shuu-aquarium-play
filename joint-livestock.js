@@ -1,6 +1,6 @@
 // Keep fish in one real segment's inventory. Joined segments share spare room
 // and the exhibit readout; disconnection never creates a copy or an overfull segment.
-import { isJoint, jointCenterline, jointGroup, jointNeighbors } from './joint-tanks.js';
+import { isJoint, jointCenterline, jointGroup, jointLinks, jointNeighbors, jointPorts } from './joint-tanks.js';
 
 const layouts = new WeakMap();
 
@@ -31,8 +31,29 @@ export function transferPool(items, tank, species, direction, capacityOf) {
   return member.fish;
 }
 
-// Every component has exactly two ports per segment and forms a line or a ring.
-// Trace it once per installed layout, independently of the segment the camera draws first.
+// A four-way junction can lead into several arms. A closed walk over its
+// spanning tree visits every tank, including dead ends, without jumping a fish.
+function branchSections(items, group) {
+  const seen = new Set(), walk = [];
+  function visit(part) {
+    seen.add(part);
+    walk.push(part);
+    for (const {other} of jointLinks(items, part)) {
+      if (!other || seen.has(other)) continue;
+      visit(other);
+      walk.push(part);
+    }
+  }
+  visit(group[0]);
+  if (walk.length === 1) return [{part:walk[0],from:3,to:1}];
+  walk.pop(); // The route wraps back to the same first section.
+  return walk.map((part,i) => {
+    const edges = jointLinks(items,part);
+    const sideOf = other => edges.find(link=>link.other===other).side;
+    return {part, from:sideOf(walk[(i+walk.length-1)%walk.length]), to:sideOf(walk[(i+1)%walk.length])};
+  });
+}
+
 function swimRoute(items, tank) {
   let routes = layouts.get(items);
   if (!routes) {
@@ -40,21 +61,45 @@ function swimRoute(items, tank) {
     layouts.set(items, routes);
   }
   if (routes.has(tank)) return routes.get(tank);
-  if (!items.includes(tank)) return null; // Unconfirmed previews do not change the live route.
+  if (!items.includes(tank)) return null;
   const group = jointGroup(items, tank).sort((a, b) => a.y - b.y || a.x - b.x);
-  const end = group.find(part => jointNeighbors(items, part).includes(null));
-  let part = end ?? group[0];
-  let entry = end ? jointNeighbors(items, end).indexOf(null) : 0;
-  const route = { sections: [], ring: !end, seconds: NaN, byTank: new Map() };
-  for (let n = 0; part && n < group.length; n++) {
-    route.sections.push({ part, entry });
-    route.byTank.set(part, []);
-    routes.set(part, route);
-    const next = jointNeighbors(items, part)[1 - entry];
-    if (next) entry = jointNeighbors(items, next).indexOf(part);
-    part = next;
+  const junction = group.some(part => part.type === 'jointHub');
+  const route = { sections: [], owners: [], ring: false, seconds: NaN, byTank: new Map() };
+  if (junction) {
+    route.sections = branchSections(items,group);
+    route.ring = group.length > 1;
+  } else {
+    // The original two-port pieces form simple paths or rings.
+    const end = group.find(part => jointNeighbors(items, part).includes(null));
+    let part = end ?? group[0], entry = end ? jointNeighbors(items, end).indexOf(null) : 0;
+    route.ring = !end;
+    for (let n = 0; part && n < group.length; n++) {
+      route.sections.push({ part, entry });
+      const next = jointNeighbors(items,part)[1-entry];
+      if (next) entry=jointNeighbors(items,next).indexOf(part);
+      part=next;
+    }
+  }
+  for (const part of group) {
+    route.owners.push({part, start:route.sections.findIndex(section=>section.part===part)});
+    route.byTank.set(part,[]);
+    routes.set(part,route);
   }
   return route;
+}
+
+const ends=[[.5,0],[1,.5],[.5,1],[0,.5]];
+function swimPoint(section,t) {
+  const {part,entry,from,to}=section;
+  if (entry !== undefined) return jointCenterline(part.type,part.rot,entry===0?t:1-t);
+  const side = t < .5 ? from : to;
+  const outward=Math.abs(t*2-1);
+  if (part.type==='jointCurve') {
+    const end=jointPorts(part.type,part.rot).indexOf(side);
+    return jointCenterline(part.type,part.rot,.5+(end-.5)*outward);
+  }
+  const [x,y]=ends[side];
+  return {x:.5+(x-.5)*outward,y:.5+(y-.5)*outward};
 }
 
 function drawPositions(route, seconds) {
@@ -63,8 +108,7 @@ function drawPositions(route, seconds) {
   // Leave space to turn before a closed glass end. A ring has no end caps.
   const margin = route.ring ? 0 : .14;
   const length = count - 2 * margin;
-  for (let home = 0; home < count; home++) {
-    const owner = route.sections[home].part;
+  for (const {part:owner, start:home} of route.owners) {
     const serial = parseInt(owner.id?.split('-').pop(), 10) || 0;
     for (let i = 0; i < owner.fish.length; i++) {
       const seed = (serial * 131 + i * 379) % 997;
@@ -76,16 +120,16 @@ function drawPositions(route, seconds) {
       const returning = !route.ring && phase >= length;
       const along = margin + (returning ? period - phase : phase);
       const section = Math.min(count - 1, Math.floor(along));
-      const {part, entry} = route.sections[section];
-      const t = entry === 0 ? along - section : 1 - (along - section);
-      const p = jointCenterline(part.type, part.rot, t);
-      const before = jointCenterline(part.type, part.rot, Math.max(0, t - .001));
-      const after = jointCenterline(part.type, part.rot, Math.min(1, t + .001));
-      const span = Math.hypot(after.x - before.x, after.y - before.y);
-      const dx = (after.x - before.x) / span, dy = (after.y - before.y) / span;
-      const orientation = entry === 0 ? 1 : -1;
-      const direction = (returning ? -forward : forward) * orientation;
-      const lane = orientation * (.08 * Math.sin(seed) + .024 * Math.sin(seconds * 1.5 + seed));
+      const segment = route.sections[section], part = segment.part, t = along - section;
+      const p = swimPoint(segment,t);
+      const before = swimPoint(segment,Math.max(0,t-.001));
+      const after = swimPoint(segment,Math.min(1,t+.001));
+      const span = Math.hypot(after.x-before.x,after.y-before.y) || 1;
+      const dx = (after.x-before.x)/span, dy = (after.y-before.y)/span;
+      const direction = returning ? -forward : forward;
+      // Bring lanes together where a fish turns into an arm or reverses at a dead end.
+      const convergence = segment.entry === undefined ? Math.min(1, Math.abs(t-.5)*6) : 1;
+      const lane = (.08 * Math.sin(seed) + .024 * Math.sin(seconds * 1.5 + seed))*convergence;
       route.byTank.get(part).push({
         species: owner.fish[i], x: p.x - dy * lane, y: p.y + dx * lane,
         dx: dx * direction, dy: dy * direction,

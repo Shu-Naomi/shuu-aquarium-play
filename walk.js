@@ -2,6 +2,8 @@ import { pointerInElement, onViewportChange, releasePointer } from './input-spac
 import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
 import { residentShu, shuSprite } from './shu.js';
+import { edgeBounds, isEdgeWall } from './edge-walls.js';
+import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
 import { entrancePlate, hasEntranceArt } from './entrance-art.js';
@@ -206,7 +208,7 @@ function nearestOpen(state) {
   return [.5,.5];
 }
 function bounds(e) {
-  return {x:e.x,y:e.y,...rotatedSize(e)};
+  return isEdgeWall(e)?edgeBounds(e):{x:e.x,y:e.y,...rotatedSize(e)};
 }
 function createPad(host) {
   const pad=document.createElement('div');
@@ -383,7 +385,7 @@ export function createWalk(canvas,{getState,onExit}) {
     path.lineTo(sx(b),sy(b,bottom));path.lineTo(sx(a),sy(a,bottom));path.closePath();
   }
   function drawJoint(e,items,z){
-    const outline=jointOutline(e.type,e.rot),mask=jointMask(items,e);
+    const mask=jointMask(items,e),outline=jointOutline(e.type,e.rot,mask);
     const pts=outline.map(([u,v])=>[e.x+u,e.y+v]);
     const faces=[];
     let offset=0;
@@ -469,7 +471,7 @@ export function createWalk(canvas,{getState,onExit}) {
       panel(a,b,2.02,2.24,textures.door);return;
     }
     const wall=type==='wall'||type==='wallTile';
-    const gap=tank?.04:wall?0:.055;
+    const gap=isEdgeWall(e)?0:tank?.04:wall?0:.055;
     x+=gap;y+=gap;bw-=2*gap;bh-=2*gap;
     const pts=type==='round'
       ? Array.from({length:18},(_,i)=>[x+bw*(.5+.5*Math.cos(i/18*TAU)),y+bh*(.5+.5*Math.sin(i/18*TAU))])
@@ -481,7 +483,11 @@ export function createWalk(canvas,{getState,onExit}) {
       faces.push({a,b,i});
     }
     for(const {a,b,i} of faces){
-      if(tank){
+      if(isEdgeWall(e)){
+        const longFace=Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])>.5;
+        if(longFace)panel(a,b,0,z,wallFaceTexture(e,sec));
+        else panel(a,b,0,z,null,1,'#788781');
+      }else if(tank){
         const foot=Math.min(.29,z*.23);
         panel(a,b,0,foot,null,1,i%2?'#314b5b':'#3b5962');
         panel(a,b,foot*.73,foot*.84,null,1,'#ad9967');
@@ -501,7 +507,7 @@ export function createWalk(canvas,{getState,onExit}) {
         panel(a,b,0,z,tex,wall?Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]))):1);
       }
     }
-    if(eye>z)clippedPoly(pts,z,tank?'#72cbd3':type==='bench'?'#cfa575':'#819aa0');
+    if(eye>z)clippedPoly(pts,z,isEdgeWall(e)?'#d9d4b5':tank?'#72cbd3':type==='bench'?'#cfa575':'#819aa0');
   }
   function billboard(x,y,z,width,tex) {
     const p=camera(x,y);if(p.z<.14)return;
@@ -516,14 +522,18 @@ export function createWalk(canvas,{getState,onExit}) {
   let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
   let shore=null;
   const grass = meadowTexture();
-  const mosaic = 1, pathAcross = 2, pathAlong = 3;
+  const mosaic = 1, pathAcross = 2, pathAlong = 3, firstFinish = 4;
+  const finishPixels = floorFinishes.flatMap(type=>[0,1,2,3].map(turn=>
+    floorTexture(type,turn).getContext('2d').getImageData(0,0,48,48).data));
   function roomPlanes(state,land,outdoors) {
     if(!backdrop || backdrop.width!==w || backdrop.height!==h){backdrop=g.createImageData(w,h);shore=new Int16Array(w);}
     if(lastState!==state || lastVersion!==state.layoutVersion){
       mapFloor=new Uint8Array(land.w*land.h);
       for(const item of state.items){
         if(CATALOG[item.type]?.layer!=='floor')continue;
-        mapFloor[item.y*land.w+item.x]=item.type==='path' ? (item.rot%2 ? pathAlong : pathAcross) : mosaic;
+        const finish=floorFinishes.indexOf(item.type);
+        mapFloor[item.y*land.w+item.x]=finish>=0?firstFinish+finish*4+(item.rot&3)
+          :item.type==='path'?(item.rot%2?pathAlong:pathAcross):mosaic;
       }
       lastState=state;lastVersion=state.layoutVersion;
     }
@@ -549,7 +559,10 @@ export function createWalk(canvas,{getState,onExit}) {
           const installed=inside&&mapFloor[by*land.w+bx];
           const tint=((bx*19+by*7)&7)*2;
           const seam=a===0||b===0;
-          if(installed===pathAcross||installed===pathAlong){
+          if(installed>=firstFinish){
+            const rgb=finishPixels[installed-firstFinish], n=(b*48+a)*4;
+            r=rgb[n]-shade;gr=rgb[n+1]-shade;bl=rgb[n+2]-shade;
+          }else if(installed===pathAcross||installed===pathAlong){
             const u=installed===pathAcross?a:b, v=installed===pathAcross?b:a;
             const row=v>>4, joint=(u+12*(row%2))%24;
             const mortar=seam || joint===0 || (v%16)===0;

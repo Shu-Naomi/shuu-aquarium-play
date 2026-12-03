@@ -1,9 +1,12 @@
 // Port order on the shared map: north, east, south, west. A connection
 // requires a port on each side of the boundary and compatible water.
+import { edgeKey, isEdgeWall } from './edge-walls.js';
+
 const steps = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const ports = {
   jointStraight: [3, 1],
-  jointCurve: [0, 1]
+  jointCurve: [0, 1],
+  jointHub: [0, 1, 2, 3]
 };
 const tileIndexes = new WeakMap();
 export const isJoint = type => Object.hasOwn(ports, type);
@@ -19,31 +22,61 @@ export function jointPorts(type, rot = 0) {
 function jointIndex(items) {
   let index = tileIndexes.get(items);
   if (!index || index.count !== items.length) {
-    const cells = new Map();
-    for (const e of items) if (isJoint(e.type)) cells.set(e.x + ',' + e.y, e);
-    index = { count: items.length, cells };
+    const cells = new Map(), walls = new Set();
+    for (const item of items) {
+      if (isJoint(item.type)) cells.set(item.x + ',' + item.y, item);
+      else if (isEdgeWall(item)) walls.add(edgeKey(item));
+    }
+    index = { count: items.length, cells, walls };
     tileIndexes.set(items, index);
   }
-  return index.cells;
+  return index;
 }
 
-export function jointNeighbors(items, item) {
+// A four-way unit also opens the matching side of a straight unit. Existing
+// straight/curve layouts only open their original two ports when loaded.
+export function jointLinks(items, item) {
   if (!isJoint(item.type)) return [];
-  const index = jointIndex(items);
-  return jointPorts(item.type, item.rot).map(side => {
-    const [dx, dy] = steps[side];
-    const other = index.get((item.x + dx) + ',' + (item.y + dy));
-    if (!other || (other.id !== undefined && other.id === item.id) ||
-        (other.water ?? '海水') !== (item.water ?? '海水')) return null;
-    return jointPorts(other.type, other.rot).includes((side + 2) & 3) ? other : null;
+  const index = jointIndex(items), ports = jointPorts(item.type, item.rot);
+  const sides = item.type === 'jointStraight' ? ports.concat([0,1,2,3].filter(side => !ports.includes(side))) : ports;
+  return sides.flatMap(side => {
+    const [dx, dy] = steps[side], other = index.cells.get((item.x + dx) + ',' + (item.y + dy));
+    const basePort = ports.includes(side);
+    if (!other || index.walls.has(edgeKey({x:item.x,y:item.y,rot:side})) || (item.id != null && other.id === item.id) || (other.water ?? '海水') !== (item.water ?? '海水'))
+      return basePort ? [{side, other:null}] : [];
+    const reciprocal = jointPorts(other.type, other.rot).includes((side + 2) & 3);
+    const open = (basePort && reciprocal) || (item.type === 'jointHub' && other.type === 'jointStraight') ||
+      (other.type === 'jointHub' && item.type === 'jointStraight');
+    return open || basePort ? [{side, other:open ? other : null}] : [];
   });
 }
 
+export function jointNeighbors(items, item) {
+  return jointLinks(items, item).map(link => link.other);
+}
+
 export function jointMask(items, item) {
-  if (!isJoint(item.type)) return 0;
-  const sides = jointPorts(item.type, item.rot);
-  const [first, second] = jointNeighbors(items, item);
-  return (first ? 1 << sides[0] : 0) | (second ? 1 << sides[1] : 0);
+  return jointLinks(items, item).reduce((mask, link) => link.other ? mask | (1 << link.side) : mask, 0);
+}
+
+export function orientJointDraft(items, staged, candidate) {
+  if (!isJoint(candidate.type) || candidate.type === 'jointHub') return candidate;
+  const previous = staged.at(-1);
+  const dx = candidate.x - (previous?.x ?? NaN), dy = candidate.y - (previous?.y ?? NaN);
+  const side = steps.findIndex(([x,y]) => x === dx && y === dy);
+  if (side >= 0 && staged.length === 1 && previous.type === 'jointStraight' &&
+      !jointMask(items,previous) && !jointPorts(previous.type,previous.rot).includes(side)) {
+    staged[0] = {...previous,rot:(previous.rot+1)&3};
+  }
+  const adjacent = [...items, ...staged];
+  let best = candidate, score = 0;
+  for (let turn = 0; turn < 4; turn++) {
+    const piece = {...candidate, rot:(candidate.rot+turn)&3};
+    const links = jointLinks(adjacent,piece);
+    const weight = links.reduce((n, {other}) => n + (other ? (other === staged.at(-1) ? 5 : 1) : 0), 0);
+    if (weight > score) { best = piece; score = weight; }
+  }
+  return best;
 }
 
 export function jointGroup(items, item) {
@@ -88,15 +121,29 @@ function arc(radius) {
 
 const shapes = {
   jointStraight: [[0, .18], [1, .18], [1, .82], [0, .82]],
-  jointCurve: [...arc(.18), ...arc(.82).reverse()]
+  jointCurve: [...arc(.18), ...arc(.82).reverse()],
+  jointHub: [[.18,0],[.82,0],[.82,.18],[1,.18],[1,.82],[.82,.82],[.82,1],[.18,1],[.18,.82],[0,.82],[0,.18],[.18,.18]]
 };
 const outlines = Object.fromEntries(Object.entries(shapes).map(([key, shape]) =>
   [key, [0, 1, 2, 3].map(rot => shape.map(([x, y]) => turnPoint(x, y, rot)))]));
-export function jointOutline(type, rot) {
-  return outlines[type][rot & 3];
+const withArms = new Map();
+export function jointOutline(type, rot, mask=0) {
+  if (type !== 'jointStraight') return outlines[type][rot & 3];
+  const north=!!(mask & (1<<(rot&3))), south=!!(mask & (1<<((rot+2)&3)));
+  if (!north && !south) return outlines[type][rot & 3];
+  const key=(rot&3) + '/' + north + south;
+  if (!withArms.has(key)) {
+    const path=[[0,.18]];
+    if(north) path.push([.18,.18],[.18,0],[.82,0],[.82,.18]);
+    path.push([1,.18],[1,.82]);
+    if(south) path.push([.82,.82],[.82,1],[.18,1],[.18,.82]);
+    path.push([0,.82]);
+    withArms.set(key,path.map(([x,y])=>turnPoint(x,y,rot)));
+  }
+  return withArms.get(key);
 }
 
-// Exact border coordinates: only the two cross-sections are port faces.
+// Only a cross-section on an exact cell boundary can join its neighbour.
 export function jointEndSide([x, y], [u, v]) {
   if (y === 0 && v === 0) return 0;
   if (x === 1 && u === 1) return 1;

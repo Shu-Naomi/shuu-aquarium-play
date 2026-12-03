@@ -1,6 +1,8 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
 import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
+import { edgeBounds, isEdgeWall } from './edge-walls.js';
+import { jointGroup } from './joint-tanks.js';
 import { isCreator } from './modes.js';
 import { settleMonthlyLoan } from './operations.js';
 
@@ -242,12 +244,13 @@ function beginWatching(state, v) {
     return;
   }
   v.phase = 'watch';
-  if (!v.viewed.includes(tank.id)) {
-    v.views++;
-    v.viewed.push(tank.id);
+  const exhibit = jointGroup(state.items, tank);
+  if (!v.viewed.includes(tank.id)) v.views++;
+  for (const part of exhibit) {
+    if (!v.viewed.includes(part.id)) v.viewed.push(part.id);
   }
   v.watchUntil = state.minute + 13 + (v.id * 7 % 18);
-  const count = tank.fish?.length ?? 0;
+  const count = exhibit.reduce((total, part) => total + part.fish.length, 0);
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
   const calm = isCreator(state) && !state.creatorSettings.complaints;
@@ -277,9 +280,9 @@ function beginWatching(state, v) {
 }
 
 function faceExhibit(v, tank) {
-  const size = rotatedSize(tank);
-  const dx = tank.x + size.w / 2 - v.x;
-  const dy = tank.y + size.h / 2 - v.y;
+  const bounds = isEdgeWall(tank) ? edgeBounds(tank) : {x:tank.x, y:tank.y, ...rotatedSize(tank)};
+  const dx = bounds.x + bounds.w / 2 - v.x;
+  const dy = bounds.y + bounds.h / 2 - v.y;
   v.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'east' : 'west') : (dy > 0 ? 'south' : 'north');
 }
 

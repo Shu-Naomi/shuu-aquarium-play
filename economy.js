@@ -31,18 +31,24 @@ function fixture(name, price, upkeep, remove, w, h, height, extra = {}) {
 export const EQUIPMENT = {
   door: fixture('入場ドア', 100_000, 200, 800, 1, 1, 2.4, { solid: [] }),
   counter: fixture('受付カウンター', 200_000, 1800, 2400, 2, 1, 1.24, { usable: true }),
-  floor: fixture('モザイク床', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [], repeatable: true }),
-  path: fixture('石畳の通路', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [], repeatable: true }),
-  wallTile: fixture('館内の壁', 5000, 50, 200, 1, 1, 2.4, { repeatable: true }),
+  floor: fixture('モザイク床', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  path: fixture('石畳の通路', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  floorWood: fixture('チークのデッキ床', 4000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  floorCheck: fixture('市松タイル', 3500, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  floorSlate: fixture('スレート床', 4500, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
+  wallTile: fixture('館内の壁', 5000, 50, 200, 1, 1, 2.4),
+  wallTank: fixture('壁一体型水槽', 240_000, 3000, 1200, 1, 1, 2.4, { capacity: 4, water: '海水' }),
   tiny: fixture('超小型水槽', 50_000, 1000, 600, 1, 1, .9, { capacity: 4, water: '淡水' }),
   small: fixture('小型水槽', 200_000, 3000, 1200, 2, 1, 1.2, { capacity: 8, water: '淡水' }),
   medium: fixture('中型水槽', 600_000, 8000, 2800, 3, 2, 1.6, { capacity: 16, water: '海水' }),
   large: fixture('大型水槽', 1_800_000, 20_000, 6300, 4, 2, 2.2, { capacity: 28, water: '海水' }),
   round: fixture('円形水槽', 1_500_000, 18_000, 2200, 2, 2, 1.65, { capacity: 12, water: '海水' }),
   jointStraight: fixture('ジョイント水槽・直線', 1_000_000, 10_000, 4000, 1, 1, 1.2,
-    { capacity: 6, water: '海水', repeatable: true }),
+    { capacity: 6, water: '海水' }),
   jointCurve: fixture('ジョイント水槽・曲線', 1_300_000, 13_000, 5200, 1, 1, 1.2,
-    { capacity: 6, water: '海水', repeatable: true }),
+    { capacity: 6, water: '海水' }),
+  jointHub: fixture('ジョイント水槽・四方', 1_100_000, 11_000, 4400, 1, 1, 1.2,
+    { capacity: 6, water: '海水' }),
   plantSmall: fixture('小型観葉植物', 10_000, 60, 100, 1, 1, .75, { subcell: true }),
   plant: fixture('中型観葉植物', 30_000, 100, 150, 1, 1, 1.5),
   plantLarge: fixture('大型観葉植物', 50_000, 180, 250, 1, 1, 1.95),
@@ -58,8 +64,19 @@ export const EQUIPMENT = {
   wall: fixture('館内の壁（旧2マス）', 10_000, 100, 400, 2, 1, 2.4)
 };
 
-// Existing two-cell walls keep their footprint. New construction uses individual wall tiles.
+// Two-cell legacy walls remain valid in saved halls and stock.
 export const BUILD_TYPES = Object.keys(EQUIPMENT).filter(type => type !== 'wall');
+
+// A wall aquarium can be found from either the exhibit or the construction side.
+export const BUILD_CATEGORIES = {
+  all: { label: 'すべて', types: BUILD_TYPES },
+  floors: { label: '床材', types: BUILD_TYPES.filter(type => EQUIPMENT[type].layer === 'floor') },
+  walls: { label: '壁材', types: ['wallTile', 'wallTank'] },
+  tanks: { label: '水槽', types: BUILD_TYPES.filter(type => EQUIPMENT[type].capacity) },
+  shops: { label: '店舗', types: ['shop', 'restaurant', 'arcade', 'vending'] },
+  plants: { label: '植物', types: ['plantSmall', 'plant', 'plantLarge'] },
+  facilities: { label: '館内設備', types: ['door', 'counter', 'bench', 'trash', 'sign', 'lamp', 'toilet'] }
+};
 
 function futureTank(name, price, upkeep) {
   return { name, price, upkeep, locked: true };

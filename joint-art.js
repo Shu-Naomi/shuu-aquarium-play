@@ -71,15 +71,36 @@ function local(u, v, turn) {
     default:return [u,v];
   }
 }
-function topColor(u,v,bend,rot,mask) {
+// Distance to the actual rim of a four-way piece or the side opening of a straight piece.
+function branchTop(u,v,poly,mask) {
+  let inside = false, edge = 1;
+  for (let i=0; i<poly.length; i++) {
+    const a=poly[i], b=poly[(i+1)%poly.length];
+    if ((a[1]>v)!==(b[1]>v) && u<(b[0]-a[0])*(v-a[1])/(b[1]-a[1])+a[0]) inside=!inside;
+    const side=jointEndSide(a,b);
+    if (side>=0 && (mask&(1<<side))) continue;
+    const x=Math.max(Math.min(a[0],b[0]),Math.min(u,Math.max(a[0],b[0])));
+    const y=Math.max(Math.min(a[1],b[1]),Math.min(v,Math.max(a[1],b[1])));
+    edge=Math.min(edge,(x-u)**2+(y-v)**2);
+  }
+  return inside ? Math.sqrt(edge) : -1;
+}
+
+function topColor(u,v,bend,rot,mask,branch) {
   const [x,y]=local(u,v,rot);
   if(x<0||x>1||y<0||y>1)return null;
   const radius=bend?Math.hypot(1-x,y):y;
-  if(radius<.18||radius>.82)return null;
+  if(!branch && (radius<.18||radius>.82))return null;
   const first=(rot+(bend?0:3))&3,second=(rot+1)&3;
-  let edge=Math.min(radius-.18,.82-radius);
-  if(!(mask & (1<<first)))edge=Math.min(edge,bend?y:x);
-  if(!(mask & (1<<second)))edge=Math.min(edge,1-x);
+  let edge;
+  if(branch) {
+    edge=branchTop(u,v,branch,mask);
+    if(edge<0)return null;
+  } else {
+    edge=Math.min(radius-.18,.82-radius);
+    if(!(mask & (1<<first)))edge=Math.min(edge,bend?y:x);
+    if(!(mask & (1<<second)))edge=Math.min(edge,1-x);
+  }
   if(edge<.013)return colors.ink;
   if(edge<.033)return colors.glass;
   if(edge<.053)return colors.rail;
@@ -108,7 +129,8 @@ export function jointSprite(type, rot=0, mask=0) {
   if(sprites.has(key))return sprites.get(key);
   const c=document.createElement('canvas');c.width=width;c.height=height;
   const ctx=c.getContext('2d'),img=ctx.createImageData(width,height),data=img.data;
-  const poly=jointOutline(type,turn),bend=type==='jointCurve',g=reefTexture();
+  const poly=jointOutline(type,turn,mask),bend=type==='jointCurve',g=reefTexture();
+  const branch=!bend && poly.length>4 ? poly : null;
   for(let px=0;px<width;px++){
     const delta=(px+.5-width/2)/72;
     const faces=[];
@@ -126,7 +148,7 @@ export function jointSprite(type, rot=0, mask=0) {
     faces.sort((a,b)=>b.y-a.y);
     for(let py=0;py<height;py++){
       const i=4*(py*width+px),sum=(py+.5+top-datum)/30;
-      const lid=topColor((sum+delta)*.5,(sum-delta)*.5,bend,turn,mask);
+      const lid=topColor((sum+delta)*.5,(sum-delta)*.5,bend,turn,mask,branch);
       if(lid){write(data,i,lid,1);continue;}
       for(const f of faces){
         const z=f.y-(py+.5);

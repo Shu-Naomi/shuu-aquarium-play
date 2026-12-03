@@ -2,13 +2,15 @@ import { CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, nameAquarium, createGame, create
 import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, setAdmission, visitorSatisfaction, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
 import { isCreator } from './modes.js';
 import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
-import { BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, normalizeDoorStyle } from './economy.js';
+import { BUILD_CATEGORIES, BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, normalizeDoorStyle } from './economy.js';
 import { livestockOffers, buyLivestock } from './livestock.js';
 import { staffControls, financeControls, handleOperation } from './operations.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
+import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
-import { validateBatch, commitBatch } from './build-batch.js';
-import { isJoint } from './joint-tanks.js';
+import { validateBatch, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
+import { isJoint, orientJointDraft } from './joint-tanks.js';
+import { isEdgeType, edgeKey, wallSideAt } from './edge-walls.js';
 import { tankContents } from './joint-livestock.js';
 
 const $ = id => document.getElementById(id);
@@ -60,7 +62,9 @@ let warningSignature='', adviceText='', adviceUntil=0;
 const view = {selectedId:null, draft:null, batchDrafts:[], idleView:false, debug:false, zoom:1};
 let fadeObstructions = true;
 let batchProblem = '', batchCheckMinute = -1;
+let paintStroke=null, manualJointRotation=false;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
+let buildCategory = 'all';
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
 const savedItem = id => game.stock.find(e => String(e.id) === String(id));
@@ -76,15 +80,19 @@ function equipmentName(e){
   return e.type==='door' ? DOOR_STYLES[normalizeDoorStyle(e.doorStyle)].name : CATALOG[e.type].name;
 }
 function thumb(type, equipment=null, cls='') {
+  const rot = equipment?.rot ?? 0;
   if (CATALOG[type]?.layer === 'floor') {
+    if (type !== 'floor' && type !== 'path') {
+      return '<span class="floor-swatch material-swatch '+cls+'" aria-hidden="true"><img src="'+esc(floorSwatchURL(type,rot))+'" alt=""></span>';
+    }
     const material = type === 'path' ? 'path-swatch' : 'mosaic-swatch';
     return '<span class="floor-swatch '+material+' '+cls+'" aria-hidden="true"></span>';
   }
-  const rot = equipment?.rot ?? 0;
-  const { flip, shear } = equipmentView(type, rot, equipment?.doorStyle);
+  const edge = equipment ? equipment.edge === true : undefined;
+  const { flip, shear } = equipmentView(type, rot, equipment?.doorStyle, edge);
   const dir = flip ? -1 : 1;
   return '<span class="equipment-thumb '+cls+'" aria-hidden="true">'
-    +'<img src="'+esc(equipmentAsset(type,rot,equipment?.doorStyle))+'" alt="" data-shear="'+shear
+    +'<img src="'+esc(equipmentAsset(type,rot,equipment?.doorStyle,edge))+'" alt="" data-shear="'+shear
     +'" style="transform:matrix('+dir+','+(dir*shear)+',0,1,0,0)"></span>';
 }
 // Fit the projected sprite (including its raised and lowered corners) inside the menu slot.
@@ -113,6 +121,7 @@ function storeGame(announce=false) {
   return saved;
 }
 function showMap(state){
+  buildCategory='all';
   game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();scene.resetCamera?.();resumeSetup();setHud();
@@ -155,7 +164,7 @@ function dismissPanel(){
   if(previous==='legacy-advisor')resumeSetup(false);
   if(previous==='management-options')setPage('modes');
 }
-function clearDraft(){view.draft=null;view.batchDrafts=[];draftKey='';renderDraft();}
+function clearDraft(){paintStroke=null;view.draft=null;view.batchDrafts=[];draftKey='';renderDraft();}
 function setPage(p){clearDraft();page=p;visitorNote=null;if(!['detail','fish'].includes(p))view.selectedId=null;renderPanel();}
 function resumeSetup(checkAdvisor=true){
   if(!slot){setPage('modes');return;}
@@ -170,33 +179,20 @@ function select(id){
 const scene=createScene($('world'),{
   getState:()=>game,getView:()=>view,onPick:select,
   onAdvisor:()=>{if(game.advisor?.joined)setPage('advisor');},
+  canPaint:()=>!page && isRepeatTool(view.draft),onStroke:handleStroke,
   onCell:(x,y,point)=>{
     const d=view.draft;
     if(!d || d.kind==='remove')return;
     if(page==='door-styles')closePanel();
-    if(d.subcell && point){
-      x=Math.floor(point.x*2)/2;y=Math.floor(point.y*2)/2;
-    }
+    const piece=pieceAt(d,point);
     if(isRepeatTool(d)){
-      const bounds=landBounds(game);
-      if(x<0 || y<0 || x>=bounds.w || y>=bounds.h){toast('敷地内のマスをタップしてね');return;}
-      const position=view.batchDrafts.findIndex(other=>other.x===x && other.y===y);
-      if(position>=0)view.batchDrafts.splice(position,1);
-      else view.batchDrafts.push({...d,x,y});
+      if(!insideParcel(piece)){toast('敷地内のマスを選んでね');return;}
+      const index=view.batchDrafts.findIndex(other=>samePlace(other,piece));
+      if(index>=0)view.batchDrafts.splice(index,1);
+      else view.batchDrafts.push(autoOrient(piece));
       showLastBatchDraft();return;
     }
-    if(d.type==='door'){
-      const {w,h}=landBounds(game);
-      // A fingertip can land just outside the painted boundary. Keep the
-      // preview on its adjacent build cell, then let model validation decide.
-      if(point && point.x>=-.35 && point.y>=-.35 && point.x<=w+.35 && point.y<=h+.35){
-        x=Math.min(w-1,Math.max(0,x));y=Math.min(h-1,Math.max(0,y));
-      }
-      const sides=[y===0,x===w-1,y===h-1,x===0];
-      const inward=sides.indexOf(true);
-      if(inward>=0 && x>=0 && y>=0 && x<w && y<h && !sides[d.rot])d.rot=inward;
-    }
-    d.x=x;d.y=y;renderDraft();
+    Object.assign(d,piece);renderDraft();
   },
   onVisitor:id=>{const v=game.visitors.find(a=>String(a.id)===String(id));if(!v)return;view.selectedId=null;visitorNote=v.thought||'どの水槽から見ようかな。';page='visitor';renderPanel();},
   onZoom:z=>{view.zoom=Math.min(1.8,Math.max(.7,z));}
@@ -256,6 +252,13 @@ function setHud(){
   document.querySelector('.pace [data-action="skip"]').disabled=locked || game.bankrupt || isCreator(game);
   document.querySelectorAll('[data-speed]').forEach(b=>{b.disabled=locked || game.bankrupt;const yes=Number(b.dataset.speed)===speed;b.classList.toggle('selected',yes);b.setAttribute('aria-pressed',String(yes));});
 }
+function catalogTiles() {
+  return BUILD_CATEGORIES[buildCategory].types.map(type => {
+    const fixture = CATALOG[type];
+    const price = isCreator(game) ? '無料' : yen(fixture.price);
+    return '<button class="tile" data-build="'+type+'">'+thumb(type)+'<strong>'+esc(fixture.name)+'</strong><small>'+price+'</small></button>';
+  }).join('');
+}
 function catalog(){
   const tabs='<div class="panel-tabs">'+[['catalog','建築素材'],['stocks','ストック '+game.stock.length],['land','土地拡張'],['prices','価格表']].map(([action,label])=>btn(action,label,buildTab===action?'primary':'','aria-pressed="'+(buildTab===action)+'"')).join('')+'</div>';
   if(buildTab==='prices'){
@@ -280,7 +283,12 @@ function catalog(){
     return tabs+panel;
   }
   const prep=isCreator(game)?'':openingReadiness(game);
-  return tabs+firstExhibitGuide()+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'')+'<div class="tiles">'+BUILD_TYPES.map(k=>'<button class="tile" data-build="'+k+'">'+thumb(k)+'<strong>'+esc(CATALOG[k].name)+'</strong><small>'+(isCreator(game)?'無料':yen(CATALOG[k].price))+'</small></button>').join('')+'</div>';
+  const options=Object.entries(BUILD_CATEGORIES).map(([key, category]) =>
+    '<option value="'+key+'"'+(key===buildCategory?' selected':'')+'>'+category.label+'</option>').join('');
+  const filter='<label class="catalog-filter">カテゴリ<select id="build-category">'+options+'</select></label>';
+  const guide=firstExhibitGuide()+(prep?'<p class="build-hint">'+esc(prep)+'</p>':'');
+  const intro=guide?'<div id="catalog-guide"'+(buildCategory==='all'?'':' hidden')+'>'+guide+'</div>':'';
+  return tabs+filter+intro+'<div class="tiles" id="catalog-tiles">'+catalogTiles()+'</div>';
 }
 function detail(e){
   const c=CATALOG[e.type];
@@ -313,7 +321,7 @@ function firstExhibitGuide(){
   if(info.fish>0)return '';
   let next=info.counter?'':'<p class="note">まず、入口から正面まで通れる場所に受付を置こう。</p>'+btn('build','受付を仮置き','', 'data-build="counter"');
   if(info.counter){
-    if(!info.tanks)next='<p class="note">展示水槽をひとつ建てよう。超小型水槽から始められるよ。</p>'+btn('build','水槽を建てる');
+    if(!info.tanks)next='<p class="note">展示水槽をひとつ建てよう。超小型水槽から始められるよ。</p>'+btn('tank-catalog','水槽を建てる');
     else if(!game.reserve.length)next='<p class="note">水槽の水質に合う魚を仕入れよう。</p>'+btn('supplier','魚を仕入れる');
     else next='<p class="note">予備水槽の魚を選んで移そう。</p>'+btn('animals','展示先を選ぶ');
   }
@@ -329,7 +337,7 @@ function exhibitPicker(){
       +btn('display-in','ここに展示','', 'data-tank="'+esc(tank.id)+'" '+(reason?'disabled':''))+'</div>';
   }).join('');
   return '<p class="note">'+esc(fishName(displaySpecies))+' 1匹の展示先を選んでね。</p>'
-    +(rows||'<p class="note">展示水槽がまだないよ。</p>')+btn('build','水槽を建てる');
+    +(rows||'<p class="note">展示水槽がまだないよ。</p>')+btn('tank-catalog','水槽を建てる');
 }
 function animals(){
   const list=exhibitTanks().map(({tank,area,name})=>'<button class="facility-row" data-fish-tank="'+esc(tank.id)+'">'+thumb(tank.type,tank)+'<span>'+esc(name)+'</span><strong>'+area.fish.length+' 匹</strong></button>').join('');
@@ -532,7 +540,7 @@ function renderPanel(){
   else if(page==='fish' && selected())html=fishPanel(selected());
   else if(page==='animals')html=title('生体管理',animals());
   else if(page==='bought' && game.reserve.includes(displaySpecies))html=title('魚を迎えたよ','<p class="note">'+esc(fishName(displaySpecies))+' 1匹が予備水槽にいるよ。</p>'
-    +'<div class="actions">'+(tanks().length?btn('choose-display','展示先を選ぶ','primary', 'data-fish="'+esc(displaySpecies)+'"'):btn('build','水槽を建てる','primary'))
+    +'<div class="actions">'+(tanks().length?btn('choose-display','展示先を選ぶ','primary', 'data-fish="'+esc(displaySpecies)+'"'):btn('tank-catalog','水槽を建てる','primary'))
     +btn('supplier',isCreator(game)?'続けて生体を追加':'続けて仕入れる')+'</div>','animals');
   else if(page==='choose-display' && game.reserve.includes(displaySpecies))html=title('展示先を選ぶ',exhibitPicker(),'animals');
   else if(page==='supplier')html=title(isCreator(game)?'生体を選ぶ':'仕入れ業者',supplierPanel(),'animals');
@@ -561,8 +569,88 @@ function renderPanel(){
   else if(page==='load')html=title('セーブを読み込む','<p class="note">このブラウザに保存した館内と日時に戻る。</p><div class="actions">'+btn('do-load','読み込む','primary')+btn('finance','取消')+'</div>');
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
 }
-function isRepeatTool(d){return d?.kind==='new' && CATALOG[d.type]?.repeatable===true;}
-// batchDrafts holds only unpaid, explicit taps; d is the current tool and its orientation.
+function isRepeatTool(d){return d?.kind==='new' && game.setupStage==='ready' && BUILD_TYPES.includes(d.type);}
+function insideParcel({x,y}){
+  const {w,h}=landBounds(game);return x>=0 && y>=0 && x<w && y<h;
+}
+function pieceAt(tool,point,edgeLine=null){
+  const step=tool.subcell ? .5 : 1, piece={...tool,x:Math.floor(point.x/step)*step,y:Math.floor(point.y/step)*step};
+  if(isEdgeType(tool.type)){
+    const rot=edgeLine?.rot??wallSideAt(point.x-piece.x,point.y-piece.y);
+    piece.rot=rot;
+    if(edgeLine){piece.x=edgeLine.x;piece.y=edgeLine.y;}
+    // A shared edge can be selected from either side of a finger, even on
+    // the outer border. Save the adjacent paved tile as its anchor.
+    const hasFloor=(x,y)=>game.items.some(e=>CATALOG[e.type].layer==='floor' && e.x===x && e.y===y);
+    if(!hasFloor(piece.x,piece.y)){
+      const dx=[0,1,0,-1][rot], dy=[-1,0,1,0][rot];
+      if(hasFloor(piece.x+dx,piece.y+dy)){
+        piece.x+=dx;piece.y+=dy;piece.rot=(rot+2)%4;
+      }
+    }
+  }else if(tool.type==='door'){
+    const {w,h}=landBounds(game);
+    if(point.x>=-.35 && point.y>=-.35 && point.x<=w+.35 && point.y<=h+.35){
+      piece.x=Math.min(w-1,Math.max(0,piece.x));piece.y=Math.min(h-1,Math.max(0,piece.y));
+    }
+    const sides=[piece.y===0,piece.x===w-1,piece.y===h-1,piece.x===0];
+    if(!sides[piece.rot] && sides.includes(true))piece.rot=sides.indexOf(true);
+  }
+  return piece;
+}
+function samePlace(a,b){
+  return isEdgeType(b.type) && isEdgeType(a.type) ? edgeKey(a)===edgeKey(b) : a.x===b.x && a.y===b.y;
+}
+function autoOrient(piece){
+  return isJoint(piece.type) && !manualJointRotation ? orientJointDraft(game.items,view.batchDrafts,piece) : piece;
+}
+function handleStroke(phase,point){
+  const d=view.draft;
+  if(!isRepeatTool(d)){paintStroke=null;return;}
+  if(phase==='start'){
+    // Geometry uses the normal placement rules. Let cost exceed the balance
+    // in a preview, so the whole requested order can be priced and reviewed.
+    const plan={...game,cash:Number.MAX_SAFE_INTEGER};
+    for(const piece of view.batchDrafts){
+      const problem=commitBuild(plan,piece);
+      if(problem){toast(problem);return;}
+    }
+    const edge=isEdgeType(d.type)?pieceAt(d,point):null;
+    paintStroke={tool:d,previous:point,plan,before:view.batchDrafts.slice(),beforeTool:{...d},
+      wall:edge?{edge,normal:edge.rot%2?point.x:point.y}:null,visited:new Set(),lastProblem:''};
+  }
+  const stroke=paintStroke;if(!stroke || stroke.tool!==d)return;
+  if(phase==='cancel'){
+    view.batchDrafts=stroke.before;Object.assign(d,stroke.beforeTool);paintStroke=null;
+    draftKey='';renderDraft();return;
+  }
+  if(phase==='end'){
+    paintStroke=null;draftKey='';renderDraft();
+    if(view.batchDrafts.length===stroke.before.length && stroke.lastProblem)toast(stroke.lastProblem);
+    return;
+  }
+  const points=stroke.wall?strokeWallEdges(stroke.wall,stroke.previous,point):
+    strokeGridPoints(stroke.previous,point,d.subcell ? .5 : 1);
+  stroke.previous=point;
+  let changed=false;
+  for(const at of points){
+    const target=pieceAt(d,at,stroke.wall?at:null);
+    const key=isEdgeType(d.type)?edgeKey(target):target.x+','+target.y;
+    if(stroke.visited.has(key) || !insideParcel(target))continue;
+    stroke.visited.add(key);
+    if(view.batchDrafts.some(other=>samePlace(other,target)))continue;
+    // A joint can turn the first unpaid segment to meet its neighbour. If
+    // this candidate cannot fit, keep the earlier preview exactly as drawn.
+    const first=view.batchDrafts[0], piece=autoOrient(target);
+    const error=commitBuild(stroke.plan,piece);
+    if(error){
+      if(first)view.batchDrafts[0]=first;
+      stroke.lastProblem=error;continue;
+    }
+    view.batchDrafts.push(piece);changed=true;
+  }
+  if(changed)showLastBatchDraft();
+}
 function showLastBatchDraft(){
   const last=view.batchDrafts.at(-1), d=view.draft;
   d.x=last?.x??null;d.y=last?.y??null;
@@ -572,6 +660,7 @@ function showLastBatchDraft(){
 function rotateDraft(){
   const d=view.draft;if(!d || d.kind==='remove')return;
   d.rot=(d.rot+1)%4;
+  if(isJoint(d.type))manualJointRotation=true;
   if(isRepeatTool(d) && d.x!==null && view.batchDrafts.length)view.batchDrafts.at(-1).rot=d.rot;
   renderDraft();
 }
@@ -588,7 +677,7 @@ function beginDraft(kind,type,e=null){
   const d={kind,type,x:e?.x??null,y:e?.y??null,rot:e?.rot??(firstGate?2:0)};if(e)d.id=e.id;
   if(type==='door')d.doorStyle=normalizeDoorStyle(e?.doorStyle);
   if(e ? e.subcell===true : CATALOG[type].subcell===true)d.subcell=true;
-  view.batchDrafts=[];
+  view.batchDrafts=[];paintStroke=null;manualJointRotation=false;
   if(!firstGate && !isRepeatTool(d) && (kind==='new'||kind==='stock'))firstSpot(d);
   if(kind==='rotate'){d.kind='move';d.rot=(d.rot+1)%4;}
   view.draft=d;page='';view.selectedId=null;renderPanel();renderDraft();
@@ -607,21 +696,24 @@ function renderDraft(){
     if(key===draftKey && (!batchProblem || batchCheckMinute===game.minute))return;
     draftKey=key;batchCheckMinute=game.minute;
     b.classList.remove('choose-gate');
-    const problem=batchProblem=count?validateBatch(game,drafts):'';
-    view.batchProblem=problem;
     let cost=0, upkeep=0;
     for(const piece of drafts){
       const price=buildCost(game,piece);cost+=price.cost;upkeep+=price.upkeep;
     }
-    const joint=isJoint(d.type), direction=joint||d.type==='wallTile';
-    const hint=problem || (d.type==='wallTile'
-      ? '床・通路の上をタップ。同じマスで選択解除'
-      : joint?'接続口を合わせて仮置き。部品を選んで向きを回転'
-      : '敷くマスを順にタップ。同じマスで選択解除');
+    let problem='';
+    if(paintStroke){
+      if(cost>game.cash)problem='確定に必要な資金が足りないよ。';
+    }else if(count)problem=validateBatch(game,drafts);
+    batchProblem=problem;
+    view.batchProblem=problem;
+    const joint=isJoint(d.type),direction=d.type!=='floor';
+    const hint=problem || (isEdgeType(d.type)?'床の辺をなぞって連続配置 · 2本指で地図移動'
+      :joint?'なぞって接続 · 2本指で地図移動'
+      :'タップ・スライドで配置 · 2本指で地図移動');
     b.innerHTML='<div class="draft-copy batch-copy"><strong>'+esc(equipmentName(d))+' · 連続配置</strong>'
       +'<span>'+count+'個　予定額 '+yen(cost)+'　維持費 '+signedYen(upkeep)+'/月</span>'
       +'<small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+esc(hint)+'</small></div>'
-      +'<div class="draft-buttons">'+(joint?btn('joint-shape',d.type==='jointStraight'?'次は曲線':'次は直線'):'')
+      +'<div class="draft-buttons">'+(d.type==='door'?btn('door-styles','デザイン'):joint?btn('joint-shape',{'jointStraight':'次は曲線','jointCurve':'次は四方','jointHub':'次は直線'}[d.type]):'')
       +(direction?btn('rotate','回転'):'')+btn('undo-build','1個戻す','',count?'':'disabled')
       +btn('cancel',count?'取消':'終了')+btn('confirm',count?count+'個を確定':'確定','primary',count&&!problem?'':'disabled')+'</div>';return;
   }
@@ -718,6 +810,8 @@ function doAction(action,b){
       if(error){toast(error);renderPanel();break;}
       storeGame();view.selectedId=id;page='fish';renderPanel();toast(fishName(displaySpecies)+'を展示したよ');break;
     }
+    case 'tank-catalog':buildCategory='tanks';
+      // fall through to the same ready/entrance checks as the construction menu
     case 'build':if(game.setupStage!=='ready'){resumeSetup();break;}buildTab='catalog';setPage('build');break;
     case 'catalog':case 'stocks':case 'land':case 'prices':buildTab=action;setPage('build');break;
     case 'expand':expansionLevel=game.landLevel;setPage('expand');break;
@@ -744,7 +838,7 @@ function doAction(action,b){
     case 'joint-shape':
       if(isRepeatTool(view.draft) && isJoint(view.draft.type)){
         const d=view.draft;
-        d.type=d.type==='jointStraight'?'jointCurve':'jointStraight';
+        d.type={jointStraight:'jointCurve',jointCurve:'jointHub',jointHub:'jointStraight'}[d.type];manualJointRotation=false;
         d.x=null;d.y=null;renderDraft();
       }break;
     case 'undo-build':
@@ -791,7 +885,9 @@ document.addEventListener('click',ev=>{
   if(b.dataset.offer && Object.hasOwn(livestockOffers(game),b.dataset.offer)){offerSpecies=b.dataset.offer;setPage('purchase');return;}
   if(b.dataset.doorStyle && page==='door-styles' && view.draft?.kind==='new' && view.draft.type==='door'
     && Object.hasOwn(DOOR_STYLES,b.dataset.doorStyle)){
-    view.draft.doorStyle=b.dataset.doorStyle;closePanel();renderDraft();
+    view.draft.doorStyle=b.dataset.doorStyle;
+    if(isRepeatTool(view.draft) && view.batchDrafts.length)view.batchDrafts.at(-1).doorStyle=b.dataset.doorStyle;
+    closePanel();renderDraft();
     $('draftbar').querySelector('[data-action=door-styles]')?.focus({preventScroll:true});
     return;
   }
@@ -802,6 +898,15 @@ document.addEventListener('click',ev=>{
   if(b.dataset.select){const obj=item(b.dataset.select);if(obj){select(obj.id);scene.centerOn?.(obj.id);}return;}
   if(b.dataset.fishTank){const obj=item(b.dataset.fishTank);if(obj){page='fish';view.selectedId=obj.id;renderPanel();}return;}
   if(b.dataset.action)doAction(b.dataset.action,b);
+});
+document.addEventListener('change',ev=>{
+  const control=ev.target;
+  if(control.id!=='build-category' || page!=='build' || buildTab!=='catalog' ||
+      !Object.hasOwn(BUILD_CATEGORIES,control.value))return;
+  buildCategory=control.value;
+  const guide=$('catalog-guide');
+  if(guide)guide.hidden=buildCategory!=='all';
+  $('catalog-tiles').innerHTML=catalogTiles();
 });
 document.addEventListener('submit',ev=>{
   const id=ev.target.id;

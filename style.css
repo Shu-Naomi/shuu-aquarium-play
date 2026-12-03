@@ -411,6 +411,13 @@ button:active:not(:disabled) { filter:brightness(.94); }
   background-image:repeating-linear-gradient(27deg,transparent 0 8px,#927c61 8px 10px),
     repeating-linear-gradient(-27deg,#c8ae80 0 14px,#8f7b63 14px 16px,#d1b98c 16px 29px,#907b63 29px 31px);
 }
+.catalog-filter { display:flex; align-items:center; gap:9px; margin:5px 0 9px; font-weight:700; }
+.catalog-filter select { flex:1; min-width:0; }
+.floor-swatch.material-swatch { position:relative; overflow:hidden; background:#566271; }
+.material-swatch img {
+  position:absolute; width:68%; height:100%; left:16%; top:-3%;
+  transform:scaleY(.65) rotate(45deg); image-rendering:pixelated;
+}
 .facility-row .floor-swatch,.stock-summary .floor-swatch { width:40px; height:28px; margin:2px; }
 .facility-row {
   display:grid; grid-template-columns:44px 1fr auto; align-items:center; gap:7px; width:100%; min-height:42px;

@@ -4,6 +4,7 @@ import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeD
 
 import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
+import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
 import { transferPool } from './joint-livestock.js';
 
 export const W = 16;
@@ -84,6 +85,11 @@ export function isSmallFixture(type) { return CATALOG[type]?.subcell === true; }
 export function cells(item, kind = 'occupy') {
   const def = CATALOG[item.type];
   if (!def) return [];
+  if (isEdgeWall(item)) {
+    if (kind === 'walk') return [];
+    if (kind === 'use') return def.capacity ? besideWall(item) : [];
+    return [{x:item.x, y:item.y}];
+  }
   const points = kind === 'walk' ? def.solid : kind === 'use' ? def.use : def.occupy;
   if (item.subcell === true && isSmallFixture(item.type)) return points.length ? [{x:item.x,y:item.y}] : [];
   const rotation = quarterTurn(item.rot || 0);
@@ -117,12 +123,31 @@ const navCache = new WeakMap();
 // Static solids are half-cell squares. The director and the routing graph both
 // query this same mask with the same foot clearance, including at the plot edge.
 const FOOT_RADIUS = .14;
+function wallBetween(grid, x, y, dx, dy) {
+  if (dx) return grid.vertical[y * (grid.w + 1) + x + (dx > 0 ? 1 : 0)];
+  return grid.horizontal[(y + (dy > 0 ? 1 : 0)) * grid.w + x];
+}
+function touchesWall(grid, x, y) {
+  const clearance = FOOT_RADIUS + WALL_HALF_THICKNESS;
+  const vertical = Math.round(x), horizontal = Math.round(y);
+  if (Math.abs(x - vertical) < clearance) {
+    for (let row = Math.floor(y - FOOT_RADIUS); row <= Math.floor(y + FOOT_RADIUS); row++) {
+      if (grid.vertical[row * (grid.w + 1) + vertical]) return true;
+    }
+  }
+  if (Math.abs(y - horizontal) < clearance) {
+    for (let col = Math.floor(x - FOOT_RADIUS); col <= Math.floor(x + FOOT_RADIUS); col++) {
+      if (grid.horizontal[horizontal * grid.w + col]) return true;
+    }
+  }
+  return false;
+}
 function fits(grid, x, y) {
   const left = Math.floor(2 * (x - FOOT_RADIUS)), right = Math.floor(2 * (x + FOOT_RADIUS));
   const top = Math.floor(2 * (y - FOOT_RADIUS)), bottom = Math.floor(2 * (y + FOOT_RADIUS));
   if (left < 0 || top < 0 || right >= grid.w * 2 || bottom >= grid.h * 2) return false;
   const topRow = top * grid.w * 2, bottomRow = bottom * grid.w * 2;
-  return !grid.solid[topRow + left] && !grid.solid[topRow + right] &&
+  return !touchesWall(grid, x, y) && !grid.solid[topRow + left] && !grid.solid[topRow + right] &&
     !grid.solid[bottomRow + left] && !grid.solid[bottomRow + right];
 }
 
@@ -133,9 +158,16 @@ function makeGrid(state, items) {
   const scale = items.some(e => e.subcell === true) ? 4 : 1;
   const grid = {
     w, h, scale, cols: w * scale, rows: h * scale,
+    vertical: new Uint8Array((w + 1) * h), horizontal: new Uint8Array(w * (h + 1)),
     solid: new Uint8Array(w * h * 4), blocked: new Uint8Array(w * h * scale * scale)
   };
   for (const item of items) {
+    if (isEdgeWall(item)) {
+      const {x, y, vertical} = wallLine(item);
+      if (vertical) grid.vertical[y * (w + 1) + x] = 1;
+      else grid.horizontal[y * w + x] = 1;
+      continue;
+    }
     const size = item.subcell === true ? 1 : 2;
     for (const { x, y } of cells(item, 'walk')) {
       for (let row = 2 * y; row < 2 * y + size; row++) {
@@ -177,7 +209,14 @@ export function directorFits(state, x, y) { return fits(gridOf(state), x, y); }
 // can still stand in the free part of the tile to see a tank or visit the desk.
 function interactionPoints(grid, item) {
   const result = [];
+  const size = rotatedSize(item);
   for (const {x, y} of cells(item, 'use')) {
+    // A visitor on the other side of a partition cannot use a counter or see a tank through it.
+    if (!isEdgeWall(item)) {
+      const dx = x < item.x ? 1 : x >= item.x + size.w ? -1 : 0;
+      const dy = y < item.y ? 1 : y >= item.y + size.h ? -1 : 0;
+      if (x < 0 || y < 0 || x >= grid.w || y >= grid.h || ((dx || dy) && wallBetween(grid, x, y, dx, dy))) continue;
+    }
     if (clearPoint(grid, {x, y})) {
       result.push({x, y});
     } else if (grid.scale > 1) {
@@ -193,6 +232,7 @@ export function usePositions(state, item) { return interactionPoints(gridOf(stat
 
 const INWARD = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 function doorApproaches(grid, gate, dx, dy) {
+  if (wallBetween(grid, gate.x, gate.y, dx, dy)) return [];
   const center = {x: gate.x + dx, y: gate.y + dy};
   if (clearPoint(grid, center)) return [center];
   if (grid.scale === 1) return [];
@@ -207,7 +247,7 @@ function validDoor(state, item, grid) {
   const [inner] = doorApproaches(grid, item, dx, dy);
   if (!inner) return null;
   const x = item.x - dx, y = item.y - dy;
-  if (!isUnlocked(state, x, y)) return inner;
+  if (!isUnlocked(state, x, y)) return wallBetween(grid, item.x, item.y, -dx, -dy) ? null : inner;
   if (edge(state, item.x, item.y)) return null;
   // An old gate may sit inside an expanded lot. Its street-side approach must
   // connect to the new property line without crossing the gate from the inside.
@@ -223,7 +263,9 @@ function validDoor(state, item, grid) {
     for (let i = 0; i < exterior.length; i++) {
       if (exterior[i] === -1) continue;
       const p = nodePosition(grid, i);
-      if (edge(state, Math.floor(p.x), Math.floor(p.y))) return inner;
+      const bx = Math.floor(p.x), by = Math.floor(p.y);
+      if (edge(state, bx, by) && DIRECTIONS.some(([ox, oy]) =>
+        !isUnlocked(state, bx + ox, by + oy) && !wallBetween(grid, bx, by, ox, oy))) return inner;
     }
   }
   return null;
@@ -273,6 +315,8 @@ function search(grid, start, goal = -1) {
       if (x < 0 || y < 0 || x >= grid.cols || y >= grid.rows) continue;
       const next = y * grid.cols + x;
       if (grid.blocked[next] || previous[next] !== -1) continue;
+      // On the finer graph the nodes on the wall itself are already blocked by fits().
+      if (grid.scale === 1 && wallBetween(grid, cx, cy, dx, dy)) continue;
       previous[next] = current;
       queue[tail++] = next;
     }
@@ -440,7 +484,21 @@ export function buildCost(state, draft) {
   }
 }
 
-function isWall(type) { return type === 'wallTile' || type === 'wall'; }
+function isWall(type) { return isEdgeType(type) || type === 'wall'; }
+function wallSupports(wall) { return isEdgeWall(wall) ? besideWall(wall) : cells(wall); }
+function wallHasFloor(wall, items) {
+  const support = wallSupports(wall);
+  const hasFloor = point => items.some(e => CATALOG[e.type].layer === 'floor' && e.x === point.x && e.y === point.y);
+  return isEdgeWall(wall) ? support.some(hasFloor) : support.every(hasFloor);
+}
+function cutsFixture(wall, fixture) {
+  // Neighbouring fixtures can abut a wall. A multi-tile fixture cannot straddle it.
+  if (CATALOG[fixture.type].layer === 'floor') return false;
+  const {x, y, vertical} = wallLine(wall), size = rotatedSize(fixture);
+  return vertical
+    ? fixture.x < x && x < fixture.x + size.w && y < fixture.y + size.h && fixture.y < y + 1
+    : fixture.y < y && y < fixture.y + size.h && x < fixture.x + size.w && fixture.x < x + 1;
+}
 function gridAligned(x, compact) {
   return Number.isFinite(x) && Number.isInteger(x * (compact ? 2 : 1));
 }
@@ -454,9 +512,11 @@ function candidate(state, draft) {
   let items = state.items;
   if (draft.kind === 'move' || draft.kind === 'remove') items = items.filter(e => e.id !== src.id);
   const movingFloor = src && CATALOG[type].layer === 'floor' && (draft.kind === 'move' || draft.kind === 'remove');
-  if (movingFloor && (draft.kind === 'remove' || src.x !== draft.x || src.y !== draft.y) &&
-      items.some(e => isWall(e.type) && cells(e).some(p => p.x === src.x && p.y === src.y))) {
-    return { error: '先に上の壁を移設するか撤去してね。' };
+  if (movingFloor) {
+    const remaining = draft.kind === 'move' ? [...items, {...src, x:draft.x, y:draft.y}] : items;
+    if (items.some(e => isWall(e.type) && wallSupports(e).some(p => p.x === src.x && p.y === src.y) && !wallHasFloor(e, remaining))) {
+      return { error: '先にこの床で支えている壁を移設するか撤去してね。' };
+    }
   }
   if (draft.kind === 'remove') return { items, src, item: null };
   if (draft.kind === 'new' && isJoint(type) && !jointAvailable(state)) {
@@ -468,6 +528,7 @@ function candidate(state, draft) {
   }
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0), draft.doorStyle);
+  if (isEdgeType(type)) item.edge = true;
   if (compact) item.subcell = true;
   if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
@@ -478,12 +539,13 @@ function candidate(state, draft) {
     return { error: '出入口は開放済みの敷地の外周に置けるよ。' };
   }
   const layer = CATALOG[type].layer || 'fixture';
-  if (isWall(type) && !footprint.every(point => items.some(e =>
-    CATALOG[e.type].layer === 'floor' && e.x === point.x && e.y === point.y))) {
-    return { error: '壁の下に床タイルか通路を敷いてね。' };
+  if (isWall(type) && !wallHasFloor(item, items)) {
+    return { error: '壁を支える床か通路を敷いて、その辺を選んでね。' };
   }
   const size = compact ? .5 : 1;
   const collides = items.some(e => {
+    if (isEdgeWall(item)) return isEdgeWall(e) ? edgeKey(e) === edgeKey(item) : cutsFixture(item, e);
+    if (isEdgeWall(e)) return cutsFixture(e, item);
     if ((CATALOG[e.type].layer || 'fixture') !== layer) return false;
     const otherSize = e.subcell === true ? .5 : 1;
     return cells(e).some(q => footprint.some(p =>
@@ -672,7 +734,8 @@ function validSave(state, slot) {
         !e.fish.every(knownSpecies) || (e.subcell !== undefined && (e.subcell !== true || !isSmallFixture(e.type))) ||
         !gridAligned(e.x, e.subcell) || !gridAligned(e.y, e.subcell) ||
         !Number.isInteger(e.rot) || e.rot < 0 || e.rot > 3 || !Number.isInteger(e.level) || e.level < 1 ||
-        !Number.isFinite(e.durability)) return false;
+        !Number.isFinite(e.durability) ||
+        (e.edge !== undefined && (e.edge !== true || !isEdgeType(e.type)))) return false;
     const {w, h} = rotatedSize(e), lot = landBounds(state);
     if (e.x < 0 || e.y < 0 || e.x + w > lot.w || e.y + h > lot.h) return false;
     const serial = /^eq-(\d+)$/.exec(e.id);
