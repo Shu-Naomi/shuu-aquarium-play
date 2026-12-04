@@ -58,7 +58,7 @@ export const EQUIPMENT = {
   lamp: fixture('フロアライト', 20_000, 180, 250, 1, 1, 1.7, { subcell: true }),
   toilet: fixture('トイレ', 500_000, 3500, 3000, 2, 2, 2.2, { usable: true }),
   vending: fixture('自動販売機', 300_000, 1800, 2400, 1, 1, 1.64, { usable: true }),
-  shop: fixture('ミュージアムショップ', 1_200_000, 2800, 3400, 3, 2, 2.15, { usable: true }),
+  shop: fixture('ミュージアムショップ', 1_200_000, 2800, 3400, 2, 2, 2.02, { usable: true }),
   restaurant: fixture('レストラン', 2_500_000, 11_000, 12_000, 3, 2, 2.35, { usable: true }),
   arcade: fixture('ゲームセンター', 2_000_000, 8000, 9000, 3, 2, 2.4, { usable: true }),
   wall: fixture('館内の壁（旧2マス）', 10_000, 100, 400, 2, 1, 2.4)

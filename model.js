@@ -5,7 +5,7 @@ import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeD
 import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
 import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
-import { transferPool } from './joint-livestock.js';
+import { tankContents, transferFish } from './joint-livestock.js';
 
 export const W = 16;
 export const H = 12;
@@ -471,12 +471,21 @@ function sourceOf(state, draft) {
   const list = draft.kind === 'stock' ? state.stock : state.items;
   return list.find(e => e.id === draft.id);
 }
+function isWallInsert(draft, source) {
+  return (source?.type ?? draft.type) === 'wallTank' &&
+    (draft.kind === 'new' || (draft.kind === 'stock' && source?.insertOnly === true));
+}
 export function buildCost(state, draft) {
   if (!draft || isCreator(state)) return { cost: 0, upkeep: 0 };
   const item = sourceOf(state, draft);
   const def = CATALOG[item ? item.type : draft.type];
   if (!def) return { cost: 0, upkeep: 0 };
+  if (isWallInsert(draft, item)) {
+    const wall = CATALOG.wallTile;
+    return { cost: draft.kind === 'new' ? def.price - wall.price : 0, upkeep: def.upkeep - wall.upkeep };
+  }
   switch (draft.kind) {
+    case 'detach': return { cost: def.remove - CATALOG.wallTile.remove, upkeep: CATALOG.wallTile.upkeep - def.upkeep };
     case 'new': return { cost: def.price, upkeep: def.upkeep };
     case 'stock': return { cost: 0, upkeep: def.upkeep };
     case 'remove': return { cost: def.remove, upkeep: -def.upkeep };
@@ -519,6 +528,15 @@ function candidate(state, draft) {
     }
   }
   if (draft.kind === 'remove') return { items, src, item: null };
+  if (draft.kind === 'detach') {
+    if (type !== 'wallTank' || !isEdgeWall(src)) return { error: '壁に取り付けた水槽を選んでね。' };
+    const wall = defaultItem(src.id, 'wallTile', src.x, src.y, src.rot);
+    const assemblyPrice = src.purchasePrice ?? (isCreator(state) ? 0 : CATALOG.wallTank.price);
+    const base = src.wallBase || { level: 1, durability: src.durability,
+      purchasePrice: Math.min(assemblyPrice, CATALOG.wallTile.price) };
+    Object.assign(wall, base, { edge: true });
+    return { items: items.map(e => e === src ? wall : e), src, item: wall };
+  }
   if (draft.kind === 'new' && isJoint(type) && !jointAvailable(state)) {
     return { error: '入場ドアを設置してからジョイント水槽を建築してね。' };
   }
@@ -532,6 +550,17 @@ function candidate(state, draft) {
   if (compact) item.subcell = true;
   if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
+  if (isWallInsert(draft, src)) {
+    const mount = items.find(e => e.type === 'wallTile' && isEdgeWall(e) && edgeKey(e) === edgeKey(item));
+    if (!mount) return { error: '先に館内の壁を建てて、水槽を取り付ける壁をタップしてね。' };
+    const wallPrice = mount.purchasePrice ?? (isCreator(state) ? 0 : CATALOG.wallTile.price);
+    const insertPrice = src ? src.purchasePrice : buildCost(state, draft).cost;
+    Object.assign(item, { id: mount.id, x: mount.x, y: mount.y, rot: mount.rot,
+      purchasePrice: wallPrice + insertPrice,
+      wallBase: { level: mount.level, durability: mount.durability, purchasePrice: wallPrice } });
+    delete item.insertOnly;
+    return { items: [...items.filter(e => e !== mount), item], src, item, mount };
+  }
   const footprint = cells(item);
   if (footprint.some(p => !isUnlocked(state, p.x, p.y))) return { error: '設備全体を開放済みの敷地に収めてね。' };
   const rotatingGate = draft.kind === 'move' && src.x === item.x && src.y === item.y;
@@ -556,7 +585,7 @@ function candidate(state, draft) {
 }
 
 function review(state, draft) {
-  if (!draft || !['new', 'move', 'remove', 'stock'].includes(draft.kind)) return { error: '操作を選んでね。' };
+  if (!draft || !['new', 'move', 'remove', 'detach', 'stock'].includes(draft.kind)) return { error: '操作を選んでね。' };
   if (state.setupStage === 'name') return { error: '最初に水族館の名前を決めてね。' };
   if (state.setupStage === 'entrance' && (draft.kind !== 'new' || draft.type !== 'door')) {
     return { error: '最初に入場ドアを確定してね。' };
@@ -621,12 +650,20 @@ export function commitBuild(state, draft) {
   const proposal = review(state, draft);
   if (proposal.error) return proposal.error;
   const { cost } = buildCost(state, draft);
-  if (draft.kind === 'new') state.nextId++;
+  if (draft.kind === 'new' && !proposal.mount) state.nextId++;
   if (draft.kind === 'stock') state.stock = state.stock.filter(e => e.id !== draft.id);
-  if (draft.kind === 'remove') {
+  if (draft.kind === 'remove' || draft.kind === 'detach') {
     const removed = proposal.src;
     state.reserve.push(...removed.fish);
-    state.stock.push({ ...removed, fish: [] });
+    const stockItem = { ...removed, fish: [] };
+    if (draft.kind === 'detach') {
+      stockItem.id = 'eq-' + state.nextId++;
+      stockItem.insertOnly = true;
+      const assemblyPrice = removed.purchasePrice ?? (isCreator(state) ? 0 : CATALOG.wallTank.price);
+      stockItem.purchasePrice = assemblyPrice - proposal.item.purchasePrice;
+      delete stockItem.wallBase;
+    }
+    state.stock.push(stockItem);
     state.expenses += cost;
     state.profit -= cost;
   }
@@ -672,21 +709,25 @@ export function upgrade(state, id) {
   e.level++;
   return '';
 }
-export function transfer(state, id, species, direction) {
+export function setTankWater(state, id, water) {
+  const tank = state.items.find(item => item.id === id);
+  if (!tank || !CATALOG[tank.type].capacity || !['淡水', '海水'].includes(water)) return '水槽と水質を選んでね。';
+  if (water === tank.water) return '';
+  if (tankContents(state.items, tank, capacityOf).fish.length) return '先にこの展示の生体を予備水槽へ移してね。';
+  // Re-key the joint route and layout caches when water opens or closes a port.
+  state.items = state.items.map(item => item === tank ? {...tank, water} : item);
+  state.layoutVersion++;
+  return '';
+}
+
+export function transfer(state, id, species, direction, quantity = 1) {
   const e = state.items.find(item => item.id === id);
   if (!e || !CATALOG[e.type].capacity) return '展示水槽を選んでね。';
   if (!Object.hasOwn(SPECIES, species)) return '移動する生体を選んでね。';
   if (direction !== 'in' && direction !== 'out') return '移動先を選んでね。';
+  if (!Number.isSafeInteger(quantity) || quantity < 1) return '移動する匹数を選んでね。';
   if (direction === 'in' && SPECIES[species].water !== e.water) return '飼育する水質タイプが違うよ。';
-  const fish = transferPool(state.items, e, species, direction, capacityOf);
-  if (!fish) return direction === 'in' ? '水槽の収容上限に達しているよ。' : '移動できる個体がいないよ。';
-  const source = direction === 'in' ? state.reserve : fish;
-  const target = direction === 'in' ? fish : state.reserve;
-  const index = source.indexOf(species);
-  if (index === -1) return '移動できる個体がいないよ。';
-  source.splice(index, 1);
-  target.push(species);
-  return '';
+  return transferFish(state.items, e, state.reserve, species, direction, quantity, capacityOf);
 }
 // New and existing browser slots pin a mode independently of the JSON's own mode field.
 // Unnamed test/legacy keys use the historical management format.
@@ -716,6 +757,9 @@ function validSave(state, slot) {
       ![state.player.x, state.player.y, state.player.angle, state.cash, state.debt, state.profit,
         state.revenue, state.expenses, state.minute].every(Number.isFinite) ||
       !Number.isSafeInteger(state.nextId) || state.nextId < 1) return false;
+  for (const key of ['pendingUpkeep', 'pendingPayroll']) {
+    if (Object.hasOwn(state, key) && (!Number.isSafeInteger(state[key]) || state[key] < 0)) return false;
+  }
   const pointOnLand = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
     isUnlocked(state, Math.floor(p.x), Math.floor(p.y));
   const knownSpecies = id => typeof id === 'string' && Object.hasOwn(SPECIES, id);
@@ -796,6 +840,7 @@ function decodeSave(raw, slot) {
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
+    if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }
   return bindMode(state, state.mode);
 }

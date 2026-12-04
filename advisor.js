@@ -33,9 +33,13 @@ export function systemWarnings(state) {
       message: state.cash < 0 ? '現金残高が' + yen(state.cash) + 'のマイナスだよ。' : '現金残高が0円だよ。' });
   } else {
     const payment = nextLoanPayment(state).total;
-    if (state.cash < payment) {
-      warnings.push({ id: 'repayment', severity: 'warning', title: '月末の返済資金に注意',
-        message: '今の現金残高は、次の月末に必要な返済額' + yen(payment) + 'を下回っているよ。' });
+    const accrued = (state.pendingUpkeep ?? 0) + (state.pendingPayroll ?? 0);
+    if (accrued > 0 && state.cash < accrued + payment) {
+      warnings.push({ id: 'fixed-payment', severity: 'warning', title: '翌月1日の支払資金に注意',
+        message: '今日までの未払い維持費・給与と融資返済の合計' + yen(accrued + payment) + 'が現金残高を上回っているよ。' });
+    } else if (state.cash < payment) {
+      warnings.push({ id: 'repayment', severity: 'warning', title: '翌月1日の返済資金に注意',
+        message: '今の現金残高は、翌月1日に必要な返済額' + yen(payment) + 'を下回っているよ。' });
     }
   }
   if (state.profit < 0) {
@@ -73,6 +77,7 @@ function adviceFor(state, warning) {
     case 'bankrupt': return '最後の決算の売上・人件費・維持費を見比べると、経営の負担が大きかった項目を確認できるよ。';
     case 'cash': return 'まず「経営」で借入可能額と返済額を確認しよう。使う予定のないストック設備は売却して現金にできるよ。';
     case 'repayment': return '次の返済分を残せるよう、大きな設備の購入や繰上返済を待って、入場料収入を確かめよう。';
+    case 'fixed': return '「経営」で翌月1日の支払見込を確認して、支払いに充てる現金を確保しよう。';
     case 'report':
     case 'deficit': return '「経営」で売上と維持費・給与を見比べよう。来館者が少ないときは受付から展示までの通路や入場料を確認してみて。';
     case 'water': return '水槽を選んで水質を確認しよう。展示を移す場合は「生体管理」で予備水槽を経由して、同じ水質タイプの水槽を選んでね。';

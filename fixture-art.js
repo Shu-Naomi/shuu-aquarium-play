@@ -5,6 +5,7 @@ const specs = {
   trash:      { w: 1, d: 1, h: .88, base: '#506b70' },
   vending:    { w: 1, d: 1, h: 1.64, base: '#9b5151' },
   toilet:     { w: 2, d: 2, h: 2.20, base: '#507a83' },
+  shop:       { w: 2, d: 2, h: 2.02, base: '#477e7d' },
   restaurant: { w: 3, d: 2, h: 2.35, base: '#ab7354' },
   arcade:     { w: 3, d: 2, h: 2.40, base: '#465770' }
 };
@@ -190,6 +191,49 @@ function awning(g,w,h,face){
   for(let x=0;x<w;x++){const n=Math.floor(x/(w/11));R(g,x,0,1,h,cl[(n%2)*2+Number(face==='top')]);}
   R(g,0,h-2,w,1,'#a38b6e');R(g,0,h-1,w,1,'#5a5b53');
 }
+// Timber souvenir kiosk. Both side windows display merchandise when the till faces away.
+function souvenirShop(g,w,h,face){
+  planks(g,w,h,'#ac8662');
+  if(face==='top')return;
+  if(face==='back'){
+    frame(g,w*.32,h*.13,w*.36,h*.84,ink,'#eed3a1','#497877',2);
+    frame(g,w*.37,h*.21,w*.26,h*.28,deep,gold,'#77a6a2',2);
+    R(g,w*.60,h*.60,3,2,gleam);
+    return;
+  }
+  const left=Math.round(w*.07),top=Math.round(h*.09),shelfW=w-2*left;
+  const shelfH=Math.round(h*.57);
+  frame(g,left,top,shelfW,shelfH,ink,'#e8c18b','#355158',2);
+  const colors=['#89cabf','#eeac85','#b6aed1'];
+  for(let i=0;i<3;i++){
+    const x=left+shelfW*(.09+i*.29),y=top+shelfH*.12;
+    const k=Math.min(shelfW/80,shelfH/30);
+    fish(g,x,y,k,colors[i]);R(g,x+4*k,y+2*k,4*k,k,'#eedcbb');
+    if(i===1){R(g,x+7*k,y+2*k,2*k,7*k,pale);R(g,x+13*k,y+4*k,2*k,3*k,pale);}
+    else {R(g,x+7*k,y+6*k,4*k,2*k,i?'#917da4':'#568d88');R(g,x+9*k,y+8*k,2*k,k,colors[i]);}
+    const bookY=top+shelfH*.62;
+    for(let j=0;j<3;j++){
+      const bh=shelfH*(.23+.055*((i+j)%3));
+      R(g,x+j*5,bookY+shelfH*.30-bh,4,bh,colors[(i+j)%3]);
+      R(g,x+j*5,bookY+shelfH*.30-3,4,1,gleam);
+    }
+  }
+  R(g,left,top+shelfH*.51,shelfW,3,'#c59a6d');
+  R(g,left,top+shelfH*.51,shelfW,1,'#eed1a5');
+  for(let i=0;i<3;i++)R(g,left+shelfW*(.15+i*.29),top+shelfH*.51+1,5,2,'#f2e5c9');
+  R(g,left,top+shelfH-2,shelfW,3,'#e9bd89');
+  if(face==='front'){
+    const tillX=left+shelfW*.77,tillY=top+shelfH-7;
+    frame(g,tillX,tillY,13,6,ink,pale,'#57867d');
+    R(g,2,top+shelfH+1,w-4,4,'#a4b6a5');R(g,2,top+shelfH+1,w-4,1,'#eee1bc');
+  }
+  for(let i=0;i<3;i++)frame(g,left+i*shelfW/3,h*.73,shelfW/3-1,h*.22,'#6b6052','#d4ac7f','#a17b59');
+}
+function giftAwning(g,w,h,face){
+  const colors=face==='top'?['#71b8aa','#f3dfb4']:['#549b91','#e7cca1'];
+  for(let i=0;i<9;i++)R(g,i*w/9,0,Math.ceil(w/9),h,colors[i%2]);
+  R(g,0,h-2,w,2,'#577875');
+}
 function arcade(g,w,h,face){
   frame(g,0,0,w,h,ink,steel,'#374857',2);
   if(face==='front'){
@@ -212,9 +256,11 @@ function arcade(g,w,h,face){
     for(let k=0;k<3;k++){const y=h*(.25+.14*k);polygon(g,[[0,y],[w,y-h*.11],[w,y-h*.11+3],[0,y+3]],k===1?gold:aqua);}
     slats(g,5,h*.7,w*.45,h*.17);}
 }
-const paints={counterBody,marble,register,keys,bowl,paper,toiletWall,roof,vendingBody,bin,binLid,restaurant,awning,arcade,
+const paints={souvenirShop,giftAwning,counterBody,marble,register,keys,bowl,paper,toiletWall,roof,vendingBody,bin,binLid,restaurant,awning,arcade,
   plinth:plain('plinth','#45565e','#31424a','#748788'),brass:plain('brass',gold,'#7b704f',gleam),
   tillBase:plain('tillBase','#526975',ink,'#98a7a1'),tallSign:(g,w,h,f)=>f==='front'?fishPlaque(g,w,h,'CAFE'):roof(g,w,h,f),
+  shopRoof:(g,w,h,f)=>f==='front'?giftAwning(g,w,h,f):roof(g,w,h,f),
+  giftSign:(g,w,h,f)=>f==='front'||f==='back'?fishPlaque(g,w,h,'GIFTS'):roof(g,w,h,f),
   neonSign:(g,w,h,f)=>f==='front'?fishPlaque(g,w,h,'PLAY'):roof(g,w,h,f),
   skyline:(g,w,h,f)=>{if(f==='top'){frame(g,0,0,w,h,deep,gold,'#84aeb2',2);
     for(let x=2;x<w;x+=12){R(g,x,2,2,h-4,'#c6d0b9');R(g,x+3,3,3,h-6,'#a2c4bb');}}else roof(g,w,h,f);}
@@ -246,6 +292,12 @@ function components(type){
   }else if(type==='toilet'){
     part(.01,.03,0,.98,.94,.09,'plinth');part(.045,.07,.09,.91,.86,1.86,'toiletWall');
     part(.01,.02,1.95,.98,.96,.14,'roof');part(.15,.13,2.09,.60,.46,.11,'skyline');
+  }else if(type==='shop'){
+    part(.015,.025,0,.97,.95,.10,'plinth');
+    part(.06,.08,.10,.88,.78,1.49,'souvenirShop');
+    part(.02,.63,1.49,.96,.34,.14,'giftAwning');
+    part(.015,.05,1.59,.97,.64,.13,'shopRoof');
+    part(.17,.52,1.72,.66,.11,.30,'giftSign');
   }else if(type==='restaurant'){
     part(.015,.025,0,.97,.95,.12,'plinth');part(.04,.08,.12,.92,.72,1.62,'restaurant');
     part(.025,.78,.94,.95,.17,.09,'marble');part(.015,.67,1.58,.97,.31,.17,'awning');

@@ -4,7 +4,7 @@ import { monthlyPayroll } from './economy.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { jointGroup } from './joint-tanks.js';
 import { isCreator } from './modes.js';
-import { settleMonthlyLoan } from './operations.js';
+import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -92,6 +92,19 @@ export function openingChecklist(state) {
     cash: state.cash, upkeep, payroll, fixed: upkeep + payroll };
 }
 
+// Amount payable on the next first of the month if equipment, staff and debt stay as they are.
+export function nextSettlement(state) {
+  if (isCreator(state)) return null;
+  const date = dateParts(state.minute);
+  const days = MONTH_LENGTHS[date.month - 1];
+  const remaining = days - date.day + (state.minute % DAY < CLOSE ? 1 : 0);
+  const accrued = (state.pendingUpkeep ?? 0) + (state.pendingPayroll ?? 0);
+  const upkeep = (state.pendingUpkeep ?? 0) + Math.floor(((state.upkeepRemainder ?? 0) + remaining * monthlyUpkeep(state)) / days);
+  const payroll = (state.pendingPayroll ?? 0) + Math.floor(((state.payrollRemainder ?? 0) + remaining * monthlyPayroll(state)) / days);
+  const loan = nextLoanPayment(state).total;
+  return { month: date.month % 12 + 1, accrued, upkeep, payroll, loan, total: upkeep + payroll + loan };
+}
+
 export function startBusiness(state, acceptNoStaff = false) {
   if (isCreator(state)) return '開館手続きは経営モードで利用できるよ。';
   if (state.bankrupt) return 'この水族館の経営は終了したよ。';
@@ -142,6 +155,11 @@ function initialize(state) {
   state.upkeepRemainder ??= 0;
   state.payrollRemainder ??= 0;
   state.monthPayroll ??= 0;
+  if (!isCreator(state)) {
+    // Older saves already paid every completed day. Only new closes accrue an unpaid balance.
+    state.pendingUpkeep ??= 0;
+    state.pendingPayroll ??= 0;
+  }
   state.ratedVisits ??= 0;
   state.visitScoreTotal ??= 0;
   state.revenue ??= 0;
@@ -482,25 +500,27 @@ function closeDoors(state) {
   const days = MONTH_LENGTHS[dateParts(state.minute).month - 1];
   // Carry the numerator so a whole stable month costs exactly the listed amount.
   const numerator = (state.upkeepRemainder ?? 0) + monthlyUpkeep(state);
-  const cost = Math.floor(numerator / days);
+  state.pendingUpkeep += Math.floor(numerator / days);
   state.upkeepRemainder = numerator % days;
-  expense(state, cost);
   const wages = state.payrollRemainder + monthlyPayroll(state);
-  const paid = Math.floor(wages / days);
+  const accrued = Math.floor(wages / days);
   state.payrollRemainder = wages % days;
-  state.monthPayroll += paid;
-  expense(state, paid);
+  state.monthPayroll += accrued;
+  state.pendingPayroll += accrued;
   for (const v of state.visitors) leave(state, v);
 }
 
 function closeMonth(state) {
   const last = dateParts(state.minute - 1);
+  const fixedPayment = { upkeep: state.pendingUpkeep, payroll: state.pendingPayroll };
+  expense(state, fixedPayment.upkeep + fixedPayment.payroll);
   const loanPayment = settleMonthlyLoan(state);
   state.monthlyReport = {
     year: last.year, month: last.month, revenue: state.revenue, expenses: state.expenses,
     profit: state.profit, cash: state.cash, visitors: state.monthAdmissions,
-    payroll: state.monthPayroll, loanPayment, debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
+    payroll: state.monthPayroll, fixedPayment, loanPayment, debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
+  state.pendingUpkeep = state.pendingPayroll = 0;
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
   state.monthPayroll = state.payrollRemainder = state.ratedVisits = state.visitScoreTotal = 0;
   if (state.cash >= 0) return '';

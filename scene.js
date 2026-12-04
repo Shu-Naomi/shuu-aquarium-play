@@ -15,13 +15,13 @@ const HALF_W=36, HALF_H=15;
 const tankTypes=new Set(['tiny','small','medium','large','round','jointStraight','jointCurve','jointHub']);
 const modular=new Set(fixtureKinds);
 const baseArt={large:'large-deep',tiny:'small',plantSmall:'plant',plantLarge:'plant',wallTile:'wall-tile'};
-const rearViews=new Set(['bench','sign','shop']);
+const rearViews=new Set(['bench','sign']);
 const thumbnailURLs=new Map();
 
 // Slope (dy/dx in original image pixels) of a rim, shelf, seat or plinth.
 // The cylinder has no privileged front edge; its horizontal ellipse stays level.
 const edgeSlope={
-  small:.237,medium:.217,'large-deep':HALF_H/HALF_W,shop:.135,'shop-back':.085,
+  small:.237,medium:.217,'large-deep':HALF_H/HALF_W,
   bench:.295,'bench-back':.212,sign:.125,'sign-back':.137,
   wall:.297,'wall-tile':.297,door:.202,plant:.347,lamp:.307
 };
@@ -73,6 +73,39 @@ export function equipmentLocalPoint(view,x,y,width){
 }
 const project=(x,y)=>({x:(x-y)*HALF_W,y:(x+y)*HALF_H});
 const unproject=(x,y)=>({x:(x/HALF_W+y/HALF_H)/2,y:(y/HALF_H-x/HALF_W)/2});
+// Only the view uses these turns. Picking applies the inverse before editing game state.
+export function viewPoint(x,y,lot,turn){
+  switch(turn & 3){
+    case 1:return {x:lot.h-y,y:x};
+    case 2:return {x:lot.w-x,y:lot.h-y};
+    case 3:return {x:y,y:lot.w-x};
+    default:return {x,y};
+  }
+}
+function viewLot(lot,turn){return turn&1 ? {w:lot.h,h:lot.w} : lot;}
+export function mapPoint(x,y,lot,turn){return viewPoint(x,y,viewLot(lot,turn),-turn);}
+export function viewEquipment(item,lot,turn){
+  if(!turn)return item;
+  const {w,h}=rotatedSize(item);
+  const a=viewPoint(item.x,item.y,lot,turn),b=viewPoint(item.x+w,item.y+h,lot,turn);
+  return {...item,x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),rot:((item.rot||0)+turn)&3};
+}
+const directions=['north','east','south','west'];
+const unit={w:1,h:1},zero={w:0,h:0};
+function groundTransform(lot,turn){
+  const screen=(x,y)=>{const p=unproject(x,y),v=viewPoint(p.x,p.y,lot,turn);return project(v.x,v.y);};
+  const o=screen(0,0),a=screen(1,0),b=screen(0,1);
+  return [a.x-o.x,a.y-o.y,b.x-o.x,b.y-o.y,o.x,o.y];
+}
+function meadowBounds(rect,lot,turn){
+  if(!turn)return rect;
+  const points=[[0,0],[rect.w,0],[0,rect.h],[rect.w,rect.h]].map(([dx,dy])=>{
+    const p=unproject(rect.x+dx,rect.y+dy),m=mapPoint(p.x,p.y,lot,turn);
+    return project(m.x,m.y);
+  });
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys);
+  return {x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y};
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hash=(a,b=0)=>{let h=Math.imul(a+4703,0x45d9f3b)^Math.imul(b+7209,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return ((h^(h>>>16))>>>0)/4294967296;};
 const numericId=id=>Number.isFinite(+id)?+id:[...String(id??'')].reduce((v,c)=>(v*31+c.charCodeAt(0))>>>0,0);
@@ -174,7 +207,8 @@ function drawEntranceCenters(g,w,h,scale){
   if(w%2){tick(w/2,0,1,0);tick(w/2,h,1,0);}
   if(h%2){tick(0,h/2,0,1);tick(w,h/2,0,1);}
 }
-function stageFloor(width,height) {
+function stageFloor(lot,turn) {
+  const {w:width,h:height}=viewLot(lot,turn);
   const offsetX=height*HALF_W+40,offsetY=18;
   const c=document.createElement('canvas');c.width=(width+height)*HALF_W+80;c.height=(width+height)*HALF_H+100;
   const g=c.getContext('2d');g.translate(offsetX,offsetY);
@@ -198,8 +232,9 @@ function stageFloor(width,height) {
     ['#97aeb8','#a2b7bd','#9bb2bf','#aabcc3','#b0bdbd']
   ];
   for(let x=0;x<width;x++)for(let y=0;y<height;y++){
-    const h=hash(x,y),edge=x===0||y===0||x===width-1||y===height-1;
-    const zone=edge?2:((x===8||x===9||y===6)?0:1);
+    const tileCenter=mapPoint(x+.5,y+.5,lot,turn),mx=Math.floor(tileCenter.x),my=Math.floor(tileCenter.y);
+    const h=hash(mx,my),edge=x===0||y===0||x===width-1||y===height-1;
+    const zone=edge?2:((mx===8||mx===9||my===6)?0:1);
     const tint=palettes[zone][Math.floor(h*5)];tile(g,x,y,1,1,tint,'#8399a6');
     gridLine(g,x+.02,y+.025,x+.98,y+.025,'#e1e2ce',.95);
     gridLine(g,x+.025,y+.02,x+.025,y+.98,'#d3ddd4',.8);
@@ -221,7 +256,7 @@ function stageFloor(width,height) {
   for(const [inset,color,lineWidth] of [[.12,'#688a96',1.7],[.19,'#e3d5aa',1],[.26,'#859da5',1]]){
     poly(g,floorPoly(inset,inset,width-2*inset,height-2*inset),null,color,lineWidth);
   }
-  const center=project(8.2,6.1);
+  const marker=viewPoint(8.2,6.1,lot,turn),center=project(marker.x,marker.y);
   g.save();g.translate(center.x,center.y);g.scale(1,HALF_H/HALF_W);
   g.strokeStyle='rgba(90,127,137,.53)';g.lineWidth=1.6;for(const r of [30,35,38]){g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.stroke();}
   for(let i=0;i<8;i++){let a=i*Math.PI/4,r=i%2?21:29;let X=Math.cos(a),Y=Math.sin(a);
@@ -253,7 +288,7 @@ const artSpec={
   small:{width:.99,fy:.36,slope:.27,amp:.075,range:[.08,.60]},
   medium:{width:1.08,fy:.37,slope:.24,amp:.085,range:[.08,.82]},
   round:{width:.72,fy:.52,slope:0,amp:.12,range:[.12,.88]},
-  shop:{width:1.10},plant:{width:.92},bench:{width:.96},sign:{width:.56},
+  plant:{width:.92},bench:{width:.96},sign:{width:.56},
   lamp:{width:.32},wall:{width:1.02},wallTile:{width:1.02},door:{width:1.11},
   plantSmall:{width:.56},plantLarge:{width:1.18},trash:{width:.56}
 };
@@ -413,18 +448,19 @@ function drawSurface(g,e){
     }
   }
 }
-function drawJointFish(g,item,items,seconds){
+function drawJointFish(g,item,items,seconds,viewTurn){
   for(const fish of jointSwimmers(items,item,seconds)){
     const {image,length}=fishFrame(fish.species,(Math.floor(seconds*7)+fish.seed)%8);
-    const p=project(fish.x,fish.y),size=26*length;
+    const pos=viewPoint(fish.x,fish.y,unit,viewTurn),delta=viewPoint(fish.dx,fish.dy,zero,viewTurn);
+    const p=project(pos.x,pos.y),size=26*length;
     const z=8+20*fish.depth;
     g.save();g.translate(36+p.x,38.5+p.y-z);
-    const turn=Math.min(1,Math.abs(fish.dx-fish.dy));
-    g.scale(fish.facing*(.48+.52*turn),1);
+    const turn=Math.min(1,Math.abs(delta.x-delta.y));
+    g.scale((delta.x>=delta.y?1:-1)*(.48+.52*turn),1);
     g.drawImage(image,-size/2,-size/4,size,size/2);g.restore();
   }
 }
-function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0){
+function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=e,turn=0){
   if(!record?.image?.width){placeholder(g,e);return;}
   const {view,w,spriteHeight}=rect;
   const origin=equipmentPoint(view,0,0,w),sign=view.flip?-1:1;
@@ -432,9 +468,9 @@ function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0){
   g.drawImage(record.image,0,0,w,spriteHeight);
   if(isEdgeWall(e) && life && e.type==='wallTank' && e.fish?.length){
     const shape=wallProjection(e.type,e.rot,CATALOG[e.type].height);
-    g.save();g.transform(...shape.matrix);g.drawImage(wallFaceTexture(e,t/1000),0,0);g.restore();
+    g.save();g.transform(...shape.matrix);g.drawImage(wallFaceTexture(worldItem,t/1000),0,0);g.restore();
   }else if(!isEdgeWall(e) && (e.type==='wall'||e.type==='wallTile'))drawWallFitting(g,e,rect);
-  if(life&&isJoint(e.type))drawJointFish(g,e,items,seconds);
+  if(life&&isJoint(e.type))drawJointFish(g,worldItem,items,seconds,turn);
   else if(life&&e.type==='large')drawDeepReefLife(g,e,t);
   else if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
   if(life&&e.type==='lamp')glow(g,w/2,spriteHeight*.23,18,19,'rgba(255,222,149,.38)');
@@ -545,11 +581,12 @@ function drawOrder(entries){
   }
   return result;
 }
-function visitorEntry(v,fraction){
+function visitorEntry(v,fraction,lot,turn){
   const blend=(p,q)=>Number.isFinite(p)?p+(q-p)*fraction:q;
-  const x=blend(v.prevX,v.x),y=blend(v.prevY,v.y);
+  const {x,y}=viewPoint(blend(v.prevX,v.x),blend(v.prevY,v.y),lot,turn);
   const pt=project(x,y),child=v.skin===2||v.skin===6;
-  const screenLeft=v.direction==='west'||v.direction==='south',back=v.direction==='west'||v.direction==='north';
+  const direction=directions[(directions.indexOf(v.direction)+turn)&3];
+  const screenLeft=direction==='west'||direction==='south',back=direction==='west'||direction==='north';
   const face=back?(screenLeft?'backLeft':'back'):(screenLeft?'left':'right');
   const step=v.phase==='watch'?0:(Math.floor((v.gait??(x+y))*6)%4+4)%4;
   const individual=visitorSprite(v,step,face);
@@ -566,8 +603,9 @@ function bubble(g,x,y,emotion,scale){
   g.fillStyle=colors[1];g.fillRect(-9,-5,19,8);g.fillRect(-7,-7,15,12);g.fillRect(-4,4,3,2);
   g.fillStyle=text==='♥'?'#d97883':colors[2];g.textAlign='center';g.textBaseline='middle';g.font='bold 12px sans-serif';g.fillText(text,0,-.3);g.restore();
 }
-export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onZoom}){
+export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onZoom,onOverlap,onWallMountPick}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
+  let cameraTurn=0;
   let floor=null,floorKey='';
   let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
   let bg=null,grass=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
@@ -593,7 +631,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   }
   function camera(){
     const b=getView()||{},state=getState();
-    const {w,h}=landBounds(state), worldW=(w+h)*HALF_W,worldH=(w+h)*HALF_H;
+    const lot=landBounds(state),{w,h}=viewLot(lot,cameraTurn),worldW=(w+h)*HALF_W,worldH=(w+h)*HALF_H;
     const finished=state.mapKind!=='player';
     // Frame the high rear tank and the shop at the front of the promenade at 1×.
     // Leave room for the tallest rear sprite when fitting a developing parcel.
@@ -602,7 +640,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       if(framedState!==state||framedVersion!==state.layoutVersion||framedAssets!==loaded){
         plotTop=-3.5*HALF_H;
         for(const e of state.items){
-          if(!isSurface(e))plotTop=Math.min(plotTop,itemRect(e,objectRecord(e)).y-6);
+          if(!isSurface(e)){const item=viewEquipment(e,lot,cameraTurn);plotTop=Math.min(plotTop,itemRect(item,objectRecord(item,state.items,e)).y-6);}
         }
         framedState=state;framedVersion=state.layoutVersion;framedAssets=loaded;
       }
@@ -619,8 +657,11 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     cam={x:width*.50-anchor.x*s+panX,y:originY+panY,scale:s};
     return cam;
   }
-  function objectRecord(item,items=getState().items){
-    return isSurface(item)?null:assets.get(item.type,item.rot,item.doorStyle,jointMask(items,item),isEdgeWall(item));
+  function objectRecord(item,items,worldItem){
+    if(isSurface(item))return null;
+    const ports=jointMask(items,worldItem);
+    const mask=((ports<<cameraTurn)|(ports>>(4-cameraTurn)))&15;
+    return assets.get(item.type,item.rot,item.doorStyle,mask,isEdgeWall(item));
   }
   function previewLayout(state,view){
     const d=view.draft,staged=view.batchDrafts||[];
@@ -638,19 +679,21 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(state.speed!==0)anim+=dt;
     const c=camera();g.setTransform(pixelRatio,0,0,pixelRatio,0,0);g.imageSmoothingEnabled=false;
     g.drawImage(bg,0,0,width,height);g.save();g.translate(c.x,c.y);g.scale(c.scale,c.scale);g.imageSmoothingEnabled=false;
-    const land=landBounds(state),finished=state.mapKind!=='player';
+    const lot=landBounds(state),land=viewLot(lot,cameraTurn),finished=state.mapKind!=='player';
     const visible={x:-c.x/c.scale-40,y:-c.y/c.scale-50,w:width/c.scale+80,h:height/c.scale+100};
     if(finished){
-      const key=land.w+'/'+land.h;
-      if(key!==floorKey){floor=stageFloor(land.w,land.h);floorKey=key;}
+      const key=lot.w+'/'+lot.h+'/'+cameraTurn;
+      if(key!==floorKey){floor=stageFloor(lot,cameraTurn);floorKey=key;}
       g.drawImage(floor.image,floor.x,floor.y);
     }else{
       grass??=meadowPattern(g);
-      drawMeadow(g,visible,grass);
+      g.save();g.transform(...groundTransform(lot,cameraTurn));
+      drawMeadow(g,meadowBounds(visible,lot,cameraTurn),grass);g.restore();
       drawParcelGrid(g,land.w,land.h,c.scale);
     }
     const floors=new Set();
-    for(const item of state.items)if(isSurface(item)){
+    for(const worldItem of state.items)if(isSurface(worldItem)){
+      const item=viewEquipment(worldItem,lot,cameraTurn);
       drawSurface(g,item);
       if(view.idleView)floors.add(item.x+','+item.y);
     }
@@ -658,36 +701,38 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(state.setupStage==='entrance'&&view.draft?.type==='door')drawEntranceCenters(g,land.w,land.h,c.scale);
     const previewItems=previewLayout(state,view);
     let entries=[];
-    for(const item of state.items){
-      if(isSurface(item)||!CATALOG[item.type])continue;
-      const size=physicalBounds(item),rec=objectRecord(item,previewItems),rr=itemRect(item,rec);
+    for(const worldItem of state.items){
+      if(isSurface(worldItem)||!CATALOG[worldItem.type])continue;
+      const item=viewEquipment(worldItem,lot,cameraTurn);
+      const size=physicalBounds(item),rec=objectRecord(item,previewItems,worldItem),rr=itemRect(item,rec);
       if(!overlap(visible,rr))continue;
       const pt=project(size.x+size.w/2,size.y+size.h/2);
       if(tankTypes.has(item.type))glow(g,pt.x,pt.y+11,(size.w+size.h)*16,(size.w+size.h)*6,'rgba(113,223,238,.41)');
       if(item.type==='lamp')glow(g,pt.x,pt.y,38,17,'rgba(255,218,133,.74)');
       if(item.type==='shop')glow(g,pt.x-12,pt.y+13,68,25,'rgba(245,201,124,.35)');
       g.save();g.translate(5,3);poly(g,floorPoly(size.x+.035,size.y+.035,Math.max(.03,size.w-.07),Math.max(.03,size.h-.07)),'rgba(43,58,69,.23)');g.restore();
-      entries.push({item,rec,...size,rect:rr,depth:size.x+size.y+(size.w+size.h)/2});
+      entries.push({item,worldItem,rec,...size,rect:rr,depth:size.x+size.y+(size.w+size.h)/2});
     }
     const fraction=state.speed===0?1:clamp(state.clockFraction??1,0,1);
     for(const v of state.visitors||[]){
       if(!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;
-      const ent=visitorEntry(v,fraction);if(!overlap(ent.rect,visible))continue;
+      const ent=visitorEntry(v,fraction,lot,cameraTurn);if(!overlap(ent.rect,visible))continue;
       flatDisc(g,ent.pt.x,ent.pt.y+1,7.1,2.8,'rgba(37,54,68,.40)');entries.push(ent);
     }
     const shu=residentShu(state,t);
     if(shu){
-      const {x,y}=shu.position,pt=project(x,y);
-      const image=shuSprite(shu,shu.dx-shu.dy<0,shu.dx+shu.dy<0);
-      const rect={x:pt.x-16.5,y:pt.y-30,w:33,h:32};
+      const {x,y}=viewPoint(shu.position.x,shu.position.y,lot,cameraTurn),pt=project(x,y);
+      const delta=viewPoint(shu.dx,shu.dy,zero,cameraTurn);
+      const image=shuSprite(shu,delta.x-delta.y,delta.x+delta.y);
+      const rect={x:pt.x-20,y:pt.y-35,w:40,h:37};
       if(overlap(rect,visible)){
         flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
         entries.push({shu:true,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});
       }
     }
-    if(view.debug)drawDebugFloors(g,state);
+    if(view.debug){g.save();g.transform(...groundTransform(lot,cameraTurn));drawDebugFloors(g,state);g.restore();}
     const selected=state.items.find(e=>e.id===view.selectedId);
-    if(selected&&!view.draft){const size=physicalBounds(selected);
+    if(selected&&!view.draft){const size=physicalBounds(viewEquipment(selected,lot,cameraTurn));
       poly(g,floorPoly(size.x-.018,size.y-.018,size.w+.036,size.h+.036),'rgba(252,226,143,.13)','#c58e47',3.7);
       poly(g,floorPoly(size.x-.018,size.y-.018,size.w+.036,size.h+.036),null,'#ffeaaa',1.8);}
     active=drawOrder(entries);
@@ -709,7 +754,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
           const hidesRoom=wall&&(coversFloor||exhibitsBehind.some(exhibit=>coversSubject(a,exhibit)));
           if(hidesVisitor||hidesRoom)g.globalAlpha=wall?.28:.38;
         }
-        spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000);
+        spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000,a.worldItem,cameraTurn);
         g.globalAlpha=1;
         if(view.idleView&&!wall)exhibitsBehind.push(a);
       }else{
@@ -724,7 +769,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       bubble(g,bx,by,e.v.emotion,pickScale);
       e.bubble={x:bx,y:by,r:Math.max(13*pickScale,12/c.scale)};
     }}
-    if(view.debug)drawDebugRoutes(g,state);
+    if(view.debug){g.save();g.transform(...groundTransform(lot,cameraTurn));drawDebugRoutes(g,state);g.restore();}
     if(view.draft){
       const batchProblem=view.batchDrafts?.length ? view.batchProblem : null;
       for(const queued of view.batchDrafts||[]){
@@ -736,8 +781,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   }
   function drawDraft(ctx,s,d,now,previewItems,batchProblem,queued=false){
     const original=d.id ? s.items.find(e=>e.id===d.id)||s.stock?.find(e=>e.id===d.id) : null;
-    const obj=original?{...original,...d,type:d.type||original.type}:d;
-    if(!CATALOG[obj.type]||!Number.isFinite(obj.x)||!Number.isFinite(obj.y))return;
+    const worldItem=original?{...original,...d,type:d.type||original.type}:d;
+    if(!CATALOG[worldItem.type]||!Number.isFinite(worldItem.x)||!Number.isFinite(worldItem.y))return;
+    const obj=viewEquipment(worldItem,landBounds(s),cameraTurn);
     // Path validity is shared with commitBuild. Recheck immediately on edits and periodically
     // while a live visitor might have stepped into the proposed footprint.
     let ok=!batchProblem;
@@ -750,7 +796,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       ok=draftCache.valid;
     }
     const color=ok?(queued?'#9fd4cd':'#87ffe4'):'#ff9b91';
-    const size=physicalBounds(obj),rec=objectRecord(obj,previewItems),r=itemRect(obj,rec);
+    const size=physicalBounds(obj),rec=objectRecord(obj,previewItems,worldItem),r=itemRect(obj,rec);
     const points=floorPoly(size.x,size.y,size.w,size.h);
     poly(ctx,points,ok?'rgba(59,210,179,.35)':'rgba(211,87,88,.35)',color,2.7);
     if(isSurface(obj)){ctx.save();ctx.globalAlpha=.68;drawSurface(ctx,obj);ctx.restore();}
@@ -761,8 +807,8 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const p of points){ctx.fillStyle='#164555';ctx.fillRect(p.x-3,p.y-3,6,6);ctx.fillStyle=color;ctx.fillRect(p.x-2,p.y-2,4,4);}
     if(isEdgeWall(obj))return;
     if(isJoint(obj.type)){
-      for(const {side,other} of jointLinks(previewItems,obj)){
-        const a=points[side],b=points[(side+1)%4];
+      for(const {side,other} of jointLinks(previewItems,worldItem)){
+        const edge=(side+cameraTurn)&3,a=points[edge],b=points[(edge+1)&3];
         const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-31};
         flatDisc(ctx,mid.x,mid.y,5,3,other?'#1f746f':'#5c5452');
         flatDisc(ctx,mid.x,mid.y,3,1.7,other?'#93ffcf':'#ffe19e');
@@ -805,16 +851,39 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const v of routes){let prev=project(v.x,v.y);flatDisc(ctx,prev.x,prev.y,3,2,'#ffec76');for(const node of v.path||[]){const p=project(node.x+.5,node.y+.5);line(ctx,prev,p,'#203d65',2.8);line(ctx,prev,p,'#91f8ff',1.3);prev=p;}}
   }
   function worldPoint(p){return {x:(p.x-cam.x)/cam.scale,y:(p.y-cam.y)/cam.scale};}
+  function mountWallAt(p){
+    const w=worldPoint(p);
+    return active.findLast(a=>a.worldItem?.type==='wallTile' && isEdgeWall(a.worldItem) && hitAlpha(a.rec,a.rect,w))?.worldItem;
+  }
   function selectAt(p){
     const w=worldPoint(p);const v=getView()||{};
-    const cell=unproject(w.x,w.y);
-    if(v.draft){onCell?.(Math.floor(cell.x),Math.floor(cell.y),cell);return;}
-    for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}}
-    for(let i=active.length-1;i>=0;i--){const a=active[i];if(a.item&&hitAlpha(a.rec,a.rect,w)){onPick?.(a.item.id);return;}
-      if(a.shu&&w.x>=a.rect.x+2&&w.x<=a.rect.x+a.rect.w-2&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onAdvisor?.();return;}
-      if(a.v&&w.x>=a.rect.x+3&&w.x<=a.rect.x+a.rect.w-3&&w.y>=a.rect.y+2&&w.y<=a.rect.y+a.rect.h){onVisitor?.(a.v.id);return;}}
+    const cell=gridPoint(p);
+    const frontFirst=[...active].reverse();
+    if(v.draft){
+      if(v.draft.mountOnly && onWallMountPick){
+        const mount=mountWallAt(p);
+        if(mount){onWallMountPick(mount.id);return;}
+      }
+      onCell?.(Math.floor(cell.x),Math.floor(cell.y),cell);return;
+    }
+    for(const a of frontFirst)if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}
+    const hits=[];
+    for(const a of frontFirst){
+      if(a.item && hitAlpha(a.rec,a.rect,w))hits.push({type:'item',id:a.item.id,wall:isEdgeWall(a.item)||a.item.type==='wall'||a.item.type==='wallTile'});
+      if((a.shu||a.v) && w.x>=a.rect.x+2 && w.x<=a.rect.x+a.rect.w-2 && w.y>=a.rect.y+2 && w.y<=a.rect.y+a.rect.h)
+        hits.push({type:a.shu?'advisor':'visitor',id:a.v?.id});
+    }
     const x=Math.floor(cell.x),y=Math.floor(cell.y);
-    const onFloor=getState().items.find(e=>isSurface(e)&&e.x===x&&e.y===y);onPick?.(onFloor?.id??null);
+    const onFloor=getState().items.find(e=>isSurface(e)&&e.x===x&&e.y===y);
+    if(hits[0]?.wall && onOverlap){
+      if(onFloor)hits.push({type:'item',id:onFloor.id});
+      if(hits.length>1){onOverlap(hits);return;}
+    }
+    const first=hits[0];
+    if(first?.type==='item'){onPick?.(first.id);return;}
+    if(first?.type==='visitor'){onVisitor?.(first.id);return;}
+    if(first?.type==='advisor'){onAdvisor?.();return;}
+    onPick?.(onFloor?.id??null);
   }
   function zoomTo(n,p,anchor=worldPoint(p)){
     n=clamp(n,.7,1.8);
@@ -838,15 +907,30 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
         zoom:(getView()?.zoom||1)*(onZoom?1:localZoom),anchor:worldPoint(mid)};
     }
   });
-  function gridPoint(p){const w=worldPoint(p);return unproject(w.x,w.y);}
+  function gridPoint(p){const w=worldPoint(p),v=unproject(w.x,w.y);return mapPoint(v.x,v.y,landBounds(getState()),cameraTurn);}
   function drag(q,p){
     if(!q.moved && Math.hypot(p.x-q.start.x,p.y-q.start.y)>5){
       q.moved=true;
       q.painting=!q.multi && canPaint?.();
-      if(q.painting)onStroke('start',gridPoint(q.start));
+      if(q.painting){
+        const start=gridPoint(q.start);
+        const wall=getView()?.draft?.mountOnly && mountWallAt(q.start);
+        if(wall){
+          // A finger on the glass projects behind its floor edge. Carry the
+          // initial offset through this stroke, including when the view turns.
+          const line=wallLine(wall);
+          const x=line.x+(line.vertical?0:.5),y=line.y+(line.vertical?.5:0);
+          q.strokeOffset={x:x-start.x,y:y-start.y};
+          onStroke('start',{x,y});
+        }else onStroke('start',start);
+      }
     }
     if(q.moved){
-      if(q.painting)onStroke('move',gridPoint(p));
+      if(q.painting){
+        const at=gridPoint(p);
+        if(q.strokeOffset){at.x+=q.strokeOffset.x;at.y+=q.strokeOffset.y;}
+        onStroke('move',at);
+      }
       else {panX+=p.x-q.prev.x;panY+=p.y-q.prev.y;}
     }
     q.prev=p;
@@ -880,8 +964,19 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   canvas.addEventListener('lostpointercapture',e=>end(e,false));
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(measure())draw(performance.now());const n=(getView()?.zoom||1)*(onZoom?1:localZoom);zoomTo(n*Math.exp(-e.deltaY*.0017),pointerInElement(canvas,e));},{passive:false});
   function centerOn(id){const e=getState().items.find(v=>v.id===id);if(!e)return;const sz=rotatedSize(e);measure();camera();
-    const target=project(e.x+sz.w/2,e.y+sz.h/2);panX+=width*.5-(cam.x+target.x*cam.scale);panY+=height*.55-(cam.y+target.y*cam.scale);}
-  function resetCamera(){panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
-  return {draw,centerOn,resetCamera};
+    const pt=viewPoint(e.x+sz.w/2,e.y+sz.h/2,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);panX+=width*.5-(cam.x+target.x*cam.scale);panY+=height*.55-(cam.y+target.y*cam.scale);}
+  function rotateCamera(step){
+    measure();if(!width||!height)return;
+    cancelGestures();camera();
+    const center={x:width/2,y:height/2},anchor=gridPoint(center);
+    cameraTurn=(cameraTurn+step+4)&3;
+    framedState=null;
+    camera();
+    const pt=viewPoint(anchor.x,anchor.y,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);
+    panX+=center.x-(cam.x+target.x*cam.scale);panY+=center.y-(cam.y+target.y*cam.scale);
+    draw(performance.now());
+  }
+  function resetCamera(){cameraTurn=0;framedState=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
+  return {draw,centerOn,resetCamera,rotateCamera};
 }
 function positiveRotation(rot){return ((rot||0)%4+4)%4;}

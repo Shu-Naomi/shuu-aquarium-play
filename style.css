@@ -167,6 +167,9 @@ button:disabled { opacity:.48; cursor:default; }
   background:linear-gradient(180deg,#1e4763f5,#102a43f2);
 }
 .toolbar #idle-view { width:auto; padding-inline:7px; font-size:12px; font-weight:700; white-space:nowrap; }
+.toolbar .camera-turn { align-content:center; gap:0; color:#fff3d8; line-height:1; }
+.camera-turn span { font:700 20px/16px system-ui,sans-serif; }
+.camera-turn small { font:600 10px/11px system-ui,sans-serif; }
 .toolbar .sprite { width:70%; }
 .toolbar button.active,.toolbar button.selected,.toolbar button[aria-pressed=true] { border-color:var(--gold); background:#315a70; }
 button:hover:not(:disabled) { filter:brightness(1.1); }
@@ -432,6 +435,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .draft-copy { display:grid; grid-template-columns:auto auto; align-items:center; gap:1px 9px; }
 .draft-copy.batch-copy { display:flex; flex-wrap:wrap; min-width:0; }
 .batch-copy small { flex-basis:100%; }
+#draftbar .placement-choice { min-height:32px; padding:2px 9px; color:#f8ebbc; border-color:#a68c5a; white-space:nowrap; }
 .draft-copy strong { color:var(--gold); }
 .draft-copy small { grid-column:1/-1; color:#c4dbd8; font-size:12px; }
 .draft-copy .invalid { color:#ffc2a3; }
@@ -602,3 +606,10 @@ button:active:not(:disabled) { filter:brightness(.94); }
   :root:not([data-aquarium-display="mobile"]) #dock button { flex-direction:column; padding:0 2px; }
   :root:not([data-aquarium-display="mobile"]) #dock button .sprite { width:min(23px,6cqw); }
 }
+
+.fish-quantity, .fish-moves { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.fish-quantity { margin:6px 0; }
+.fish-quantity label { margin-right:auto; }
+.fish-quantity input { width:5em; min-width:0; text-align:center; }
+.fish-quantity .btn { min-width:38px; }
+.fish-moves { justify-content:flex-end; }

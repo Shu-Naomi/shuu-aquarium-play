@@ -17,16 +17,19 @@ export function livestockOffers(state) {
   return state.mode === 'management' ? SUPPLIER_OFFERS : NO_OFFERS;
 }
 
-export function buyLivestock(state, species) {
+export const MAX_ORDER = 999;
+
+export function buyLivestock(state, species, quantity = 1) {
   if (state.bankrupt) return '経営終了後は仕入れできないよ。';
   if (state.setupStage !== 'ready') return '入場ドアを設置してから生体を迎えられるよ。';
   const offers = livestockOffers(state);
   if (typeof species !== 'string' || !Object.hasOwn(offers, species)) {
     return isCreator(state) ? '追加できる生体を選んでね。' : 'この生体は業者が取り扱っていないよ。';
   }
-  const price = offers[species];
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER) return `数量は1〜${MAX_ORDER}匹で選んでね。`;
+  const price = offers[species] * quantity;
   if (price > 0 && state.cash < price) return '仕入れに必要な資金が足りないよ。';
-  state.reserve.push(species);
+  for (let i = 0; i < quantity; i++) state.reserve.push(species);
   state.cash -= price;
   state.expenses += price;
   state.profit -= price;

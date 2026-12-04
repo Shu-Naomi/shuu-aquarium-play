@@ -20,15 +20,42 @@ export function tankContents(items, tank, capacityOf) {
   };
 }
 
-export function transferPool(items, tank, species, direction, capacityOf) {
+// Check the whole order before changing either inventory. Fish stay individually
+// owned by a physical segment even when the player moves a whole shoal.
+export function transferFish(items, tank, reserve, species, direction, quantity, capacityOf) {
   const members = jointGroup(items, tank);
-  const member = direction === 'in'
-    ? members.find(part => part.fish.length < capacityOf(part))
-    : members.find(part => part.fish.includes(species));
-  if (!member) return null;
+  const incoming = direction === 'in';
+  const sources = incoming ? [reserve] : members.map(member => member.fish);
+  const count = sources.reduce((n, fish) => n + fish.reduce((total, id) => total + (id === species ? 1 : 0), 0), 0);
+  if (quantity > count) return '移動する個体の数が足りないよ。';
+  if (incoming && quantity > members.reduce((n, member) => n + capacityOf(member) - member.fish.length, 0)) {
+    return '水槽の収容上限に達しているよ。';
+  }
+  let remaining = quantity;
+  for (const fish of sources) {
+    // Compact in one pass, retaining the order of all other individuals.
+    let keep = 0;
+    for (const id of fish) {
+      if (remaining && id === species) remaining--;
+      else fish[keep++] = id;
+    }
+    fish.length = keep;
+    if (!remaining) break;
+  }
+  if (incoming) {
+    remaining = quantity;
+    for (const member of members) {
+      const moved = Math.min(remaining, capacityOf(member) - member.fish.length);
+      for (let i = 0; i < moved; i++) member.fish.push(species);
+      remaining -= moved;
+      if (!remaining) break;
+    }
+  } else {
+    for (let i = 0; i < quantity; i++) reserve.push(species);
+  }
   const route = layouts.get(items)?.get(tank);
   if (route) route.seconds = NaN;
-  return member.fish;
+  return '';
 }
 
 // A four-way junction can lead into several arms. A closed walk over its

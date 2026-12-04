@@ -87,22 +87,6 @@ function roomTexture(kind) {
     box(g,15,33,82,60,'#3d7587');box(g,20,36,72,43,'#244e60');
     for(let x=21;x<95;x+=18) box(g,x,33,2,59,'#678b98');
     box(g,13,80,86,3,'#c3a066');
-  } else if(kind==='shop') {
-    box(g,0,0,112,96,'#22374a'); box(g,0,1,112,10,'#315475');
-    for(let x=0;x<112;x+=14) box(g,x,13,14,13,x%28?'#d5bd93':'#6e83a6');
-    box(g,0,26,112,2,'#253749');
-    box(g,5,29,102,45,'#3d322e');
-    for(let k=0;k<2;k++){
-      const y=43+20*k; box(g,6,y+5,100,4,'#bc8c54');
-      for(let x=10;x<99;x+=13) {
-        const col=['#72b8bd','#ecbb70','#718cbd','#c88480'][Math.floor(rand()*4)];
-        box(g,x,y-5,9,9,col);box(g,x+1,y-7,2,3,col);box(g,x+6,y-7,2,3,col);
-        box(g,x+2,y-3,1,1,'#263849');box(g,x+6,y-3,1,1,'#263849');
-        box(g,x+3,y,3,1,'#f4ddaa');
-      }
-    }
-    box(g,1,72,110,6,'#d1a665');box(g,3,79,106,16,'#745b48');
-    for(let x=5;x<108;x+=18)box(g,x,81,2,13,'#a68150');
   } else if(kind==='bench') {
     box(g,0,0,112,96,'#5b3c3b');
     for(let y=0;y<96;y+=16){box(g,0,y,112,12,'#af8150');box(g,0,y,112,3,'#dfb56c');}
@@ -226,7 +210,7 @@ function createPad(host) {
 
 export function createWalk(canvas,{getState,onExit}) {
   const g=canvas.getContext('2d',{alpha:false});
-  const textures=Object.fromEntries(['wall','door','shop','bench','sign'].map(k=>[k,roomTexture(k)]));
+  const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
   const beds=Object.fromEntries([...WATER,'jointStraight'].map(k=>[k,waterBed(k)]));
   const jointGlass={id:'joint-glass',type:'jointStraight',fish:[]};
   const sprites={plant:fixtureSprite('plant'),lamp:fixtureSprite('lamp')};
@@ -235,13 +219,10 @@ export function createWalk(canvas,{getState,onExit}) {
   const facesFromArt={
     small:[11,96,43,60,112,132], medium:[12,211,35,76,99,138],
     large:[24,339,43,95,185,233], round:[11,137,63,63,195,195],
-    shop:[14,202,32,70,204,234], 'shop-back':[10,181,73,88,226,239],
-    'shop-side':[213,248,76,60,224,203], wall:[4,153,12,55,98,146],
+    wall:[4,153,12,55,98,146],
     sign:[16,69,6,13,42,50], 'sign-back':[7,70,5,15,40,50]
   };
   const oldWall=textures.wall;
-  // Reuse the side already painted into the original isometric shop sprite.
-  const assetOf=kind=>kind==='shop-side'?'shop':kind;
   for(const kind of [...Object.keys(facesFromArt),'plant','lamp']){
     const picture=new Image();
     picture.onload=()=>{
@@ -257,7 +238,7 @@ export function createWalk(canvas,{getState,onExit}) {
       if(WATER.has(kind)){beds[kind]=dest;if(kind==='small')beds.tiny=dest;tankCache.clear();}
       else textures[kind]=dest;
     };
-    picture.src=new URL('./assets/'+assetOf(kind)+'.webp',import.meta.url).href;
+    picture.src=new URL('./assets/'+kind+'.webp',import.meta.url).href;
   }
   const tankCache=new Map(), keys=new Set(), stick={x:0,y:0};
   const {pad,knob}=createPad(canvas.parentElement);
@@ -498,10 +479,6 @@ export function createWalk(canvas,{getState,onExit}) {
           panel(a,b,foot,z-.045,texturedTank(e,(i+(e.rot||0))%2));
         }
         panel(a,b,z-.045,z,null,1,'#afbc9d');
-      }else if(type==='shop'){
-        const localSide=(i+4-(e.rot||0))%4;
-        const face=['shop-back','shop-side','shop','shop-side'][localSide];
-        panel(b,a,0,z,textures[face]||textures.shop);
       }else{
         const tex=textures[type]||textures.wall;
         panel(a,b,0,z,tex,wall?Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]))):1);
@@ -681,10 +658,12 @@ export function createWalk(canvas,{getState,onExit}) {
       if(o.entity){drawBlock(o.entity,state.items);continue;}
       if(o.shu){
         const dog=o.shu,{x,y}=dog.position;
-        const left=dog.dx*rightX+dog.dy*rightY<0;
-        const back=dog.dx*(cam.x-x)+dog.dy*(cam.y-y)<0;
-        const image=shuSprite(dog,left,back);
-        billboard(x,y,.54,.54*image.width/image.height,image);
+        const distance=Math.max(.001,Math.hypot(cam.x-x,cam.y-y));
+        const toViewerX=(cam.x-x)/distance,toViewerY=(cam.y-y)/distance;
+        const sideways=dog.dx*toViewerY-dog.dy*toViewerX;
+        const toward=dog.dx*toViewerX+dog.dy*toViewerY;
+        const image=shuSprite(dog,sideways,toward);
+        billboard(x,y,.62,.62*image.width/image.height,image);
         continue;
       }
       const v=o.visitor;

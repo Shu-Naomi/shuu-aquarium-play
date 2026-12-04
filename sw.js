@@ -7,13 +7,13 @@ const indexURL = new URL('index.html', scope).href;
 const updateURL = new URL('update.html', scope).href;
 const graphics = [
   'small', 'medium', 'large', 'round', 'plant', 'bench', 'sign', 'lamp',
-  'shop', 'wall', 'door', 'bench-back', 'sign-back', 'shop-back', 'wall-tile', 'large-deep'
+  'wall', 'door', 'bench-back', 'sign-back', 'wall-tile', 'large-deep'
 ];
 const shell = [
   'index.html', 'style.css', 'app.js', 'model.js', 'simulation.js', 'scene.js',
   'life-art.js', 'walk.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
   'economy.js', 'operations.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
-  'advisor.js', 'shu.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
+  'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
   ...graphics.map(name => 'assets/' + name + '.webp')
 ];
