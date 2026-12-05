@@ -13,6 +13,7 @@ const shell = [
   'index.html', 'style.css', 'app.js', 'model.js', 'simulation.js', 'scene.js',
   'life-art.js', 'walk.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
   'economy.js', 'operations.js', 'commerce.js', 'commercial-ledger.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
+  'venue-pixels.js', 'market-art.js', 'amenity-art.js',
   'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
   'assets/closure-anemonefish.png', 'assets/closure-tang.png', 'assets/closure-angelfish.png',

@@ -5,7 +5,7 @@ import { residentShu, shuSprite } from './shu.js';
 import { edgeBounds, isEdgeWall, wallLine } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture, wallProjection } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
-import { fixtureKinds, fixtureSprite } from './fixture-art.js';
+import { fixtureKinds, fixtureSprite, fixtureProjection, openVenues } from './fixture-art.js';
 import { entranceSprite, hasEntranceArt } from './entrance-art.js';
 import { isJoint, jointMask, jointLinks } from './joint-tanks.js';
 import { jointSprite } from './joint-art.js';
@@ -299,6 +299,13 @@ function itemRect(e,record){
   const {w,h}=rotatedSize(e);
   const center=project(e.x+w/2,e.y+h/2);
   const view=equipmentView(e.type,e.rot,e.doorStyle,isEdgeWall(e));
+  if(openVenues.has(e.type)){
+    // Open furniture seldom fills its rectangular parcel. Its projected world
+    // origin keeps each register, seat and doorway on its own floor position.
+    const origin=project(e.x,e.y),shape=fixtureProjection(e.type,e.rot);
+    const y=origin.y+shape.top;
+    return {x:origin.x+shape.left,y,w:shape.width,h:shape.height,originY:y,spriteHeight:shape.height,view};
+  }
   if(isEdgeWall(e)){
     const b=edgeBounds(e), origin=project(b.x,b.y), shape=wallProjection(e.type,e.rot,CATALOG[e.type].height);
     const originY=origin.y+shape.top;
@@ -709,8 +716,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       const pt=project(size.x+size.w/2,size.y+size.h/2);
       if(tankTypes.has(item.type))glow(g,pt.x,pt.y+11,(size.w+size.h)*16,(size.w+size.h)*6,'rgba(113,223,238,.41)');
       if(item.type==='lamp')glow(g,pt.x,pt.y,38,17,'rgba(255,218,133,.74)');
-      if(item.type==='shop')glow(g,pt.x-12,pt.y+13,68,25,'rgba(245,201,124,.35)');
-      g.save();g.translate(5,3);poly(g,floorPoly(size.x+.035,size.y+.035,Math.max(.03,size.w-.07),Math.max(.03,size.h-.07)),'rgba(43,58,69,.23)');g.restore();
+      if(!openVenues.has(item.type)){
+        g.save();g.translate(5,3);poly(g,floorPoly(size.x+.035,size.y+.035,Math.max(.03,size.w-.07),Math.max(.03,size.h-.07)),'rgba(43,58,69,.23)');g.restore();
+      }
       entries.push({item,worldItem,rec,...size,rect:rr,depth:size.x+size.y+(size.w+size.h)/2});
     }
     const fraction=state.speed===0?1:clamp(state.clockFraction??1,0,1);
@@ -961,6 +969,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(pointers.size<2)pinch=null;
   }
   canvas.addEventListener('pointerup',e=>end(e,true));canvas.addEventListener('pointercancel',e=>end(e,false));
+  // Picking on pointerup can reveal a button beneath the lifted finger. The
+  // map already handled this touch, so suppress its compatibility mouse click.
+  canvas.addEventListener('touchend',e=>e.preventDefault(),{passive:false});
   canvas.addEventListener('lostpointercapture',e=>end(e,false));
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(measure())draw(performance.now());const n=(getView()?.zoom||1)*(onZoom?1:localZoom);zoomTo(n*Math.exp(-e.deltaY*.0017),pointerInElement(canvas,e));},{passive:false});
   function centerOn(id){const e=getState().items.find(v=>v.id===id);if(!e)return;const sz=rotatedSize(e);measure();camera();

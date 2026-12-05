@@ -5,7 +5,7 @@ import { residentShu, shuSprite } from './shu.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
-import { fixtureKinds, fixtureGeometry } from './fixture-art.js';
+import { fixtureKinds, fixtureDrawOrder } from './fixture-art.js';
 import { entrancePlate, hasEntranceArt } from './entrance-art.js';
 import { isJoint, jointOutline, jointEndSide, jointMask } from './joint-tanks.js';
 import { jointSwimmers } from './joint-livestock.js';
@@ -316,8 +316,14 @@ export function createWalk(canvas,{getState,onExit}) {
         default: return [e.x+x,e.y+y];
       }
     };
-    // Countertop, ticket register, awnings and signs use the same geometry in both cameras.
-    for(const part of fixtureGeometry(e.type)){
+    // Depth relationships are defined in the fixture's own axes. Undo its
+    // placement transform so a walk around the shop also turns the draw order.
+    const dx=(cam.x-e.x)/scale,dy=(cam.y-e.y)/scale;
+    let eyeX=dx,eyeY=dy;
+    if(turn===1){eyeX=dy;eyeY=def.h-dx;}
+    if(turn===2){eyeX=def.w-dx;eyeY=def.h-dy;}
+    if(turn===3){eyeX=def.w-dy;eyeY=dx;}
+    for(const part of fixtureDrawOrder(e.type,eyeX,eyeY,eye/scale)){
       const {x,y,w,d,faces}=part,z=part.z*scale,top=(part.z+part.h)*scale;
       const corners=[point(x,y),point(x+w,y),point(x+w,y+d),point(x,y+d)];
       const materials=[faces.back,faces.side,faces.front,faces.side];
@@ -327,6 +333,7 @@ export function createWalk(canvas,{getState,onExit}) {
         if(facing>0)panel(b,a,z,top,materials[i]);
       }
       if(eye>top)fixtureTop(corners,top,faces.top);
+      else if(eye<z)clippedPoly(corners,z,'#465459');
     }
   }
   function drawEntrance(e){
