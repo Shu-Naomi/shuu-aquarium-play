@@ -330,6 +330,16 @@ button:active:not(:disabled) { filter:brightness(.94); }
   text-align:center; pointer-events:none;
 }
 #walk-layer { position:absolute; inset:0; z-index:10; background:#152d41; touch-action:none; }
+.is-walking #panel[data-page="staff-person"] { z-index:12; }
+.staff-entry { display:grid; width:100%; grid-template-columns:20px 1fr auto; align-items:center; text-align:left; gap:8px; margin:3px 0; }
+.staff-entry canvas { width:20px; height:26px; image-rendering:pixelated; }
+.staff-entry span { color:var(--mist); }
+.staff-profile { display:grid; grid-template-columns:52px minmax(0,1fr); align-items:center; gap:10px; }
+#staff-portrait { display:block; width:40px; height:52px; margin:auto; image-rendering:pixelated; }
+.staff-assignment { display:grid; gap:4px; margin:8px 0; }
+.staff-assignment select { width:100%; min-width:0; }
+.staff-contract { margin-top:8px; }
+.staff-contract summary { cursor:pointer; min-height:30px; }
 #walk-canvas { position:absolute; inset:0; }
 .walk-return { position:absolute; top:var(--stage-inset); right:var(--stage-inset); min-height:36px; padding:5px 12px; font-size:14px; font-weight:750; z-index:3; }
 

@@ -1,3 +1,5 @@
+import { staffSprite } from './staff-art.js';
+import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
@@ -5,7 +7,7 @@ import { residentShu, shuSprite } from './shu.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
-import { fixtureKinds, fixtureDrawOrder } from './fixture-art.js';
+import { fixtureKinds, fixtureDrawOrder, staffedFixtures, furnitureBounds } from './fixture-art.js';
 import { entrancePlate, hasEntranceArt } from './entrance-art.js';
 import { isJoint, jointOutline, jointEndSide, jointMask } from './joint-tanks.js';
 import { jointSwimmers } from './joint-livestock.js';
@@ -197,6 +199,36 @@ function nearestOpen(state) {
 function bounds(e) {
   return isEdgeWall(e)?edgeBounds(e):{x:e.x,y:e.y,...rotatedSize(e)};
 }
+// A long shelf's nearest corner may be closer than the clerk even when the
+// whole shelf stands beyond the clerk. Compare the floor planes which actually
+// separate the bodies, using the walking camera's side of each plane.
+function staffDepthOrder(objects,cam){
+  objects.sort((a,b)=>b.dist-a.dist);
+  if(!objects.some(o=>o.person))return objects;
+  const edges=objects.map(()=>[]),incoming=new Uint16Array(objects.length);
+  function nearer(a,b,axis,size,eye){
+    return (a[axis]+a[size]<=b[axis]+.0001 && eye<=a[axis]+a[size]) ||
+      (b[axis]+b[size]<=a[axis]+.0001 && eye>=a[axis]);
+  }
+  for(let i=0;i<objects.length;i++)for(let j=i+1;j<objects.length;j++){
+    const p=objects[i],q=objects[j];
+    if(!p.person&&!q.person && !(p.group!==undefined && p.entity===q.entity))continue;
+    const a=p.box,b=q.box;
+    const first=nearer(a,b,'x','w',cam.x)||nearer(a,b,'y','h',cam.y);
+    const second=nearer(b,a,'x','w',cam.x)||nearer(b,a,'y','h',cam.y);
+    if(first===second)continue;
+    const far=first?j:i,near=first?i:j;
+    edges[far].push(near);incoming[near]++;
+  }
+  const ordered=[],used=new Uint8Array(objects.length);
+  while(ordered.length<objects.length){
+    let i=objects.findIndex((_,n)=>!used[n]&&!incoming[n]);
+    if(i<0)i=used.indexOf(0);
+    ordered.push(objects[i]);used[i]=1;
+    for(const next of edges[i])incoming[next]--;
+  }
+  return ordered;
+}
 function createPad(host) {
   const pad=document.createElement('div');
   pad.className='aquarium-walk-pad';pad.setAttribute('aria-label','移動パッド');
@@ -211,8 +243,8 @@ function createPad(host) {
   return {pad,knob};
 }
 
-export function createWalk(canvas,{getState,onExit}) {
-  const g=canvas.getContext('2d',{alpha:false});
+export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>false}) {
+  let g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
   const beds=Object.fromEntries([...WATER,'jointStraight'].map(k=>[k,waterBed(k)]));
   const jointGlass={id:'joint-glass',type:'jointStraight',fish:[]};
@@ -308,7 +340,7 @@ export function createWalk(canvas,{getState,onExit}) {
       g.drawImage(texture,0,0);g.restore();
     }
   }
-  function drawFixture(e){
+  function drawFixture(e,group){
     const def=CATALOG[e.type], turn=e.rot||0, scale=e.subcell?.5:1;
     const point=(u,v)=>{
       const x=u*scale,y=v*scale;
@@ -327,6 +359,7 @@ export function createWalk(canvas,{getState,onExit}) {
     if(turn===2){eyeX=def.w-dx;eyeY=def.h-dy;}
     if(turn===3){eyeX=def.w-dy;eyeY=dx;}
     for(const part of fixtureDrawOrder(e.type,eyeX,eyeY,eye/scale)){
+      if(group!==undefined && part.group!==group)continue;
       const {x,y,w,d,faces}=part,z=part.z*scale,top=(part.z+part.h)*scale;
       const corners=[point(x,y),point(x+w,y),point(x+w,y+d),point(x,y+d)];
       const materials=[faces.back,faces.side,faces.front,faces.side];
@@ -415,12 +448,12 @@ export function createWalk(canvas,{getState,onExit}) {
     }
     g.restore();
   }
-  function drawBlock(e,items){
+  function drawBlock(e,items,group){
     const type=e.type, tank=WATER.has(type), cat=CATALOG[type];
     if(!cat)return;
     let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
     if(isJoint(type)){drawJoint(e,items,z);return;}
-    if(MODULAR.has(type)){drawFixture(e);return;}
+    if(MODULAR.has(type)){drawFixture(e,group);return;}
     if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
       if(e.subcell)z*=.5;
       billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47*bw:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
@@ -504,7 +537,9 @@ export function createWalk(canvas,{getState,onExit}) {
       const r=Math.min(52,widthPx*.9),ly=base-ht*.66;
       if(r>1){const grad=g.createRadialGradient(center,ly,0,center,ly,r);grad.addColorStop(0,'#ffe09b72');grad.addColorStop(1,'#ffe09b00');g.fillStyle=grad;g.fillRect(center-r,ly-r,r*2,r*2);}
     }
-    g.drawImage(tex,Math.round(center-widthPx*.5),Math.round(base-ht),Math.max(1,Math.ceil(widthPx)),Math.max(1,Math.ceil(ht)));
+    const rect={x:Math.round(center-widthPx*.5),y:Math.round(base-ht),w:Math.max(1,Math.ceil(widthPx)),h:Math.max(1,Math.ceil(ht))};
+    g.drawImage(tex,rect.x,rect.y,rect.w,rect.h);
+    return rect;
   }
   let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
   let shore=null;
@@ -629,10 +664,11 @@ export function createWalk(canvas,{getState,onExit}) {
     const length=Math.max(1,Math.hypot(forward,strafe)),step=dt*2.25/length;
     if(forward||strafe)safeMove(state,(Math.cos(p.angle)*forward-Math.sin(p.angle)*strafe)*step,(Math.sin(p.angle)*forward+Math.cos(p.angle)*strafe)*step);
   }
+  let drawnObjects=[];
   function draw(now) {
     if(!active)return;
     const state=getState(), dt=last?Math.max(0,Math.min(.075,(now-last)/1000)):0;
-    last=now;update(state,dt);
+    last=now;if(!isStaffPanelOpen())update(state,dt);
     if(lastPaint && now-lastPaint<1000/30)return;
     lastPaint=now;
     const layoutWidth=canvas.clientWidth,layoutHeight=canvas.clientHeight;
@@ -652,20 +688,33 @@ export function createWalk(canvas,{getState,onExit}) {
       const b=bounds(e), x=b.x+b.w*.5,y=b.y+b.h*.5;
       const pt=camera(x,y),r=Math.hypot(b.w,b.h)*.5;
       if(pt.z+r<NEAR || Math.abs(pt.x)>Math.max(0,pt.z)*Math.tan(FOV*.5)+r*2)continue;
-      const nearX=Math.max(b.x,Math.min(cam.x,b.x+b.w)),nearY=Math.max(b.y,Math.min(cam.y,b.y+b.h));
-      const nearDist=Math.hypot(nearX-cam.x,nearY-cam.y);
-      objects.push({dist:nearDist,entity:e});
+      const add=(b,group)=>{
+        const nearX=Math.max(b.x,Math.min(cam.x,b.x+b.w)),nearY=Math.max(b.y,Math.min(cam.y,b.y+b.h));
+        objects.push({dist:Math.hypot(nearX-cam.x,nearY-cam.y),entity:e,group,box:b});
+      };
+      if(staffedFixtures.has(e.type) && state.staff?.length){
+        for(const [group,part] of furnitureBounds(e.type,e.rot).entries()){
+          add({x:e.x+part.x,y:e.y+part.y,w:part.w,h:part.h},group);
+        }
+      }else add(b);
     }
     for(const v of state.visitors||[]){
-      if(camera(v.x,v.y).z>.14)objects.push({dist:Math.hypot(cam.x-v.x,cam.y-v.y),visitor:v});
+      if(camera(v.x,v.y).z>.14)objects.push({dist:Math.hypot(cam.x-v.x,cam.y-v.y),visitor:v,box:{x:v.x,y:v.y,w:0,h:0}});
+    }
+    for(const person of state.staff||[]){
+      const pose=staffPose(person,state);
+      if(pose && camera(pose.x,pose.y).z>.14)objects.push({person,pose,box:{x:pose.x,y:pose.y,w:0,h:0},dist:Math.hypot(cam.x-pose.x,cam.y-pose.y)});
     }
     const shu=residentShu(state,now);
     if(shu && camera(shu.position.x,shu.position.y).z>.14){
-      objects.push({dist:Math.hypot(cam.x-shu.position.x,cam.y-shu.position.y),shu});
+      objects.push({dist:Math.hypot(cam.x-shu.position.x,cam.y-shu.position.y),shu,box:{...shu.position,w:0,h:0}});
     }
-    objects.sort((a,b)=>b.dist-a.dist);
-    for(const o of objects){
-      if(o.entity){drawBlock(o.entity,state.items);continue;}
+    drawnObjects=staffDepthOrder(objects,cam);
+    for(const o of drawnObjects)drawObject(o,state);
+    drawAmbientLight(g,state,0,0,w,h);
+  }
+  function drawObject(o,state){
+      if(o.entity){drawBlock(o.entity,state.items,o.group);return;}
       if(o.shu){
         const dog=o.shu,{x,y}=dog.position;
         const distance=Math.max(.001,Math.hypot(cam.x-x,cam.y-y));
@@ -674,16 +723,21 @@ export function createWalk(canvas,{getState,onExit}) {
         const toward=dog.dx*toViewerX+dog.dy*toViewerY;
         const image=shuSprite(dog,sideways,toward);
         billboard(x,y,.62,.62*image.width/image.height,image);
-        continue;
+        return;
       }
-      const v=o.visitor;
-      if(o.dist<=VISITOR_FADE_NEAR)continue;
+      const v=o.visitor||o.person.work;
+      if(!o.person && o.dist<=VISITOR_FADE_NEAR)return;
       const fx=v.direction==='east'?1:v.direction==='west'?-1:0;
       const fy=v.direction==='south'?1:v.direction==='north'?-1:0;
-      const dx=cam.x-v.x,dy=cam.y-v.y;
+      const position=o.pose||v,dx=cam.x-position.x,dy=cam.y-position.y;
       const behind=(dx*fx+dy*fy)<-.35*Math.hypot(dx,dy);
       const left=fx*rightX+fy*rightY<0;
       const face=behind?(left?'backLeft':'back'):(left?'left':'right');
+      if(o.person){
+        const image=staffSprite(o.person,v.action,o.pose.frame,face),height=1.59;
+        o.image=image;o.rect=billboard(position.x,position.y,height,height*image.width/image.height,image);
+        return;
+      }
       const step=(v.phase==='watch'||v.phase==='using')?0:Math.floor((v.gait||0)*6)%4;
       const sprite=visitorSprite(v,step,face), height=sprite.child?1.12:1.52;
       const fade=Math.min(1,(o.dist-VISITOR_FADE_NEAR)/(VISITOR_FADE_FAR-VISITOR_FADE_NEAR));
@@ -691,8 +745,25 @@ export function createWalk(canvas,{getState,onExit}) {
       g.globalAlpha*=fade*fade*(3-2*fade);
       billboard(v.x,v.y,height,height*sprite.image.width/sprite.image.height,sprite.image);
       g.restore();
-    }
-    drawAmbientLight(g,state,0,0,w,h);
+  }
+  // Test a single pixel against the same painted objects, front to back, only on
+  // taps over a worker. A foreground shelf, tank or visitor covers only its ink.
+  const probe=surface(1,1).getContext('2d',{willReadFrequently:true});
+  function pickStaff(point){
+    const target={x:Math.floor(point.x*w/canvas.clientWidth),y:Math.floor(point.y*h/canvas.clientHeight)};
+    const touches=o=>o.person && o.rect && staffPixel(o.image,o.rect,target);
+    if(!drawnObjects.some(touches))return;
+    const previous=g;let person=null;
+    try{
+      g=probe;g.save();g.translate(-target.x,-target.y);g.imageSmoothingEnabled=false;
+      for(let i=drawnObjects.length-1;i>=0;i--){
+        const obj=drawnObjects[i];
+        if(obj.person){if(touches(obj)){person=obj.person;break;}continue;}
+        g.clearRect(target.x,target.y,1,1);drawObject(obj,getState());
+        if(g.getImageData(0,0,1,1).data[3]>128)break;
+      }
+    }finally{probe.restore();g=previous;}
+    if(person)onStaff?.(person.id);
   }
   function setStick(ev){
     const point=pointerInElement(pad,ev),rad=pad.offsetWidth*.5;
@@ -700,33 +771,42 @@ export function createWalk(canvas,{getState,onExit}) {
     const d=Math.max(1,Math.hypot(x,y));x/=d;y/=d;stick.x=x;stick.y=y;
     knob.style.left=(50+x*27)+'%';knob.style.top=(50+y*27)+'%';
   }
-  function downPad(ev){if(padId!==null)return;ev.preventDefault();padId=ev.pointerId;pad.setPointerCapture(padId);setStick(ev);}
+  function downPad(ev){if(padId!==null||isStaffPanelOpen())return;ev.preventDefault();padId=ev.pointerId;pad.setPointerCapture(padId);setStick(ev);}
   function movePad(ev){if(padId===ev.pointerId){ev.preventDefault();setStick(ev);}}
   function upPad(ev){if(ev.pointerId!==padId)return;padId=null;stick.x=stick.y=0;knob.style.left=knob.style.top='50%';}
+  let lookStart=null;
   function downLook(ev){
-    if(!active||lookId!==null)return;
+    if(!active||lookId!==null||isStaffPanelOpen()||ev.button!==0)return;
     ev.preventDefault();lookId=ev.pointerId;
-    const point=pointerInElement(canvas,ev);lookX=point.x;lookY=point.y;
+    const point=pointerInElement(canvas,ev);lookStart=point;lookX=point.x;lookY=point.y;
     canvas.setPointerCapture(lookId);
   }
   function moveLook(ev){
     if(!active||ev.pointerId!==lookId)return;
     const point=pointerInElement(canvas,ev);
+    if(lookStart && Math.hypot(lookStart.x-point.x,lookStart.y-point.y)>5)lookStart=null;
     const gain=1.95/Math.max(200,canvas.clientWidth);
     const p=getState().player;p.angle=(p.angle+(point.x-lookX)*gain*2.4)%TAU;
     pitch=Math.max(-.26,Math.min(.26,pitch+(point.y-lookY)*.49/Math.max(100,canvas.clientHeight)));
     lookX=point.x;lookY=point.y;ev.preventDefault();
   }
-  function upLook(ev){if(ev.pointerId===lookId)lookId=null;}
+  function upLook(ev){
+    if(ev.pointerId!==lookId)return;
+    const start=lookStart;lookId=null;lookStart=null;
+    if(ev.type!=='pointerup'||!start||padId!==null||isStaffPanelOpen())return;
+    const end=pointerInElement(canvas,ev);
+    if(Math.hypot(start.x-end.x,start.y-end.y)<=5)pickStaff(end);
+  }
   function keyDown(ev){
     const allowed=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+    if(isStaffPanelOpen())return;
     if(ev.code==='Escape'&&active){ev.preventDefault();onExit?.();return;}
     if(active&&allowed.includes(ev.code)){ev.preventDefault();keys.add(ev.code);}
   }
   function keyUp(ev){keys.delete(ev.code);}
   function resetInput(){
     releasePointer(pad,padId);releasePointer(canvas,lookId);
-    padId=lookId=null;keys.clear();stick.x=stick.y=0;
+    padId=lookId=null;lookStart=null;keys.clear();stick.x=stick.y=0;
     knob.style.left=knob.style.top='50%';
   }
   let events=null;
@@ -746,6 +826,7 @@ export function createWalk(canvas,{getState,onExit}) {
     pad.addEventListener('pointerup',upPad,o);pad.addEventListener('pointercancel',upPad,o);
     pad.addEventListener('lostpointercapture',upPad,o);
     canvas.addEventListener('pointerdown',downLook,o);canvas.addEventListener('pointermove',moveLook,o);
+    canvas.addEventListener('touchend',ev=>ev.preventDefault(),{...o,passive:false});
     canvas.addEventListener('pointerup',upLook,o);canvas.addEventListener('pointercancel',upLook,o);
     canvas.addEventListener('lostpointercapture',upLook,o);
     window.addEventListener('keydown',keyDown,o);window.addEventListener('keyup',keyUp,o);window.addEventListener('blur',resetInput,o);

@@ -201,7 +201,7 @@ export const amenityPaints = {
   fishMarquee: (g,w,h,f) => marquee(g,w,h,f,violet,mint,'FISH'),
 };
 
-export function buildAmenity(type, part) {
+export function buildAmenity(type, part, next=()=>{}) {
   if (type === 'arcade') {
     // Two freestanding machines and a redemption counter leave a clear space between them.
     part(.045,.055,0,.31,.33,.50,'craneBase');
@@ -209,6 +209,7 @@ export function buildAmenity(type, part) {
     part(.038,.049,1.42,.324,.318,.19,'craneMarquee');
     part(.055,.35,.47,.29,.10,.08,'controller');
 
+    next();
     part(.647,.085,0,.30,.34,.53,'cabinetShell');
     part(.663,.095,.53,.268,.25,.38,'cabinetShell');
     part(.635,.30,.82,.323,.15,.10,'controller');
@@ -216,10 +217,12 @@ export function buildAmenity(type, part) {
     part(.685,.352,.99,.045,.055,.054,'craneBase');
     part(.650,.07,.91,.30,.24,.63,'fishingScreen');
     part(.641,.065,1.54,.32,.27,.18,'fishMarquee');
+    next();
     part(.746,.53,0,.10,.13,.04,'plinth');
     part(.78,.562,.04,.033,.06,.22,'tillBase');
     part(.721,.508,.26,.15,.17,.085,'arcadeSeat');
 
+    next();
     part(.35,.77,0,.33,.18,.61,'prizeDesk');
     part(.34,.76,.61,.35,.20,.065,'marble');
     part(.395,.818,.675,.084,.076,.047,'tillBase');

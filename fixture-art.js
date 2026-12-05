@@ -14,7 +14,8 @@ const specs = {
 };
 export const fixtureKinds = Object.keys(specs);
 export const fixtureArtKeys = fixtureKinds.flatMap(type => [0,1,2,3].map(r => type + '-' + r));
-export const openVenues = new Set(['shop','restaurant','arcade','toilet']);
+export const staffedFixtures = new Set(['counter','shop','restaurant','arcade']);
+export const openVenues = new Set(['counter','shop','restaurant','arcade','toilet']);
 
 const cachedGeometry=new Map(), cachedSprites=new Map(), cachedFaces=new Map(), textures=new Map();
 const surface=(w,h)=>{const c=document.createElement('canvas'); c.width=w;c.height=h;return c;};
@@ -119,14 +120,17 @@ const paints = {
 function components(type){
   // Horizontal quantities are fractions of the footprint, vertical quantities are absolute metres.
   const all=[],size=specs[type];
+  let group=0;
+  const nextFurniture=()=>{group++;};
   function part(x,y,z,w,d,h,painter){
+    if(type==='counter'){y=.48+.52*y;d*=.52;}
     const faces={}; const ww=size.w*w,dd=size.d*d;
     for(const face of ['front','back','side','top']){
       const tw=Math.max(9,Math.round((face==='side'?dd:ww)*58));
       const th=Math.max(5,Math.round((face==='top'?dd:h)*55));
       faces[face]=material(painter,face,tw,th,paints[painter]);
     }
-    all.push({x:x*size.w,y:y*size.d,z,w:ww,d:dd,h,faces});
+    all.push({x:x*size.w,y:y*size.d,z,w:ww,d:dd,h,faces,group});
   }
   if(type==='counter'){
     part(.035,.11,0,.93,.78,.10,'plinth');part(.03,.07,.10,.94,.85,.69,'counterBody');
@@ -141,9 +145,9 @@ function components(type){
     part(.08,.10,0,.84,.80,.10,'plinth');part(.05,.06,.10,.90,.88,1.48,'vendingBody');
     part(.04,.05,1.58,.92,.89,.06,'roof');
   }else if(type==='shop'||type==='restaurant'){
-    buildMarket(type,part);
+    buildMarket(type,part,nextFurniture);
   }else{
-    buildAmenity(type,part);
+    buildAmenity(type,part,nextFurniture);
   }return all;
 }
 export function fixtureGeometry(type){
@@ -213,13 +217,29 @@ function corners(p){
 function turn(x,y,r,s){
   return r===1?[s.d-y,x]:r===2?[s.w-x,s.d-y]:r===3?[y,s.w-x]:[x,y];
 }
+// Floor bounds of each physical piece of furniture, in the installed orientation.
+const furnitureBoundsCache = new Map();
+export function furnitureBounds(type, rotation) {
+  const key=type+'-'+rotation;
+  if(furnitureBoundsCache.has(key))return furnitureBoundsCache.get(key);
+  const groups=[];
+  for(const part of fixtureGeometry(type)){
+    const points=corners(part).map(([x,y])=>turn(x,y,rotation,specs[type]));
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+    const box=groups[part.group]??={x:Infinity,y:Infinity,right:-Infinity,bottom:-Infinity};
+    box.x=Math.min(box.x,...xs);box.y=Math.min(box.y,...ys);
+    box.right=Math.max(box.right,...xs);box.bottom=Math.max(box.bottom,...ys);
+  }
+  const result=groups.map(b=>({x:b.x,y:b.y,w:b.right-b.x,h:b.bottom-b.y}));
+  furnitureBoundsCache.set(key,result);return result;
+}
 const faceName=['back','side','front','side'];
-export function fixtureProjection(type,rotation=0){
+export function fixtureProjection(type,rotation=0,group=null){
   const s=specs[type];if(!s)return null;
-  const r=((rotation%4)+4)%4,key=type+'-'+r;if(cachedSprites.has(key))return cachedSprites.get(key);
+  const r=((rotation%4)+4)%4,key=type+'-'+r+'-'+group;if(cachedSprites.has(key))return cachedSprites.get(key);
   const step=type==='trash'||type==='vending'?77:54, rise=step*.98,slope=step*15/36;
   const coords=(x,y,z)=>{const [a,b]=turn(x,y,r,s);return [(a-b)*step,(a+b)*slope-z*rise];};
-  const geometry=fixtureGeometry(type),all=[];
+  const parts=fixtureGeometry(type),geometry=group===null?parts:parts.filter(p=>p.group===group),all=[];
   for(const p of geometry)for(const [x,y]of corners(p)){all.push(coords(x,y,p.z),coords(x,y,p.z+p.h));}
   const minX=Math.floor(Math.min(...all.map(p=>p[0])))-1,minY=Math.floor(Math.min(...all.map(p=>p[1])))-1;
   const maxX=Math.ceil(Math.max(...all.map(p=>p[0])))+1,maxY=Math.ceil(Math.max(...all.map(p=>p[1])))+1;
@@ -234,8 +254,9 @@ export function fixtureProjection(type,rotation=0){
     }
   }
   const far = 10000;
-  const parts=fixtureDrawOrder(type,(r<2?1:-1)*far,(r===0||r===3?1:-1)*far,far*2*slope/rise);
-  for(const p of parts){
+  const ordered=fixtureDrawOrder(type,(r<2?1:-1)*far,(r===0||r===3?1:-1)*far,far*2*slope/rise);
+  for(const p of ordered){
+    if(group!==null && p.group!==group)continue;
     const cs=corners(p),z=p.z,top=z+p.h;
     for(let i=0;i<4;i++){
       const a=cs[i],b=cs[(i+1)%4],va=turn(...a,r,s),vb=turn(...b,r,s);

@@ -184,7 +184,7 @@ export const marketPaints={
   glazed,pantry,pass,rangeTop,stockpot,menu,diningWood,chairPad,tableTop
 };
 
-function buildGift(part){
+function buildGift(part,next){
   // A stocked double-sided display, including shelves that project beyond its backboard.
   part(.078,.041,0,.84,.20,.13,'shelfWood');
   part(.078,.041,.13,.84,.20,.053,'shelfWood');
@@ -196,6 +196,7 @@ function buildGift(part){
   part(.24,.095,1.419,.51,.082,.235,'giftCrest');
 
   // The till and wrapping station stand opposite the shelving, leaving a clerk-sized opening.
+  next();
   part(.13,.725,0,.73,.21,.59,'counterTimber');
   part(.105,.705,.59,.78,.25,.076,'shelfWood');
   part(.19,.755,.666,.17,.14,.06,'tillBase');
@@ -209,7 +210,7 @@ function diningChair(part,x,y,backToRoom){
   part(x,y,.29,.16,.18,.08,'chairPad');
   part(x+.008,backToRoom?y:y+.16,.37,.144,.026,.27,'diningWood');
 }
-function buildCafe(part){
+function buildCafe(part,next){
   // Rear prep range and menu, front serving pass. No countertop crosses the cook's standing area.
   part(.035,.046,0,.48,.21,.64,'pantry');
   part(.025,.038,.64,.50,.235,.065,'marble');
@@ -220,17 +221,21 @@ function buildCafe(part){
   part(.326,.061,.705,.025,.045,.33,'diningWood');
   part(.475,.061,.705,.025,.045,.33,'diningWood');
   part(.302,.057,1.015,.218,.057,.38,'menu');
+  next();
   part(.045,.737,0,.47,.195,.58,'pass');
   part(.027,.716,.58,.505,.24,.077,'marble');
   for(const x of [.075,.209])part(x,.766,.657,.096,.129,.06,'bowl');
 
   // Two seats, shared table and curry plates make the dining area visible in plan and elevation.
+  next();
   diningChair(part,.736,.095,true);
+  next();
   diningChair(part,.736,.748,false);
+  next();
   part(.776,.456,0,.092,.10,.46,'diningWood');
   part(.638,.345,.46,.355,.308,.084,'tableTop');
 }
-export function buildMarket(type,part){
-  if(type==='shop')buildGift(part);
-  else if(type==='restaurant')buildCafe(part);
+export function buildMarket(type,part,next=()=>{}){
+  if(type==='shop')buildGift(part,next);
+  else if(type==='restaurant')buildCafe(part,next);
 }

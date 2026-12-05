@@ -3,9 +3,13 @@ import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadi
 import { isCreator } from './modes.js';
 import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
 import { monthlyCommerce, getFacilitySales } from './commercial-ledger.js';
-import { BUILD_CATEGORIES, BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, normalizeDoorStyle } from './economy.js';
+import { BUILD_CATEGORIES, BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, STAFF_SALARIES, normalizeDoorStyle } from './economy.js';
 import { livestockOffers, buyLivestock, MAX_ORDER } from './livestock.js';
 import { staffControls, financeControls, handleOperation } from './operations.js';
+import { eligibleStaffFacility, staffAssignment, setStaffAssignment } from './staff-assignments.js';
+import { syncStaffWork } from './staff-work.js';
+import { staffSprite } from './staff-art.js';
+import { staffPose } from './staff-display.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
 import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
@@ -71,6 +75,7 @@ let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displayS
 let buildCategory = 'all';
 const facilityCategories={all:'すべて',tanks:'水槽',shops:'店舗',interior:'内装・設備'};
 let facilityCategory='all', facilityScroll=0, detailFromFacilities=false;
+let staffId=null, staffReturnPage='';
 let commerceTab='sales';
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
@@ -165,7 +170,7 @@ function storeGame(announce=false) {
 function showMap(state){
   $('closure-screen').hidden=true;$('aquarium').inert=false;
   buildCategory='all';
-  game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
+  game=state;syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();scene.resetCamera?.();resumeSetup();setHud();
   facilityCategory='all';facilityScroll=0;
@@ -204,6 +209,10 @@ function startNewMap(name){
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
 function dismissPanel(){
   const previous=page;
+  if(previous==='staff-person'){
+    if(staffReturnPage){page=staffReturnPage;renderPanel();return;}
+    closePanel();return;
+  }
   if(detailFromFacilities){
     if(previous==='detail'){backToFacilities();return;}
     if(['fish','upgrade','commerce-staff'].includes(previous)){select(view.selectedId,true);return;}
@@ -249,10 +258,47 @@ function showVisitor(id){
   if(!v){closePanel();return;}
   view.selectedId=null;visitorNote=v.thought||'どの水槽から見ようかな。';page='visitor';renderPanel();
 }
+function showStaff(id){
+  if(!game.staff.some(person=>person.id===id))return;
+  staffReturnPage=page==='commerce-staff'||page==='staff'?page:'';
+  if(!staffReturnPage)view.selectedId=null;
+  staffId=id;page='staff-person';renderPanel();
+}
+const workLabels={
+  idle:'待機中', walk:'移動中', ticket:'受付で発券中', register:'レジで接客中', restock:'商品を補充中',
+  cook:'厨房で調理中', serve:'料理を提供中', feed:'水槽で給餌中', test:'水質を確認中', observe:'生体を観察中'
+};
+const staffFacilityName=e=>equipmentName(e)+' '+locationLabel(e);
+function staffPanel(person){
+  const choices=game.items.filter(e=>eligibleStaffFacility(person,e));
+  const options=choices.map(e=>'<option value="'+esc(e.id)+'"'+(person.assignmentId===e.id?' selected':'')+'>'+esc(staffFacilityName(e))+'</option>').join('');
+  const salary=isCreator(game)?0:person.salary??STAFF_SALARIES[person.role]??200000;
+  return title(esc(person.name),'<div class="staff-profile"><canvas id="staff-portrait" width="40" height="52" aria-hidden="true"></canvas>'+
+    '<div>'+row('職種',esc(person.role))+row('現在の業務','<span id="staff-task"></span>')+'</div></div>'+
+    row('担当施設','<span id="staff-target"></span>')+
+    '<label class="staff-assignment">配置先を選ぶ<select id="staff-assignment"><option value="">自動配置</option>'+options+'</select></label>'+
+    (person.role==='飼育員'?'<p class="note">給餌・水質確認・観察は巡回時の演出だよ。動作による生体や水質への効果は未実装だよ。</p>':'')+
+    '<details class="staff-contract"><summary>雇用情報</summary>'+row('月給',yen(salary))+
+    '<button type="button" class="btn danger" data-operation="release" data-value="'+esc(person.id)+'">雇用を終了する</button></details>');
+}
+function refreshStaffPanel(){
+  const person=game.staff.find(s=>s.id===staffId);
+  if(!person){dismissPanel();return;}
+  const action=person.work?.action||'idle';
+  const target=item(person.assignmentId)||item(person.work?.facilityId)||staffAssignment(game,person);
+  $('staff-task').textContent=workLabels[action]||workLabels.idle;
+  $('staff-target').textContent=target?staffFacilityName(target):'担当待ち';
+  const portrait=$('staff-portrait');
+  const g=portrait.getContext('2d');
+  const frame=staffPose(person,game)?.frame||0;
+  g.clearRect(0,0,portrait.width,portrait.height);
+  g.drawImage(staffSprite(person,action,frame,'right'),0,0,portrait.width,portrait.height);
+}
 function overlapPanel(){
   return overlapChoices.map((choice,i)=>{
     const e=choice.type==='item' && item(choice.id);
-    const label=e?equipmentName(e):choice.type==='advisor'?'シュウ':'来館者';
+    const person=choice.type==='staff' && game.staff.find(s=>s.id===choice.id);
+    const label=person?person.name+' · '+person.role:e?equipmentName(e):choice.type==='advisor'?'シュウ':'来館者';
     const position=e?'（'+(e.x+1)+', '+(e.y+1)+'）':'';
     return btn('pick-overlap',esc(label+position),'','data-index="'+i+'"');
   }).join('');
@@ -273,21 +319,22 @@ const scene=createScene($('world'),{
     if(page==='single-placement' || !d?.mountOnly || !wall || wall.type!=='wallTile' || !wall.edge)return;
     previewPiece(d,{...d,x:wall.x,y:wall.y,rot:wall.rot});
   },
-  onVisitor:showVisitor,
+  onVisitor:showVisitor,onStaff:showStaff,
   onZoom:z=>{view.zoom=Math.min(1.8,Math.max(.7,z));}
 });
-const walk=createWalk($('walk-canvas'),{getState:()=>game,onExit:()=>exitWalk()});
+const walk=createWalk($('walk-canvas'),{getState:()=>game,onStaff:showStaff,isStaffPanelOpen:()=>page==='staff-person',onExit:()=>exitWalk()});
 function enterWalk(){
   if(!slot || walking || (!isCreator(game) && game.setupStage!=='ready'))return;suspendDraft();closePanel();skipTarget=null;walking=true;$('walk-layer').hidden=false;
   document.body.classList.add('is-walking');walk.enter();navState();
 }
 function exitWalk(restorePlan=true){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');
+  if(page==='staff-person')closePanel();
   if(!(restorePlan && resumeDraft()) && game.setupStage!=='ready')resumeSetup();
   navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff','staff-person':'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
   const customName=playableSlot(slot) && game.aquariumName;
   const headerName=customName || '潮音水族館';
   $('venue-title').textContent=headerName;
@@ -436,7 +483,7 @@ function refreshCommercePanel(){
 }
 function applyCommerceChange(error,message){
   if(error){toast(error);return;}
-  storeGame();setHud();refreshCommercePanel();toast(message);
+  syncStaffWork(game);storeGame();setHud();refreshCommercePanel();toast(message);
 }
 function detail(e){
   const c=CATALOG[e.type];
@@ -767,7 +814,7 @@ function dayForm(){
 function renderPanel(){
   const p=$('panel');
   if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body').scrollTop;
-  if(!['detail','fish','upgrade','commerce-staff'].includes(page))detailFromFacilities=false;
+  if(!['detail','fish','upgrade','commerce-staff','staff-person'].includes(page))detailFromFacilities=false;
   p.dataset.page=page;p.hidden=!page;navState();
   $('draftbar').querySelector('[data-action=door-styles]')?.setAttribute('aria-expanded',String(page==='door-styles'));
   if(!page){p.replaceChildren();return;}
@@ -810,6 +857,7 @@ function renderPanel(){
   else if(page==='facilities')html=facilitiesPanel();
   else if(page==='commerce-staff' && selected())html=title('スタッフ',staffControls(game),'detail');
   else if(page==='staff')html=title('スタッフ',staffControls(game));
+  else if(page==='staff-person' && game.staff.some(s=>s.id===staffId))html=staffPanel(game.staff.find(s=>s.id===staffId));
   else if(page==='finance')html=isCreator(game)?title('制作設定',creatorPanel()):title('経営',finances());
   else if(page==='maps')html=title('セーブデータを選ぶ',mapChoices());
   else if(page==='restart'){
@@ -833,6 +881,11 @@ function renderPanel(){
   else if(page==='load')html=title('セーブを読み込む','<p class="note">このブラウザに保存した館内と日時に戻る。</p><div class="actions">'+btn('do-load','読み込む','primary')+btn('finance','取消')+'</div>');
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
   if(page==='facilities')p.querySelector('.panel-body').scrollTop=facilityScroll;
+  if(page==='staff-person')refreshStaffPanel();
+  if(page==='staff'||page==='commerce-staff'){
+    const portraits=p.querySelectorAll('.staff-entry canvas');
+    game.staff.forEach((person,i)=>portraits[i].getContext('2d').drawImage(staffSprite(person,'idle',0,'front'),0,0));
+  }
 }
 function canSwitchPlacement(d){return d?.kind==='new' && game.setupStage==='ready' && BUILD_TYPES.includes(d.type);}
 function isRepeatTool(d){return canSwitchPlacement(d) && !d.single;}
@@ -1062,12 +1115,12 @@ function submitDraft(){
     const error=commitBatch(game,view.batchDrafts);
     if(error){toast(error);draftKey='';renderDraft();return;}
     view.batchDrafts=[];showLastBatchDraft();
-    syncVisitorRoutes(game);setHud();storeGame();
+    syncVisitorRoutes(game);syncStaffWork(game);setHud();storeGame();
     const name=isJoint(d.type)?'ジョイント水槽':equipmentName(d);
     toast(name+'を'+count+'個設置したよ');return;
   }
   const wasFirstGate=game.setupStage==='entrance';const err=commitBuild(game,d);if(err){toast(err);renderDraft();return;}
-  syncVisitorRoutes(game);clearDraft();closePanel();setHud();storeGame();
+  syncVisitorRoutes(game);syncStaffWork(game);clearDraft();closePanel();setHud();storeGame();
   if(wasFirstGate){buildTab='catalog';setPage('build');toast('入場ドアを設置したよ。自由建築を始めよう');return;}
   toast(d.kind==='detach'?'壁を残して、水槽をストックに移したよ':d.kind==='remove'?'設備をストックに移したよ':d.kind==='move'?'配置を更新したよ':'設備を設置したよ');
 }
@@ -1146,7 +1199,7 @@ function doAction(action,b){
       if(page!=='expand')break;
       const err=expandLand(game,expansionLevel);
       if(err){toast(err);break;}
-      syncVisitorRoutes(game);scene.resetCamera?.();storeGame();setHud();setPage('build');
+      syncVisitorRoutes(game);syncStaffWork(game);scene.resetCamera?.();storeGame();setHud();setPage('build');
       const {w,h}=landBounds(game);toast('敷地が '+w+' × '+h+' マスに広がったよ');break;
     }
     case 'do-sell':{
@@ -1207,6 +1260,7 @@ function doAction(action,b){
       const choice=overlapChoices[Number(b.dataset.index)];
       if(choice?.type==='item')select(choice.id);
       if(choice?.type==='visitor')showVisitor(choice.id);
+      if(choice?.type==='staff')showStaff(choice.id);
       if(choice?.type==='advisor' && game.advisor?.joined)setPage('advisor');
       break;
     }
@@ -1232,9 +1286,16 @@ document.addEventListener('click',ev=>{
   if(page==='detail' && Object.hasOwn(commerceTabs,b.dataset.commerceTab)){
     commerceTab=b.dataset.commerceTab;renderPanel();return;
   }
+  if(b.dataset.staff){showStaff(b.dataset.staff);return;}
   if(b.dataset.operation){
     const message=handleOperation(game,b);
-    if(message){toast(message);storeGame();renderPanel();setHud();}
+    if(message){
+      if(b.dataset.operation==='hire'||b.dataset.operation==='release')syncStaffWork(game);
+      toast(message);storeGame();
+      if(page==='staff-person' && !game.staff.some(person=>person.id===staffId))dismissPanel();
+      else renderPanel();
+      setHud();
+    }
     return;
   }
   if(b.hasAttribute('data-speed')){
@@ -1271,6 +1332,11 @@ document.addEventListener('click',ev=>{
 document.addEventListener('input',ev=>{if(ev.target.id==='fish-quantity')updateFishQuantity(ev.target);});
 document.addEventListener('change',ev=>{
   const control=ev.target;
+  if(control.id==='staff-assignment' && page==='staff-person'){
+    const result=setStaffAssignment(game,staffId,control.value||null);
+    if(result){toast(result);renderPanel();return;}
+    syncStaffWork(game);storeGame();refreshStaffPanel();return;
+  }
   if(control.id!=='build-category' || page!=='build' || buildTab!=='catalog' ||
       !Object.hasOwn(BUILD_CATEGORIES,control.value))return;
   buildCategory=control.value;
@@ -1332,7 +1398,10 @@ document.addEventListener('submit',ev=>{
 document.addEventListener('keydown',ev=>{
   if(!$('closure-screen').hidden)return;
   if(ev.target.closest('input,select,textarea'))return;
-  if(ev.key==='Escape'){if(walking)exitWalk();else if(page)dismissPanel();else if(view.draft){clearDraft();navState();}else closePanel();}
+  if(ev.key==='Escape' && walking && page==='staff-person'){
+    ev.preventDefault();ev.stopPropagation();dismissPanel();return;
+  }
+  if(ev.key==='Escape'){if(page)dismissPanel();else if(walking)exitWalk();else if(view.draft){clearDraft();navState();}else closePanel();}
   if(ev.key==='r'||ev.key==='R')rotateDraft();
 });
 document.addEventListener('visibilitychange',()=>{
@@ -1368,6 +1437,9 @@ function frame(now){
     }
     lastPanelCheck=now;
   }
+  if(page==='staff-person' && now-lastPanelCheck>=250){
+    refreshStaffPanel();lastPanelCheck=now;
+  }
   if(page==='detail' && now-lastPanelCheck>=700){
     refreshCommercePanel();lastPanelCheck=now;
   }
@@ -1377,4 +1449,4 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 let lastDraftCheck=0,lastPanelCheck=0,lastNoticeCheck=0;
-renderPanel();renderDraft();resumeSetup();setHud();refreshNotifications(performance.now());requestAnimationFrame(frame);
+syncStaffWork(game);renderPanel();renderDraft();resumeSetup();setHud();refreshNotifications(performance.now());requestAnimationFrame(frame);

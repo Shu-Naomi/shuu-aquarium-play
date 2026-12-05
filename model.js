@@ -8,6 +8,7 @@ import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKN
 import { tankContents, transferFish } from './joint-livestock.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
 import { validCommercialLedger } from './commercial-ledger.js';
+import { restoreRosterSettings } from './staff-assignments.js';
 
 export const W = 16;
 export const H = 12;
@@ -657,6 +658,10 @@ export function commitBuild(state, draft) {
   if (draft.kind === 'remove' || draft.kind === 'detach') {
     const removed = proposal.src;
     state.reserve.push(...removed.fish);
+    for (const person of state.staff) {
+      if (person.assignmentId === removed.id) delete person.assignmentId;
+      if (person.workCue?.facilityId === removed.id) delete person.workCue;
+    }
     const stockItem = { ...removed, fish: [] };
     if (draft.kind === 'detach') {
       stockItem.id = 'eq-' + state.nextId++;
@@ -877,6 +882,7 @@ function decodeSave(raw, slot) {
     state.advisor = initialAdvisor(false, state.mapKind !== 'sample');
   }
   if (!validSave(state, slot)) return null;
+  restoreRosterSettings(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);

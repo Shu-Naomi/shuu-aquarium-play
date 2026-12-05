@@ -1,6 +1,8 @@
 import { openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
 import { isOpen } from './simulation.js';
 import { recordCommercialSale } from './commercial-ledger.js';
+import { facilityStaff, cueStaff } from './staff-assignments.js';
+import { staffStationReachable } from './staff-stations.js';
 
 // Each offer has a stable product ID independent of its fixture and selling price.
 export const PRODUCTS = Object.freeze({
@@ -48,32 +50,18 @@ export function commercialServicePoints(state, item) {
   return access.points.get(item.id);
 }
 
-function assignedStaff(state, item, role) {
-  if (!role) return null;
-  // Assign each worker to one enabled, reachable fixture, in the installed list's order.
-  const roster = state.staff.filter(person => person.role === role);
-  let assigned = 0;
-  for (const other of state.items) {
-    if (!roster[assigned]) return null;
-    if (PRODUCTS[other.type]?.role !== role || !commerceSettings(other).enabled ||
-        other.durability <= 0 || !commercialServicePoints(state, other).length) continue;
-    if (other === item) return roster[assigned];
-    assigned++;
-  }
-  return null;
-}
-
 export function commerceStatus(state, item) {
   const settings = commerceSettings(item);
   const product = settings && PRODUCTS[item.type];
   const installed = product && state.items.includes(item);
-  const staff = installed && state.mode === 'management' ? assignedStaff(state, item, product.role) : null;
+  const staff = installed && product.role && state.mode === 'management' ? facilityStaff(state, item) : null;
   let label = '営業中';
   if (state.mode !== 'management') label = 'クリエイターモード';
   else if (!installed) label = '未設置';
   else if (!settings.enabled) label = '休業設定';
   else if (item.durability <= 0) label = '故障中';
   else if (!commercialServicePoints(state, item).length) label = '利用位置へ通行不可';
+  else if (product.role && !staffStationReachable(state, item)) label = '職員用通路が塞がっている';
   else if (product.role && !staff) label = product.role + 'が未配置';
   else if (!isOpen(state)) label = '水族館は閉館中';
   else if (!settings.stock) label = '在庫切れ';
@@ -113,7 +101,8 @@ function deliveryProblem(state, item) {
   const product = PRODUCTS[item.type];
   if (!commerceSettings(item).enabled || item.durability <= 0) return '休業中の施設には納品できないよ。';
   if (!commercialServicePoints(state, item).length) return '納品場所までの通路を空けてね。';
-  if (product.role && !assignedStaff(state, item, product.role)) return product.role + 'を配置してね。';
+  if (product.role && !staffStationReachable(state, item)) return '職員がカウンターの内側に入れるように、職員用通路を空けてね。';
+  if (product.role && !facilityStaff(state, item)) return product.role + 'を配置してね。';
   return '';
 }
 
@@ -124,6 +113,7 @@ export function restockCommerce(state, id) {
   if (error) return error;
   if (commerceSettings(item).stock >= PRODUCTS[item.type].capacity) return '在庫は満杯だよ。';
   updateSettings(item, {stock:PRODUCTS[item.type].capacity, lastDeliveryDay:dayOf(state)});
+  if (PRODUCTS[item.type].role) cueStaff(state, item, 'restock');
   return '';
 }
 
@@ -133,7 +123,9 @@ export function serviceCommerceStock(state) {
   for (const item of state.items) {
     const settings = commerceSettings(item);
     if (!settings?.autoRestock || settings.lastDeliveryDay === day || deliveryProblem(state, item)) continue;
-    updateSettings(item, {stock:PRODUCTS[item.type].capacity, lastDeliveryDay:day});
+    const product = PRODUCTS[item.type];
+    updateSettings(item, {stock:product.capacity, lastDeliveryDay:day});
+    if (product.role && settings.stock < product.capacity) cueStaff(state, item, 'restock');
   }
 }
 
@@ -148,5 +140,6 @@ export function purchaseAtFacility(state, item, visitor) {
   recordCommercialSale(state, item, settings.price, product.cost);
   updateSettings(item, {stock:settings.stock - 1});
   visitor.commercePurchases = [...purchases, item.type];
+  if (product.role) cueStaff(state, item, item.type === 'restaurant' ? 'serve' : 'register');
   return true;
 }

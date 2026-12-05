@@ -54,7 +54,8 @@ export function hireStaff(state, role) {
   if (!canOperate(state)) return '営業の準備を確認してね。';
   if (!Object.hasOwn(STAFF_SALARIES, role)) return '募集する職種を選んでね。';
   const staff = state.staff;
-  let serial = state.nextStaffId ?? 1;
+  let serial = Number.isSafeInteger(state.nextStaffId) && state.nextStaffId > 0 &&
+    state.nextStaffId < Number.MAX_SAFE_INTEGER - staff.length - 1 ? state.nextStaffId : 1;
   while (staff.some(person => person.id === 'staff-' + serial)) serial++;
   const name = STAFF_NAMES[(serial - 1) % STAFF_NAMES.length];
   staff.push({ id: 'staff-' + serial, name, role, salary: isCreator(state) ? 0 : STAFF_SALARIES[role] });
@@ -83,10 +84,9 @@ export function staffControls(state) {
   const staff = state.staff;
   let body = row('在籍スタッフ', staff.length + ' 人') + row('月間予定給与', money(monthlyPayroll(state)));
   for (const person of staff) {
-    const name = escapeText(person.name);
-    body += '<details><summary class="btn">' + escapeText(person.role) + '　' + name + '</summary>' +
-      row('月給', money(person.salary ?? STAFF_SALARIES[person.role] ?? 200000)) +
-      '<div class="actions">' + button('release', person.id, name + 'の雇用を終了する', !canOperate(state)) + '</div></details>';
+    body += '<button type="button" class="btn staff-entry" data-staff="'+escapeText(person.id)+'">'+
+      '<canvas width="40" height="52" aria-hidden="true"></canvas>'+
+      '<strong>'+escapeText(person.name)+'</strong><span>'+escapeText(person.role)+'</span></button>';
   }
   body += '<div class="section-title">採用</div>';
   for (const [role, wage] of Object.entries(STAFF_SALARIES)) {

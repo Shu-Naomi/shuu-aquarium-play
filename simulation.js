@@ -7,6 +7,8 @@ import { isCreator } from './modes.js';
 import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 import { monthlyCommerce } from './commercial-ledger.js';
 import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
+import { cueStaff, facilityStaff, staffAssignments } from './staff-assignments.js';
+import { staffAtPost, stepStaffWork } from './staff-work.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -295,6 +297,13 @@ function beginUsing(state, v) {
   const item = state.items.find(entry => entry.id === v.targetId);
   if (item && Object.hasOwn(PRODUCTS, item.type)) {
     const status = commerceStatus(state, item);
+    if (status.open && status.staff && !staffAtPost(status.staff,item)) {
+      // An employee en route can serve shortly. If a build has stranded
+      // the actual employee on a different island, the guest continues on.
+      const w=status.staff.work;
+      if (w?.facilityId===item.id && !w.post && w.layout===state.layoutVersion) resumeExhibits(state,v);
+      return;
+    }
     if (status.open && shoppingInterest(state, v, item, status) > 0 && purchaseAtFacility(state, item, v)) {
       v.phase = 'using';
       const visit = BUSINESS_VISITS[item.type];
@@ -383,16 +392,26 @@ function faceExhibit(v, tank) {
 }
 
 function routeToReception(state, v) {
-  const {door, inside, deskPoint} = openingAccess(state);
+  const {door, inside, counter, deskPoint} = openingAccess(state);
   if (isCreator(state)) return !!door && route(state, v, inside);
   if (!door || !deskPoint) return false;
-  if (!sameCell(foot(v), door)) return route(state, v, deskPoint);
-  if (!route(state, v, inside)) return false;
-  const toDesk = visitorRoute(state, {x: inside.x + .5, y: inside.y + .5}, deskPoint);
-  if (!toDesk) return false;
-  v.path.push(...toDesk);
-  v.destination = deskPoint;
-  return true;
+  const atGate=sameCell(foot(v),door);
+  if (atGate && !route(state,v,inside)) return false;
+  const from=atGate?{x:inside.x+.5,y:inside.y+.5}:v;
+  const staffed=[...staffAssignments(state).values()].filter(item=>item.type==='counter');
+  const desks=staffed.map((_,i)=>staffed[(v.id+i)%staffed.length]);
+  if (!desks.includes(counter)) desks.push(counter); // Self-service remains available.
+  for (const item of desks) {
+    for (const point of usePositions(state,item)) {
+      const toDesk=visitorRoute(state,from,point);
+      if (!toDesk) continue;
+      v.path=atGate?[...v.path,...toDesk]:toDesk;
+      v.destination=point;
+      v.receptionId=item.id;
+      return true;
+    }
+  }
+  return false;
 }
 
 function admit(state, skin) {
@@ -414,6 +433,9 @@ function admit(state, skin) {
 
 function payAtReception(state, v) {
   if (!isCreator(state)) {
+    const counter=state.items.find(e=>e.id===v.receptionId) ?? openingAccess(state).counter;
+    if (staffAtPost(facilityStaff(state,counter),counter)) cueStaff(state,counter,'ticket');
+    delete v.receptionId;
     state.cash += v.ticket;
     state.revenue += v.ticket;
     state.profit += v.ticket;
@@ -654,6 +676,7 @@ function tick(state) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));
   }
+  stepStaffWork(state);
   if (creator && state.visitors.length !== state.creatorSettings.visitors) syncCreatorVisitors(state);
   if (state.minute >= state.nextIncidentMinute) return inspectEquipment(state);
   return report;

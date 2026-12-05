@@ -1,3 +1,5 @@
+import { staffSprite } from './staff-art.js';
+import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, usePositions, directorFits, rotatedSize, validateBuild } from './model.js';
 import { fishFrame, visitorSprite } from './life-art.js';
@@ -5,7 +7,7 @@ import { residentShu, shuSprite } from './shu.js';
 import { edgeBounds, isEdgeWall, wallLine } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture, wallProjection } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
-import { fixtureKinds, fixtureSprite, fixtureProjection, openVenues } from './fixture-art.js';
+import { fixtureKinds, fixtureSprite, fixtureProjection, openVenues, staffedFixtures, furnitureBounds } from './fixture-art.js';
 import { entranceSprite, hasEntranceArt } from './entrance-art.js';
 import { isJoint, jointMask, jointLinks } from './joint-tanks.js';
 import { jointSprite } from './joint-art.js';
@@ -543,6 +545,14 @@ function fetchArt() {
   }
   return {
     get revision(){return revision;},
+    furniture(type,rot,group){
+      const key=type+'-'+rot+'-furniture-'+group;
+      if(!records.has(key)){
+        const record={image:fixtureProjection(type,rot,group).image};
+        measure(record,key);records.set(key,record);
+      }
+      return records.get(key);
+    },
     get(type,rot,doorStyle,mask=0,edge){
       const key=equipmentArtKey(type,rot,doorStyle,edge)+(mask?'-ports-'+mask:'');
       if(!records.has(key)){
@@ -601,6 +611,16 @@ function visitorEntry(v,fraction,lot,turn){
   const rect={x:pt.x-sw*.5,y:pt.y-sh+2,w:sw,h:sh};
   return {v,x:x-.08,y:y-.08,w:.16,h:.16,pt,rect,image:individual.image,depth:x+y};
 }
+function staffEntry(person,state,lot,turn){
+  const pose=staffPose(person,state);if(!pose)return null;
+  const {x,y}=viewPoint(pose.x,pose.y,lot,turn),pt=project(x,y);
+  const direction=directions[(directions.indexOf(person.work.direction)+turn)&3];
+  const face={east:'right',south:'left',west:'backLeft',north:'back'}[direction];
+  const image=staffSprite(person,person.work.action,pose.frame,face);
+  const h=55,w=h*image.width/image.height;
+  return {person,pt,image,x:x-.09,y:y-.09,w:.18,h:.18,depth:x+y,
+    rect:{x:pt.x-w/2,y:pt.y-h+2,w,h}};
+}
 function bubble(g,x,y,emotion,scale){
   const text=emotion||'♪';
   g.save();g.translate(Math.round(x),Math.round(y));g.scale(scale,scale);
@@ -610,7 +630,7 @@ function bubble(g,x,y,emotion,scale){
   g.fillStyle=colors[1];g.fillRect(-9,-5,19,8);g.fillRect(-7,-7,15,12);g.fillRect(-4,4,3,2);
   g.fillStyle=text==='♥'?'#d97883':colors[2];g.textAlign='center';g.textBaseline='middle';g.font='bold 12px sans-serif';g.fillText(text,0,-.3);g.restore();
 }
-export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onZoom,onOverlap,onWallMountPick}){
+export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onStaff,onZoom,onOverlap,onWallMountPick}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let cameraTurn=0;
   let floor=null,floorKey='';
@@ -719,13 +739,28 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       if(!openVenues.has(item.type)){
         g.save();g.translate(5,3);poly(g,floorPoly(size.x+.035,size.y+.035,Math.max(.03,size.w-.07),Math.max(.03,size.h-.07)),'rgba(43,58,69,.23)');g.restore();
       }
-      entries.push({item,worldItem,rec,...size,rect:rr,depth:size.x+size.y+(size.w+size.h)/2});
+      if(staffedFixtures.has(item.type) && state.staff?.length){
+        const origin=project(item.x,item.y);
+        for(const [group,local] of furnitureBounds(item.type,item.rot).entries()){
+          const shape=fixtureProjection(item.type,item.rot,group),x=item.x+local.x,y=item.y+local.y;
+          const rect={x:origin.x+shape.left,y:origin.y+shape.top,w:shape.width,h:shape.height,
+            originY:origin.y+shape.top,spriteHeight:shape.height,view:rr.view};
+          entries.push({item,worldItem,rec:assets.furniture(item.type,item.rot,group),x,y,w:local.w,h:local.h,
+            rect,depth:x+y+(local.w+local.h)/2});
+        }
+      }else entries.push({item,worldItem,rec,...size,rect:rr,depth:size.x+size.y+(size.w+size.h)/2});
     }
     const fraction=state.speed===0?1:clamp(state.clockFraction??1,0,1);
     for(const v of state.visitors||[]){
       if(!Number.isFinite(v.x)||!Number.isFinite(v.y))continue;
       const ent=visitorEntry(v,fraction,lot,cameraTurn);if(!overlap(ent.rect,visible))continue;
       flatDisc(g,ent.pt.x,ent.pt.y+1,7.1,2.8,'rgba(37,54,68,.40)');entries.push(ent);
+    }
+    for(const person of state.staff||[]){
+      const entry=staffEntry(person,state,lot,cameraTurn);
+      if(!entry||!overlap(entry.rect,visible))continue;
+      flatDisc(g,entry.pt.x,entry.pt.y+1,7.8,2.9,'rgba(37,54,68,.40)');
+      entries.push(entry);
     }
     const shu=residentShu(state,t);
     if(shu){
@@ -767,7 +802,8 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
         if(view.idleView&&!wall)exhibitsBehind.push(a);
       }else{
         g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);
-        if(view.idleView)visitorsBehind.push(a);
+        // A counter keeps its front even with a working clerk directly behind it.
+        if(view.idleView && !a.person)visitorsBehind.push(a);
       }
     }
     drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
@@ -879,7 +915,8 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const a of frontFirst)if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}
     const hits=[];
     for(const a of frontFirst){
-      if(a.item && hitAlpha(a.rec,a.rect,w))hits.push({type:'item',id:a.item.id,wall:isEdgeWall(a.item)||a.item.type==='wall'||a.item.type==='wallTile'});
+      if(a.item && hitAlpha(a.rec,a.rect,w) && !hits.some(h=>h.type==='item' && h.id===a.item.id))hits.push({type:'item',id:a.item.id,wall:isEdgeWall(a.item)||a.item.type==='wall'||a.item.type==='wallTile'});
+      if(a.person && staffPixel(a.image,a.rect,w))hits.push({type:'staff',id:a.person.id});
       if((a.shu||a.v) && w.x>=a.rect.x+2 && w.x<=a.rect.x+a.rect.w-2 && w.y>=a.rect.y+2 && w.y<=a.rect.y+a.rect.h)
         hits.push({type:a.shu?'advisor':'visitor',id:a.v?.id});
     }
@@ -892,6 +929,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     const first=hits[0];
     if(first?.type==='item'){onPick?.(first.id);return;}
     if(first?.type==='visitor'){onVisitor?.(first.id);return;}
+    if(first?.type==='staff'){onStaff?.(first.id);return;}
     if(first?.type==='advisor'){onAdvisor?.();return;}
     onPick?.(onFloor?.id??null);
   }
