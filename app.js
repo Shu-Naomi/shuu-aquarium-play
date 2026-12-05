@@ -50,6 +50,7 @@ function protectedSlot(data){
 }
 function initialSlot(){
   const last=savedValue(SLOT_PREFIX+'active');
+  if(last==='title')return null;
   if(Object.hasOwn(mapNames,last) && inspectSlot(last).exists)return last;
   return ['player','legacy','creator','sample'].find(name=>inspectSlot(name).exists)||null;
 }
@@ -117,6 +118,40 @@ function toast(text) {
 function readCheckpoint(){
   return loadSlot(slot,'manual') || loadSlot(slot);
 }
+function beforeClosure(){
+  for(const kind of ['manual','auto']){
+    const saved=loadSlot(slot,kind);
+    if(saved && !saved.bankrupt)return saved;
+  }
+  return null;
+}
+function showClosure(){
+  if(!$('closure-screen').hidden)return;
+  game.speed=0;skipTarget=null;
+  if(walking)exitWalk();
+  clearDraft();closePanel();
+  $('closure-statement').open=false;
+  $('closure-statement').hidden=!game.monthlyReport;
+  $('closure-figures').innerHTML=game.monthlyReport?monthReport(game.monthlyReport,'closure-commerce-report'):'';
+  $('closure-recover').hidden=!beforeClosure();
+  $('aquarium').inert=true;
+  $('closure-screen').hidden=false;
+  $('closure-title').focus({preventScroll:true});
+}
+$('closure-home').addEventListener('click',()=>{
+  slot=null;pendingSlot=null;pendingManagement=null;
+  try{localStorage.setItem(SLOT_PREFIX+'active','title');}catch{}
+  showMap(createGame('management',{difficulty:'normal',advisorEnabled:false}));
+  $('panel').querySelector('[data-action=maps]')?.focus({preventScroll:true});
+});
+$('closure-recover').addEventListener('click',()=>{
+  const saved=beforeClosure();
+  if(!saved){$('closure-recover').hidden=true;$('closure-home').focus();return;}
+  saved.speed=0;
+  showMap(saved);
+  $('world').focus({preventScroll:true});
+  toast('閉館前のセーブを一時停止で再開したよ');
+});
 function storeGame(announce=false) {
   if(!slot)return true;
   if(game.bankrupt){if(announce)toast('営業終了前のセーブを保持しています');return true;}
@@ -125,6 +160,7 @@ function storeGame(announce=false) {
   return saved;
 }
 function showMap(state){
+  $('closure-screen').hidden=true;$('aquarium').inert=false;
   buildCategory='all';
   game=state;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
@@ -172,6 +208,7 @@ function clearDraft(){paintStroke=null;view.draft=null;view.batchDrafts=[];draft
 function setPage(p){clearDraft();page=p;visitorNote=null;if(!['detail','fish'].includes(p))view.selectedId=null;renderPanel();}
 function resumeSetup(checkAdvisor=true){
   if(!slot){setPage('modes');return;}
+  if(!isCreator(game) && game.bankrupt){showClosure();return;}
   if(checkAdvisor && game.advisor?.choicePending){setPage('legacy-advisor');return;}
   if(game.setupStage==='name'){setPage('name');return;}
   if(game.setupStage==='entrance')beginDraft('new','door');
@@ -594,6 +631,18 @@ function facilityReport(summary, id, current){
   }).join('');
   return '<details id="'+id+'"'+open+'><summary class="btn">施設別の成績（'+summary.facilities.length+'施設）</summary>'+entries+'</details>';
 }
+function monthReport(r,detailsId){
+  const c=r.commerce;
+  let s='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('売上',yen(r.revenue))
+    +row('入場料収入',yen(c?c.admissionRevenue:r.revenue))+row('商業施設売上',yen(c?.revenue??0))
+    +row('商品原価',yen(c?.cost??0))+row('商業粗利益',signedYen(c?c.revenue-c.cost:0))
+    +(c?facilityReport(c,detailsId,false):'')
+    +row('費用合計',yen(r.expenses))+row('月間利益',signedYen(r.profit));
+  if(r.fixedPayment)s+=row('翌月1日払いの維持費',yen(r.fixedPayment.upkeep))+row('翌月1日払いの給与',yen(r.fixedPayment.payroll));
+  if(r.loanPayment?.total)s+=row('返済元本',yen(r.loanPayment.principal))+row('支払利息',yen(r.loanPayment.interest));
+  s+=row('精算後の残高',yen(r.cash));
+  return s;
+}
 function finances(){
   const management=row('経営難易度',game.difficulty==='strict'?'厳しめ':'普通')+'<div class="actions">'+btn('notices','経営通知')
     +(game.advisor?.joined?btn('advisor','シュウに相談する（無料）'):game.advisor?.choicePending?btn('legacy-advisor','シュウの加入を選ぶ'):'')+'</div>';
@@ -616,17 +665,7 @@ function finances(){
       +row('今日までの未払い維持費・給与',yen(bill.accrued))
       +'<p class="note">維持費と給与は毎日18時の設備・人員で日割り計算するよ。見込額は今の設備・人員・借入が続く場合の金額だよ。</p>';
   }
-  if(game.monthlyReport){
-    const r=game.monthlyReport, c=r.commerce;
-    s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('売上',yen(r.revenue))
-      +row('入場料収入',yen(c?c.admissionRevenue:r.revenue))+row('商業施設売上',yen(c?.revenue??0))
-      +row('商品原価',yen(c?.cost??0))+row('商業粗利益',signedYen(c?c.revenue-c.cost:0))
-      +(c?facilityReport(c,'last-commerce-report',false):'')
-      +row('費用合計',yen(r.expenses))+row('月間利益',signedYen(r.profit));
-    if(r.fixedPayment)s+=row('翌月1日払いの維持費',yen(r.fixedPayment.upkeep))+row('翌月1日払いの給与',yen(r.fixedPayment.payroll));
-    if(r.loanPayment?.total)s+=row('返済元本',yen(r.loanPayment.principal))+row('支払利息',yen(r.loanPayment.interest));
-    s+=row('精算後の残高',yen(r.cash));
-  }
+  if(game.monthlyReport)s+=monthReport(game.monthlyReport,'last-commerce-report');
   if(game.lastEvent)s+='<p class="note">'+esc(game.lastEvent.message)+'</p>';
   s+='<div class="actions">'+(game.setupStage==='ready' && preparing()?btn('opening','営業開始の確認','primary'):game.hasOpened && openingReadiness(game)?btn('opening','営業条件を確認','primary'):'')+btn('fares','入場料を設定')+btn('skip','指定日まで進める','',preparing()?'disabled':'')+btn('save','保存')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';return s+financeControls(game);
 }
@@ -1209,6 +1248,7 @@ document.addEventListener('submit',ev=>{
   skipTarget=t;game.speed=1;closePanel();toast('指定日へ進行中 · 停止ボタンで中断できるよ');lastFrame=null;setHud();
 });
 document.addEventListener('keydown',ev=>{
+  if(!$('closure-screen').hidden)return;
   if(ev.target.closest('input,select,textarea'))return;
   if(ev.key==='Escape'){if(walking)exitWalk();else if(page)dismissPanel();else if(view.draft){clearDraft();navState();}else closePanel();}
   if(ev.key==='r'||ev.key==='R')rotateDraft();
@@ -1225,12 +1265,13 @@ function frame(now){
     const amount=skipping?Math.min(720,Math.max(0,skipTarget-game.minute-(game.clockFraction||0))):delta*timeRate(walking?'walk':'management')*game.speed;
     if(amount>0){
       const res=advance(game,amount,{stopOnEvent:skipping||game.speed>1, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});
-      if(res.event){skipTarget=null;toast(res.event);storeGame();}
+      if(res.event){skipTarget=null;if(!game.bankrupt)toast(res.event);storeGame();}
       else if(skipping && game.minute>=skipTarget){skipTarget=null;game.speed=0;storeGame();toast('指定日の午前9時に到着');}
     }
-    if(game.bankrupt){game.speed=0;skipTarget=null;setPage('finance');toast('月末の現金不足により経営を終了しました');}
+    if(game.bankrupt)showClosure();
     if(now-lastSave>=12000){storeGame();lastSave=now;}
   }
+  if(!$('closure-screen').hidden){requestAnimationFrame(frame);return;}
   if(walking)walk.draw(now);else scene.draw(now);
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
   if(now-lastNoticeCheck>=600){refreshNotifications(now);lastNoticeCheck=now;}

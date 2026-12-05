@@ -72,6 +72,22 @@
       <span class="reef right sprite icon-coral" aria-hidden="true"></span>
     </nav>
   </main>
+  <section id="closure-screen" aria-labelledby="closure-title" hidden>
+    <div class="closure-card">
+      <div class="closure-water" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="closure-copy">
+        <h1 id="closure-title" tabindex="-1">閉館 <span>— GAME OVER —</span></h1>
+        <p>経営の継続が困難となり、水族館は閉館しました。</p>
+        <p class="closure-transfer">残された生き物たちは、適切な飼育環境を備えた他の水族館へ無事に移送されました。</p>
+        <p>生き物たちの新しい暮らしは、これからも続いていきます。</p>
+        <details id="closure-statement"><summary>最終決算</summary><div id="closure-figures"></div></details>
+        <div class="closure-actions">
+          <button type="button" class="btn primary" id="closure-home">タイトルへ戻る</button>
+          <button type="button" class="btn" id="closure-recover" hidden>セーブから再開</button>
+        </div>
+      </div>
+    </div>
+  </section>
   </div>
   <script type="module" src="./display.js"></script>
   <script type="module" src="./pwa.js"></script>

@@ -642,3 +642,77 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .fish-quantity input { width:5em; min-width:0; text-align:center; }
 .fish-quantity .btn { min-width:38px; }
 .fish-moves { justify-content:flex-end; }
+
+/* The closing scene belongs to the same logical landscape space as the game. */
+#closure-screen {
+  position:absolute; inset:0; z-index:30; display:grid; overflow:auto;
+  padding:max(12px,var(--safe-top)) max(12px,var(--safe-right)) max(12px,var(--safe-bottom)) max(12px,var(--safe-left));
+  background:radial-gradient(ellipse at 50% 32%,#14364b,#081b2a 58%,#061221);
+  color:#e5eff3; text-align:center; -webkit-user-select:none; user-select:none;
+}
+.closure-card {
+  margin:auto; width:min(100%,610px); padding:clamp(16px,3cqh,28px);
+  background:linear-gradient(158deg,#193c4f,#112f45 62%,#102a40);
+  border:1px solid #466575; border-radius:10px;
+  box-shadow:inset 0 0 0 3px #173446,0 12px 40px #020e1899;
+}
+.closure-water {
+  position:relative; isolation:isolate; overflow:hidden; height:clamp(80px,18cqh,150px);
+  border:1px solid #34596a; border-radius:5px;
+  background:linear-gradient(103deg,transparent 18%,#8ad8dc0d 19%,transparent 29%,#9fd8dc0c 32%,transparent 36%,transparent 68%,#a0e2e20a 69%,transparent 76%),
+    linear-gradient(170deg,#1d5668,#18394e 48%,#102b42);
+}
+.closure-water::before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:
+    radial-gradient(circle at 8% 59%,transparent 2px,#9bd8de54 2.5px 3.5px,transparent 4px),
+    radial-gradient(circle at 11% 40%,transparent 1px,#9bd8de44 1.5px 2px,transparent 2.5px),
+    radial-gradient(circle at 55% 72%,transparent 2px,#9bd8de54 2.5px 3.5px,transparent 4px),
+    radial-gradient(circle at 57% 61%,transparent 1px,#9bd8de44 1.5px 2px,transparent 2.5px),
+    radial-gradient(circle at 89% 43%,transparent 2px,#9bd8de54 2.5px 3.5px,transparent 4px);
+}
+.closure-water i {
+  position:absolute; top:45%; left:17%; width:17%; max-width:84px; aspect-ratio:2.2;
+  color:#83b9bf;
+  background:radial-gradient(circle at 79% 48%,#183d4b 3%,transparent 4%),
+    linear-gradient(170deg,currentColor 68%,#6099a6 69%);
+  clip-path:polygon(0 23%,18% 42%,26% 34%,40% 25%,52% 24%,64% 5%,69% 28%,79% 34%,91% 43%,100% 56%,89% 65%,73% 74%,62% 76%,49% 94%,49% 77%,35% 75%,20% 63%,0 86%,5% 56%);
+}
+.closure-water i:nth-child(2) { left:49%; top:22%; width:12%; opacity:.61; }
+.closure-water i:nth-child(3) { left:63%; top:57%; width:21%; max-width:106px; color:#a4d1d0; }
+.closure-copy h1 {
+  margin:clamp(12px,2.5cqh,24px) 0 0; padding-bottom:clamp(7px,1.5cqh,12px);
+  border-bottom:1px solid #486777; color:#f3d69b; line-height:1.2; font-size:clamp(23px,3.2cqw,34px);
+}
+.closure-copy h1 span { white-space:nowrap; font-size:.72em; font-weight:600; letter-spacing:.07em; }
+.closure-copy p { margin:clamp(7px,1.8cqh,14px) 0 0; line-height:1.6; font-size:clamp(14px,1.6cqw,17px); text-wrap:balance; word-break:auto-phrase; }
+.closure-copy .closure-transfer { color:#cef1ed; font-weight:700; font-size:clamp(15px,1.9cqw,19px); }
+.closure-actions {
+  display:flex; flex-wrap:wrap; justify-content:center; gap:8px;
+  margin-top:clamp(11px,2.5cqh,20px); padding-top:clamp(10px,2cqh,16px); border-top:1px solid #486777;
+}
+.closure-actions .btn { flex:1 1 135px; min-height:42px; }
+.closure-actions .primary {
+  color:#ffdfa1; border-color:#b6985f; background:linear-gradient(#20455a,#17354b);
+}
+@container aquarium-game (min-width:480px) and (max-height:510px) {
+  .closure-card {
+    display:grid; grid-template-columns:minmax(100px,.7fr) minmax(0,1.6fr);
+    gap:clamp(16px,2.8cqw,32px); width:min(100%,800px); padding:clamp(12px,3.5cqh,19px);
+  }
+  .closure-water { height:auto; min-height:130px; }
+  .closure-water i { top:49%; left:10%; width:30%; }
+  .closure-water i:nth-child(2) { top:27%; left:39%; width:25%; }
+  .closure-water i:nth-child(3) { top:67%; left:48%; width:39%; }
+  .closure-copy h1 { margin-top:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .closure-water i { animation:closure-drift 10s ease-in-out infinite alternate; }
+  .closure-water i:nth-child(2) { animation-delay:-3s; }
+  .closure-water i:nth-child(3) { animation-delay:-6s; }
+  @keyframes closure-drift { from { transform:translateX(-5%); } to { transform:translate(8%,-5%); } }
+}
+#closure-statement { margin-top:clamp(8px,1.7cqh,14px); text-align:left; }
+#closure-statement summary { padding:5px 0; color:#c1dbe1; font-size:14px; cursor:pointer; }
+#closure-statement summary:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+#closure-figures { padding:3px 10px; background:#0d2538; border-radius:4px; }
