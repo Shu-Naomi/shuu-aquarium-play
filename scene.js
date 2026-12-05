@@ -779,23 +779,25 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     }}
     if(view.debug){g.save();g.transform(...groundTransform(lot,cameraTurn));drawDebugRoutes(g,state);g.restore();}
     if(view.draft){
-      const batchProblem=view.batchDrafts?.length ? view.batchProblem : null;
-      for(const queued of view.batchDrafts||[]){
-        if(queued.x!==view.draft.x||queued.y!==view.draft.y||queued.type!==view.draft.type||queued.rot!==view.draft.rot)drawDraft(g,state,queued,anim,previewItems,batchProblem,true);
-      }
-      drawDraft(g,state,view.draft,anim,previewItems,batchProblem);
+      const staged=view.batchDrafts;
+      if(staged?.length){
+        staged.forEach((piece,index)=>{
+          const queued=index<staged.length-1 || view.draft.x===null;
+          drawDraft(g,state,piece,anim,previewItems,view.batchProblems?.[index] || '',queued);
+        });
+      }else drawDraft(g,state,view.draft,anim,previewItems,null);
     }
     g.restore();
   }
-  function drawDraft(ctx,s,d,now,previewItems,batchProblem,queued=false){
+  function drawDraft(ctx,s,d,now,previewItems,placementProblem,queued=false){
     const original=d.id ? s.items.find(e=>e.id===d.id)||s.stock?.find(e=>e.id===d.id) : null;
     const worldItem=original?{...original,...d,type:d.type||original.type}:d;
     if(!CATALOG[worldItem.type]||!Number.isFinite(worldItem.x)||!Number.isFinite(worldItem.y))return;
     const obj=viewEquipment(worldItem,landBounds(s),cameraTurn);
     // Path validity is shared with commitBuild. Recheck immediately on edits and periodically
     // while a live visitor might have stepped into the proposed footprint.
-    let ok=!batchProblem;
-    if(batchProblem==null&&!queued){
+    let ok=!placementProblem;
+    if(placementProblem==null){
       const key=[d.kind,d.id,d.type,d.x,d.y,d.rot,s.layoutVersion,s.cash].join('/');
       const stamp=performance.now();
       if(draftCache.key!==key||stamp-draftCache.checkedAt>150){

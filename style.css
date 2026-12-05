@@ -546,6 +546,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
   .opening-check { display:flex; align-items:center; justify-content:space-between; gap:3px; }
 }
 .panel-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.facility-filters { flex:none; margin:0; padding:6px 9px 2px; }
 .panel-tabs .btn { font-size:clamp(11px,1.6cqw,13px); }
 #panel:has(.price-table) { width:max(var(--panel-width),min(370px,52cqw)); }
 .price-table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }

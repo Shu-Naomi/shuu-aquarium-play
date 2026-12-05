@@ -716,20 +716,34 @@ export function setTankWater(state, id, water) {
   if (!tank || !CATALOG[tank.type].capacity || !['淡水', '海水'].includes(water)) return '水槽と水質を選んでね。';
   if (water === tank.water) return '';
   if (tankContents(state.items, tank, capacityOf).fish.length) return '先にこの展示の生体を予備水槽へ移してね。';
-  // Re-key the joint route and layout caches when water opens or closes a port.
-  state.items = state.items.map(item => item === tank ? {...tank, water} : item);
-  state.layoutVersion++;
+  updateExhibitWater(state, [tank], water);
   return '';
 }
 
-export function transfer(state, id, species, direction, quantity = 1) {
+function updateExhibitWater(state, members, water) {
+  // Re-key the joint route and layout caches when water opens or closes a port.
+  const changed = new Set(members);
+  state.items = state.items.map(item => changed.has(item) ? {...item, water} : item);
+  state.layoutVersion++;
+}
+
+export function transfer(state, id, species, direction, quantity = 1, requestedWater) {
   const e = state.items.find(item => item.id === id);
   if (!e || !CATALOG[e.type].capacity) return '展示水槽を選んでね。';
   if (!Object.hasOwn(SPECIES, species)) return '移動する生体を選んでね。';
   if (direction !== 'in' && direction !== 'out') return '移動先を選んでね。';
   if (!Number.isSafeInteger(quantity) || quantity < 1) return '移動する匹数を選んでね。';
-  if (direction === 'in' && SPECIES[species].water !== e.water) return '飼育する水質タイプが違うよ。';
-  return transferFish(state.items, e, state.reserve, species, direction, quantity, capacityOf);
+  let waterChange;
+  if (direction === 'in' && SPECIES[species].water !== e.water) {
+    if (requestedWater !== SPECIES[species].water) return '飼育する水質タイプが違うよ。';
+    const area = tankContents(state.items, e, capacityOf);
+    if (area.fish.length) return '先にこの展示の生体を予備水槽へ移してね。';
+    waterChange = area.members;
+  }
+  // Use this exhibit's own free space before a water change can open new joint ports.
+  const error = transferFish(state.items, e, state.reserve, species, direction, quantity, capacityOf);
+  if (!error && waterChange) updateExhibitWater(state, waterChange, requestedWater);
+  return error;
 }
 // New and existing browser slots pin a mode independently of the JSON's own mode field.
 // Unnamed test/legacy keys use the historical management format.

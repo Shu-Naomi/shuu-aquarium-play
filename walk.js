@@ -13,6 +13,9 @@ import { jointSwimmers } from './joint-livestock.js';
 const EYE = 1.18;
 const NEAR = 0.065;
 const FOV = Math.PI * 0.39;
+// Distances in floor tiles. A visitor passing the camera should reveal the exhibit behind them.
+const VISITOR_FADE_NEAR = 0.3;
+const VISITOR_FADE_FAR = 1.8;
 const WATER = new Set(['tiny','small', 'medium', 'large', 'round']);
 const MODULAR = new Set(fixtureKinds);
 const TAU = Math.PI * 2;
@@ -674,6 +677,7 @@ export function createWalk(canvas,{getState,onExit}) {
         continue;
       }
       const v=o.visitor;
+      if(o.dist<=VISITOR_FADE_NEAR)continue;
       const fx=v.direction==='east'?1:v.direction==='west'?-1:0;
       const fy=v.direction==='south'?1:v.direction==='north'?-1:0;
       const dx=cam.x-v.x,dy=cam.y-v.y;
@@ -682,7 +686,11 @@ export function createWalk(canvas,{getState,onExit}) {
       const face=behind?(left?'backLeft':'back'):(left?'left':'right');
       const step=(v.phase==='watch'||v.phase==='using')?0:Math.floor((v.gait||0)*6)%4;
       const sprite=visitorSprite(v,step,face), height=sprite.child?1.12:1.52;
+      const fade=Math.min(1,(o.dist-VISITOR_FADE_NEAR)/(VISITOR_FADE_FAR-VISITOR_FADE_NEAR));
+      g.save();
+      g.globalAlpha*=fade*fade*(3-2*fade);
       billboard(v.x,v.y,height,height*sprite.image.width/sprite.image.height,sprite.image);
+      g.restore();
     }
     drawAmbientLight(g,state,0,0,w,h);
   }

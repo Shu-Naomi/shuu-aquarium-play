@@ -5,20 +5,22 @@ import { wallLine } from './edge-walls.js';
 // New purchases replace the item list and advance the balance, ID and layout
 // revision. Existing equipment, visitors, stock and reserves stay read-only
 // while the proposed purchases are checked against one another.
-function planPurchases(state, drafts) {
+export function planPurchases(state, drafts) {
   if (!Array.isArray(drafts) || drafts.length === 0) {
     return { error: '置きたいマスをタップしてね。' };
   }
   if (state.setupStage !== 'ready') return { error: '最初に入場ドアを確定してね。' };
   const plan = { ...state };
-  for (const draft of drafts) {
+  // Only a successful placement occupies its space in the preview. This lets
+  // later unrelated pieces keep their own status after an earlier collision.
+  const problems = drafts.map(draft => {
     if (draft?.kind !== 'new' || !BUILD_TYPES.includes(draft.type)) {
-      return { error: '連続して建築できる設備を選んでね。' };
+      return '連続して建築できる設備を選んでね。';
     }
-    const error = commitBuild(plan, draft);
-    if (error) return { error };
-  }
-  return { plan };
+    return commitBuild(plan, draft);
+  });
+  const error = problems.find(Boolean);
+  return error ? { error, problems } : { plan, problems };
 }
 
 export function validateBatch(state, drafts) {
