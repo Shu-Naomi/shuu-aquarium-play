@@ -33,6 +33,11 @@ button:focus-visible, canvas:focus-visible, a:focus-visible, input:focus-visible
 }
 button:disabled { opacity:.48; cursor:default; }
 [hidden] { display:none !important; }
+/* Keep taps on game labels out of Android Chrome's Touch to Search. */
+@media (any-pointer: coarse) {
+  #aquarium { -webkit-user-select:none; user-select:none; }
+  #aquarium input, #aquarium textarea { -webkit-user-select:text; user-select:text; }
+}
 /* Breakpoints use the upright window on desktop and the logical stage on mobile. */
 #landscape-stage {
   --aquarium-quarter-turn:0;
