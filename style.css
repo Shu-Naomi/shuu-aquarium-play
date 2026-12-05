@@ -490,6 +490,30 @@ button:active:not(:disabled) { filter:brightness(.94); }
   color:var(--gold); text-underline-offset:3px;
 }
 #fullscreen-toggle { width:auto; gap:3px; padding:0 6px; grid-auto-flow:column; }
+.commercial-tabs {
+  grid-column:1/-1; display:grid; grid-template-columns:1fr 1.4fr 1fr; gap:4px; margin:5px 0;
+}
+.commercial-tabs .btn { padding:3px 5px; min-height:34px; }
+.commercial-tabs [aria-pressed=true] { color:#ffe6a6; border-color:#d8b976; background:#264d68; }
+.commercial-panel { grid-column:1/-1; min-width:0; }
+.commercial-state { margin:3px 0 7px; font-weight:750; color:#ffd49a; }
+.commercial-state[data-trading=true] { color:#aaebc3; }
+.commercial-sales { width:100%; border-collapse:collapse; font-size:13px; line-height:1.35; font-variant-numeric:tabular-nums; }
+.commercial-sales th,.commercial-sales td { padding:3px 2px; text-align:right; border-bottom:1px solid #4d6d7d6e; }
+.commercial-sales th:first-child { text-align:left; }
+.commercial-sales thead { color:var(--mist); }
+.commercial-sales tbody th { font-weight:500; }
+.commercial-sales tbody tr:last-child { color:#e6e9bc; font-weight:bold; }
+#commerce-price-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 6px; margin-bottom:5px; }
+#commerce-price-form label { grid-column:1/-1; }
+#commerce-price { font-variant-numeric:tabular-nums; }
+.commercial-controls { display:flex; gap:5px; margin:7px 0; }
+.commercial-controls .btn { flex:1; min-height:35px; padding:3px 4px; }
+.commercial-panel > .btn { margin-top:5px; }
+@container aquarium-game (max-height:520px) {
+  #panel:has(.commercial-tabs) { width:clamp(284px,40cqw,385px); }
+  .commercial-panel .note { margin:5px 0; }
+}
 .fullscreen-glyph { font:700 19px/1 sans-serif; }
 .fullscreen-label { font-size:12px; font-weight:700; }
 #display-message {

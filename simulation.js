@@ -5,6 +5,8 @@ import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { jointGroup } from './joint-tanks.js';
 import { isCreator } from './modes.js';
 import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
+import { monthlyCommerce } from './commercial-ledger.js';
+import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -231,6 +233,82 @@ function chooseExhibit(state, v) {
   return false;
 }
 
+// Stable individual tastes and rolls make a resumed or fast-forwarded visit
+// produce the same choices as watching it minute by minute.
+const BUSINESS_VISITS = {
+  shop: { minutes: 7, thought: name => 'お土産に' + name + 'を買ったよ！' },
+  vending: { minutes: 3, thought: name => name + 'でひと休み。' },
+  restaurant: { minutes: 21, thought: name => name + '、いただきます！' },
+  arcade: { minutes: 14, thought: name => name + 'で遊んでいこう！' }
+};
+const VISIT_TYPES = Object.keys(BUSINESS_VISITS);
+
+function shoppingInterest(state, v, item, status) {
+  const typeIndex = VISIT_TYPES.indexOf(item.type);
+  const favorite = v.id % VISIT_TYPES.length === typeIndex;
+  const others = state.visitors.filter(guest => guest !== v && guest.targetId === item.id &&
+    (guest.phase === 'commerce' || guest.phase === 'using')).length;
+  const priceRatio = status.product.price / Math.max(1, status.settings.price);
+  const appeal = (favorite ? .93 : .59) * (1 + .12 * (item.level - 1));
+  const chance = Math.min(.98, appeal * Math.min(1.6, priceRatio) / (1 + .45 * others));
+  const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
+    (v.commercePurchases?.length ?? 0) * 31) % 101 + .5) / 101;
+  return chance - roll;
+}
+
+function approachBusiness(state, v, item) {
+  const sites = [...commercialServicePoints(state, item)];
+  const busy = state.visitors.filter(other => other !== v && other.targetId === item.id && other.destination);
+  const positionScore = point => Math.hypot(v.x - point.x - .5, v.y - point.y - .5) +
+    100 * busy.filter(guest => sameCell(guest.destination, point)).length;
+  sites.sort((a, b) => positionScore(a) - positionScore(b));
+  for (const site of sites) {
+    if (!route(state, v, site)) continue;
+    v.phase = 'commerce';
+    v.targetId = item.id;
+    v.emotion = '';
+    v.thought = CATALOG[item.type].name + 'へ行ってみよう。';
+    return true;
+  }
+  return false;
+}
+
+function chooseBusiness(state, v) {
+  if (isCreator(state) || (v.commercePurchases?.length ?? 0) >= MAX_VISITOR_PURCHASES) return false;
+  const choices = [];
+  for (const item of state.items) {
+    if (!Object.hasOwn(PRODUCTS, item.type) || v.commercePurchases?.includes(item.type)) continue;
+    const status = commerceStatus(state, item);
+    if (!status.open) continue;
+    const interest = shoppingInterest(state, v, item, status);
+    if (interest > 0) choices.push({item, interest, distance: Math.hypot(v.x - item.x, v.y - item.y)});
+  }
+  choices.sort((a, b) => b.interest - a.interest || a.distance - b.distance);
+  return choices.some(({item}) => approachBusiness(state, v, item));
+}
+
+function resumeExhibits(state, v) {
+  if (v.views >= 1 + v.id % 3 || !chooseExhibit(state, v)) leave(state, v);
+}
+
+function beginUsing(state, v) {
+  const item = state.items.find(entry => entry.id === v.targetId);
+  if (item && Object.hasOwn(PRODUCTS, item.type)) {
+    const status = commerceStatus(state, item);
+    if (status.open && shoppingInterest(state, v, item, status) > 0 && purchaseAtFacility(state, item, v)) {
+      v.phase = 'using';
+      const visit = BUSINESS_VISITS[item.type];
+      v.watchUntil = state.minute + visit.minutes;
+      v.emotion = '♪';
+      v.thought = visit.thought(status.product.name);
+      faceExhibit(v, item);
+      return;
+    }
+  }
+  // The till can close, sell out, or change its price while a guest walks.
+  resumeExhibits(state, v);
+}
+
 function recordExperience(v, score) {
   v.scoreSum = (v.scoreSum ?? 0) + score;
   v.scoreCount = (v.scoreCount ?? 0) + 1;
@@ -341,7 +419,7 @@ function payAtReception(state, v) {
     state.profit += v.ticket;
     state.monthAdmissions++;
   }
-  if (!chooseExhibit(state, v)) emptyHall(state, v);
+  if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
 
 function tryArrival(state) {
@@ -433,6 +511,17 @@ export function syncVisitorRoutes(state) {
       if (!routeToReception(state, v)) leave(state, v);
       continue;
     }
+    if (v.phase === 'commerce' || v.phase === 'using') {
+      const item = state.items.find(entry => entry.id === v.targetId);
+      if (item && Object.hasOwn(PRODUCTS, item.type)) {
+        if (v.phase === 'commerce' && commerceStatus(state, item).open && approachBusiness(state, v, item)) continue;
+        // Guests who have already paid may finish at their current position.
+        if (v.phase === 'using' && commercialServicePoints(state, item).some(p =>
+          Math.hypot(p.x + .5 - v.x, p.y + .5 - v.y) < EPSILON)) continue;
+      }
+      resumeExhibits(state, v);
+      continue;
+    }
     if (v.phase === 'watch' && !v.targetId) continue;
     const tank = state.items.find(item => item.id === v.targetId);
     const reachable = tank && v.destination && usePositions(state, tank).some(c => sameCell(c, v.destination))
@@ -450,9 +539,9 @@ function stepVisitor(state, v) {
   v.prevX = v.x;
   v.prevY = v.y;
   if (v.phase !== 'exit' && !isOpen(state)) leave(state, v);
-  if (v.phase === 'watch') {
+  if (v.phase === 'watch' || v.phase === 'using') {
     if (state.minute >= v.watchUntil) {
-      if (v.views >= 1 + v.id % 3 || !chooseExhibit(state, v)) leave(state, v);
+      if (!chooseBusiness(state, v)) resumeExhibits(state, v);
     }
     return true;
   }
@@ -486,6 +575,7 @@ function stepVisitor(state, v) {
     return false;
   }
   if (v.phase === 'reception') payAtReception(state, v);
+  else if (v.phase === 'commerce') beginUsing(state, v);
   else beginWatching(state, v);
   return true;
 }
@@ -517,9 +607,10 @@ function closeMonth(state) {
   const loanPayment = settleMonthlyLoan(state);
   state.monthlyReport = {
     year: last.year, month: last.month, revenue: state.revenue, expenses: state.expenses,
-    profit: state.profit, cash: state.cash, visitors: state.monthAdmissions,
+    profit: state.profit, cash: state.cash, visitors: state.monthAdmissions, commerce: monthlyCommerce(state),
     payroll: state.monthPayroll, fixedPayment, loanPayment, debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
+  delete state.commercialLedger;
   state.pendingUpkeep = state.pendingPayroll = 0;
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
   state.monthPayroll = state.payrollRemainder = state.ratedVisits = state.visitScoreTotal = 0;
@@ -557,6 +648,7 @@ function tick(state) {
   if (!creator && minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
   if (state.bankrupt) return report;
   if (!creator && minuteOfDay === CLOSE) closeDoors(state);
+  if (!creator && minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
   if (!creator && (minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
   if (state.visitors.length) {
     syncVisitorRoutes(state);

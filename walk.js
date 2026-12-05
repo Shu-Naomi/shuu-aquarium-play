@@ -673,7 +673,7 @@ export function createWalk(canvas,{getState,onExit}) {
       const behind=(dx*fx+dy*fy)<-.35*Math.hypot(dx,dy);
       const left=fx*rightX+fy*rightY<0;
       const face=behind?(left?'backLeft':'back'):(left?'left':'right');
-      const step=v.phase==='watch'?0:Math.floor((v.gait||0)*6)%4;
+      const step=(v.phase==='watch'||v.phase==='using')?0:Math.floor((v.gait||0)*6)%4;
       const sprite=visitorSprite(v,step,face), height=sprite.child?1.12:1.52;
       billboard(v.x,v.y,height,height*sprite.image.width/sprite.image.height,sprite.image);
     }

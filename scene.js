@@ -588,7 +588,7 @@ function visitorEntry(v,fraction,lot,turn){
   const direction=directions[(directions.indexOf(v.direction)+turn)&3];
   const screenLeft=direction==='west'||direction==='south',back=direction==='west'||direction==='north';
   const face=back?(screenLeft?'backLeft':'back'):(screenLeft?'left':'right');
-  const step=v.phase==='watch'?0:(Math.floor((v.gait??(x+y))*6)%4+4)%4;
+  const step=(v.phase==='watch'||v.phase==='using')?0:(Math.floor((v.gait??(x+y))*6)%4+4)%4;
   const individual=visitorSprite(v,step,face);
   const scale=child ? .93 : 1.22,sw=26*scale,sh=42*scale;
   const rect={x:pt.x-sw*.5,y:pt.y-sh+2,w:sw,h:sh};
@@ -764,7 +764,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     }
     drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
     const pickScale=Math.max(.83,Math.min(1.3,1/c.scale));
-    for(const e of active){if(e.v?.phase==='watch'){
+    for(const e of active){if(e.v?.phase==='watch'||e.v?.phase==='using'){
       const bx=e.pt.x+4,by=e.rect.y-(8*pickScale)-Math.sin(anim*.002+numericId(e.v.id))*.85;
       bubble(g,bx,by,e.v.emotion,pickScale);
       e.bubble={x:bx,y:by,r:Math.max(13*pickScale,12/c.scale)};

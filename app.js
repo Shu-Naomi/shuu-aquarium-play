@@ -2,6 +2,7 @@ import { CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, nameAquarium, createGame, create
 import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, nextSettlement, startBusiness, setAdmission, visitorSatisfaction, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
 import { isCreator } from './modes.js';
 import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
+import { monthlyCommerce, getFacilitySales } from './commercial-ledger.js';
 import { BUILD_CATEGORIES, BUILD_TYPES, PRICE_BOOK, DOOR_STYLES, normalizeDoorStyle } from './economy.js';
 import { livestockOffers, buyLivestock, MAX_ORDER } from './livestock.js';
 import { staffControls, financeControls, handleOperation } from './operations.js';
@@ -12,6 +13,7 @@ import { validateBatch, commitBatch, strokeGridPoints, strokeWallEdges } from '.
 import { isJoint, orientJointDraft } from './joint-tanks.js';
 import { isEdgeType, edgeKey, wallSideAt } from './edge-walls.js';
 import { tankContents } from './joint-livestock.js';
+import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
 const $ = id => document.getElementById(id);
 const yen = n => '¥' + Math.round(n || 0).toLocaleString('ja-JP');
@@ -66,6 +68,7 @@ let paintStroke=null, manualJointRotation=false;
 let orderQuantity = 1, displayQuantity = 1, lastOrderQuantity = 1, quotedBalance;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
 let buildCategory = 'all';
+let commerceTab='sales';
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
 const savedItem = id => game.stock.find(e => String(e.id) === String(id));
@@ -175,6 +178,7 @@ function resumeSetup(checkAdvisor=true){
 }
 function select(id){
   if(!item(id)){closePanel();return;}
+  commerceTab='sales';
   view.selectedId=id;page='detail';visitorNote=null;renderPanel();
 }
 let overlapChoices=[];
@@ -219,7 +223,7 @@ function exitWalk(){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');if(game.setupStage!=='ready')resumeSetup();navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
   const customName=playableSlot(slot) && game.aquariumName;
   const headerName=customName || '潮音水族館';
   $('venue-title').textContent=headerName;
@@ -307,9 +311,76 @@ function catalog(){
   const intro=guide?'<div id="catalog-guide"'+(buildCategory==='all'?'':' hidden')+'>'+guide+'</div>':'';
   return tabs+filter+intro+'<div class="tiles" id="catalog-tiles">'+catalogTiles()+'</div>';
 }
+const commerceTabs={sales:'営業',settings:'価格・在庫',equipment:'設備'};
+function commerceTabsBar(){
+  return '<div class="commercial-tabs" role="group" aria-label="施設の詳細">'+Object.entries(commerceTabs).map(([key,label])=>
+    '<button type="button" class="btn" data-commerce-tab="'+key+'" aria-pressed="'+(commerceTab===key)+'">'+label+'</button>').join('')+'</div>';
+}
+function commerceFigures(e,status){
+  const {today,month}=getFacilitySales(game,e.id);
+  const {product,settings,staff}=status;
+  return {
+    status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。':status.label,
+    staff:product.role?(staff?staff.name+'（'+product.role+'）':product.role+'が未配置'):'無人販売',
+    stock:settings.stock+' / '+product.capacity, price:yen(settings.price),
+    todayUsers:today.units+'人',monthUsers:month.units+'人',todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
+    todayCost:yen(today.cost),monthCost:yen(month.cost),todayGross:yen(today.revenue-today.cost),monthGross:yen(month.revenue-month.cost),
+    toggle:settings.enabled?'営業を休止':'営業を再開',auto:'自動補充 '+(settings.autoRestock?'ON':'OFF')
+  };
+}
+function commercePanel(e){
+  const status=commerceStatus(game,e);
+  const {product,settings}=status;
+  const figures=commerceFigures(e,status);
+  const value=key=>'<span data-commerce-field="'+key+'">'+esc(figures[key])+'</span>';
+  const label='<p class="commercial-state" data-trading="'+status.open+'">'+value('status')+'</p>';
+  if(commerceTab==='sales'){
+    const periodRow=(name,day,month)=>'<tr><th scope="row">'+name+'</th><td>'+value(day)+'</td><td>'+value(month)+'</td></tr>';
+    return '<section class="commercial-panel">'+label
+      +'<table class="commercial-sales" aria-label="施設の販売成績"><thead><tr><th scope="col">販売成績</th><th scope="col">本日</th><th scope="col">当月</th></tr></thead><tbody>'
+      +periodRow('利用者数','todayUsers','monthUsers')+periodRow('売上','todayRevenue','monthRevenue')
+      +periodRow('商品原価','todayCost','monthCost')+periodRow('粗利益','todayGross','monthGross')+'</tbody></table>'
+      +row('月間維持費',yen(CATALOG[e.type].upkeep))+row(esc(product.name)+'の在庫',value('stock'))
+      +row('担当',value('staff'))+(product.role?btn('commerce-staff','スタッフ管理'):'')+'</section>';
+  }
+  const priceLabel=e.type==='arcade'?'利用料金':'販売価格';
+  return '<section class="commercial-panel">'+label
+    +'<form id="commerce-price-form"><label for="commerce-price">'+esc(product.name)+'の'+priceLabel+'（円）</label>'
+    +'<input id="commerce-price" type="number" inputmode="numeric" min="0" max="'+MAX_COMMERCE_PRICE+'" step="1" required value="'+settings.price+'">'
+    +'<button type="submit" class="btn primary">価格を反映</button></form>'
+    +row('現在の'+priceLabel,value('price'))+row('1回あたりの原価',yen(product.cost))
+    +row('在庫 / 上限',value('stock'))
+    +'<div class="commercial-controls">'+btn('commerce-auto',value('auto'),'','aria-pressed="'+settings.autoRestock+'"')
+    +btn('commerce-restock','満数まで補充','',settings.stock>=product.capacity?'disabled':'')+'</div>'
+    +'<p class="note">'+(e.type==='vending'?'自販機は納入業者が補充するよ。':'担当スタッフが補充するよ。')+'自動補充は1日1回。原価は販売時に精算するよ。</p>'
+    +btn('commerce-toggle',value('toggle'))+'</section>';
+}
+function refreshCommercePanel(){
+  const panel=$('panel').querySelector('.commercial-panel'),e=selected();
+  if(!panel || !e)return;
+  const status=commerceStatus(game,e),figures=commerceFigures(e,status);
+  for(const node of panel.querySelectorAll('[data-commerce-field]')){
+    const next=figures[node.dataset.commerceField];
+    if(node.textContent!==next)node.textContent=next;
+  }
+  panel.querySelector('.commercial-state').dataset.trading=String(status.open);
+  const refill=panel.querySelector('[data-action="commerce-restock"]');
+  if(refill){
+    refill.disabled=status.settings.stock>=status.product.capacity;
+    panel.querySelector('[data-action="commerce-auto"]').setAttribute('aria-pressed',String(status.settings.autoRestock));
+  }
+}
+function applyCommerceChange(error,message){
+  if(error){toast(error);return;}
+  storeGame();setHud();refreshCommercePanel();toast(message);
+}
 function detail(e){
   const c=CATALOG[e.type];
   let s='<div class="item-preview">'+thumb(e.type,e,'panel-img')+'</div>';
+  if(!isCreator(game) && Object.hasOwn(PRODUCTS,e.type)){
+    s+=commerceTabsBar();
+    if(commerceTab!=='equipment')return title(esc(equipmentName(e)),s+commercePanel(e));
+  }
   if(c.capacity){
     const area=tankContents(game.items,e,capacity);
     if(isJoint(e.type))s+=row('接続水域',area.members.length+' 区画');
@@ -511,26 +582,47 @@ function attemptOpen(approved=false){
   if(result){toast(result);setPage('opening');return;}
   lastFrame=null;setHud();closePanel();storeGame();toast('開館したよ');
 }
+function facilityReport(summary, id, current){
+  if(!summary.facilities.length)return '';
+  const open=document.getElementById(id)?.open?' open':'';
+  const entries=summary.facilities.map(f=>{
+    const e=item(f.id), where=e?'（'+(e.x+1)+', '+(e.y+1)+'）':current?'（撤去済み）':'';
+    const label=esc(CATALOG[f.type].name+' '+f.id+where);
+    const heading=current && e?'<button type="button" class="btn" data-select="'+esc(e.id)+'">'+label+'</button>':label;
+    return '<div class="section-title">'+heading+'</div>'+row('利用者 / 売上',f.units+'人 / '+yen(f.revenue))
+      +row('商品原価 / 粗利益',yen(f.cost)+' / '+signedYen(f.revenue-f.cost));
+  }).join('');
+  return '<details id="'+id+'"'+open+'><summary class="btn">施設別の成績（'+summary.facilities.length+'施設）</summary>'+entries+'</details>';
+}
 function finances(){
   const management=row('経営難易度',game.difficulty==='strict'?'厳しめ':'普通')+'<div class="actions">'+btn('notices','経営通知')
     +(game.advisor?.joined?btn('advisor','シュウに相談する（無料）'):game.advisor?.choicePending?btn('legacy-advisor','シュウの加入を選ぶ'):'')+'</div>';
-  let s=management+row('現金残高',yen(game.cash))+row('当月売上',yen(game.revenue))+row('当月支出（支払済み）',yen(game.expenses))+row('当月利益（精算前）',signedYen(game.profit))+row('営業時間','09:00 – 18:00');
-  const score=visitorSatisfaction(game);
-  s+=row('来館者満足度',score===null?'—':score+' / 100')+row('大人 / 子供の入場料',yen(game.admission??1200)+' / '+yen(game.childAdmission??600));
   if(game.setupStage!=='ready'){
     return management+row('現金残高',yen(game.cash))+'<div class="actions">'+btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';
   }
-  s+=firstExhibitGuide();
+  const commerce=monthlyCommerce(game), bill=nextSettlement(game);
+  let s=management+row('現金残高',yen(game.cash))+'<div class="section-title">当月の経営成績</div>'
+    +row('当月売上',yen(game.revenue))+row('入場料収入',yen(commerce.admissionRevenue))+row('商業施設売上',yen(commerce.revenue))
+    +row('商品原価',yen(commerce.cost))+row('商業粗利益',signedYen(commerce.revenue-commerce.cost))
+    +facilityReport(commerce,'current-commerce-report',true)
+    +row('当月費用（商品原価を含む）',yen(game.expenses))+row('当月利益（精算前）',signedYen(game.profit))
+    +row('未払固定費を引いた利益',signedYen(game.profit-bill.accrued));
+  const score=visitorSatisfaction(game);
+  s+=row('営業時間','09:00 – 18:00')+row('来館者満足度',score===null?'—':score+' / 100')
+    +row('大人 / 子供の入場料',yen(game.admission??1200)+' / '+yen(game.childAdmission??600))+firstExhibitGuide();
   if(!game.bankrupt){
-    const bill=nextSettlement(game);
     s+='<div class="section-title">'+bill.month+'月1日の支払見込</div>'
       +row('合計',yen(bill.total))+row('設備維持費',yen(bill.upkeep))+row('給与',yen(bill.payroll))+row('融資返済（元本・利息）',yen(bill.loan))
       +row('今日までの未払い維持費・給与',yen(bill.accrued))
       +'<p class="note">維持費と給与は毎日18時の設備・人員で日割り計算するよ。見込額は今の設備・人員・借入が続く場合の金額だよ。</p>';
   }
   if(game.monthlyReport){
-    const r=game.monthlyReport;
-    s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('売上',yen(r.revenue))+row('支出',yen(r.expenses))+row('月間利益',signedYen(r.profit));
+    const r=game.monthlyReport, c=r.commerce;
+    s+='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('売上',yen(r.revenue))
+      +row('入場料収入',yen(c?c.admissionRevenue:r.revenue))+row('商業施設売上',yen(c?.revenue??0))
+      +row('商品原価',yen(c?.cost??0))+row('商業粗利益',signedYen(c?c.revenue-c.cost:0))
+      +(c?facilityReport(c,'last-commerce-report',false):'')
+      +row('費用合計',yen(r.expenses))+row('月間利益',signedYen(r.profit));
     if(r.fixedPayment)s+=row('翌月1日払いの維持費',yen(r.fixedPayment.upkeep))+row('翌月1日払いの給与',yen(r.fixedPayment.payroll));
     if(r.loanPayment?.total)s+=row('返済元本',yen(r.loanPayment.principal))+row('支払利息',yen(r.loanPayment.interest));
     s+=row('精算後の残高',yen(r.cash));
@@ -617,6 +709,7 @@ function renderPanel(){
   else if(page==='supplier')html=title(isCreator(game)?'生体を選ぶ':'仕入れ業者',supplierPanel(),'animals');
   else if(page==='purchase' && Object.hasOwn(livestockOffers(game),offerSpecies))html=title(isCreator(game)?'生体追加の確認':'生体購入の確認',purchasePanel());
   else if(page==='facilities')html=title('施設一覧',game.items.map(e=>'<button class="facility-row" data-select="'+esc(e.id)+'">'+thumb(e.type,e)+'<span>'+esc(equipmentName(e))+'</span><small>Lv.'+e.level+'</small></button>').join('')||'<p class="note">設置済みの設備はまだないよ。</p>'+btn('build','建築素材を選ぶ','primary'));
+  else if(page==='commerce-staff' && selected())html=title('スタッフ',staffControls(game),'detail');
   else if(page==='staff')html=title('スタッフ',staffControls(game));
   else if(page==='finance')html=isCreator(game)?title('制作設定',creatorPanel()):title('経営',finances());
   else if(page==='maps')html=title('セーブデータを選ぶ',mapChoices());
@@ -953,6 +1046,15 @@ function doAction(action,b){
       stockId=null;setPage('build');storeGame();setHud();toast('設備を売却したよ');break;
     }
     case 'detail':if(e)select(e.id);break;
+    case 'commerce-staff':if(e && !isCreator(game)){page='commerce-staff';renderPanel();}break;
+    case 'commerce-toggle':case 'commerce-auto':case 'commerce-restock':{
+      if(page!=='detail' || !e || !Object.hasOwn(PRODUCTS,e.type) || isCreator(game))break;
+      const {settings}=commerceStatus(game,e);
+      if(action==='commerce-toggle')applyCommerceChange(setCommerceOpen(game,e.id,!settings.enabled),'営業設定を更新したよ');
+      else if(action==='commerce-auto')applyCommerceChange(setAutoRestock(game,e.id,!settings.autoRestock),'補充設定を更新したよ');
+      else applyCommerceChange(restockCommerce(game,e.id),'在庫を補充したよ');
+      break;
+    }
     case 'fish':if(e){page='fish';renderPanel();}break;
     case 'tank-water':if(e && page==='fish'){const err=setTankWater(game,e.id,b.dataset.water);if(err)toast(err);else{storeGame();toast(b.dataset.water+'に切り替えたよ');}renderPanel();}break;
     case 'transfer':if(e){const err=transfer(game,e.id,b.dataset.fish,b.dataset.dir,Number(b.dataset.quantity||1));if(err)toast(err);else storeGame();renderPanel();}break;
@@ -1008,6 +1110,9 @@ document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b||b.disabled)return;
   if(b.dataset.startSlot && page==='modes'){startNewMap(b.dataset.startSlot);return;}
   if(!slot && !b.dataset.slot && !['maps','new-game','close','do-restart'].includes(b.dataset.action))return;
+  if(page==='detail' && Object.hasOwn(commerceTabs,b.dataset.commerceTab)){
+    commerceTab=b.dataset.commerceTab;renderPanel();return;
+  }
   if(b.dataset.operation){
     const message=handleOperation(game,b);
     if(message){toast(message);storeGame();renderPanel();setHud();}
@@ -1054,6 +1159,14 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('submit',ev=>{
   const id=ev.target.id;
+  if(id==='commerce-price-form'){
+    ev.preventDefault();
+    const e=selected();
+    if(page==='detail' && e && !isCreator(game)){
+      applyCommerceChange(setCommercePrice(game,e.id,$('commerce-price').valueAsNumber),'価格を更新したよ');
+    }
+    return;
+  }
   if(id==='management-options-form'){
     ev.preventDefault();
     if(page!=='management-options' || pendingSlot!=='player')return;
@@ -1122,9 +1235,18 @@ function frame(now){
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
   if(now-lastNoticeCheck>=600){refreshNotifications(now);lastNoticeCheck=now;}
   if(page==='finance' && !isCreator(game) && now-lastPanelCheck>=1600){
-    const p=$('panel').querySelector('.panel-body');const top=p?.scrollTop||0;
-    if(!p?.contains(document.activeElement)){renderPanel();const n=$('panel').querySelector('.panel-body');if(n)n.scrollTop=top;}
+    const p=$('panel').querySelector('.panel-body'), top=p?.scrollTop||0;
+    const summary=p?.querySelector('details[id] > summary:focus')?.parentElement.id;
+    if(summary || !p?.contains(document.activeElement)){
+      renderPanel();
+      if(summary)document.getElementById(summary)?.querySelector('summary')?.focus({preventScroll:true});
+      const body=$('panel').querySelector('.panel-body');
+      if(body)body.scrollTop=top;
+    }
     lastPanelCheck=now;
+  }
+  if(page==='detail' && now-lastPanelCheck>=700){
+    refreshCommercePanel();lastPanelCheck=now;
   }
   if(page==='purchase' && game.cash!==quotedBalance && $('fish-quote')){
     $('purchase-funds').textContent=funds(game.cash);$('fish-quote').innerHTML=purchaseQuote();

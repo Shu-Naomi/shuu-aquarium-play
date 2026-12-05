@@ -6,6 +6,8 @@ import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
 import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
 import { tankContents, transferFish } from './joint-livestock.js';
+import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
+import { validCommercialLedger } from './commercial-ledger.js';
 
 export const W = 16;
 export const H = 12;
@@ -740,6 +742,30 @@ function saveSlot(key) {
   return { mode: creator ? 'creator' : 'management', mapKind: creator ? 'player' : match[1] };
 }
 
+// V0.4.5 and earlier have no trade state. Missing settings use the facility's
+// defaults; malformed settings must never refill stock or discard a paid sale.
+function validFacilityCommerce(state, item) {
+  if (!Object.hasOwn(item, 'commerce')) return true;
+  if (isCreator(state) || !Object.hasOwn(PRODUCTS, item.type)) return false;
+  const s = item.commerce;
+  return s != null && Number.isSafeInteger(s.price) && s.price >= 0 && s.price <= MAX_COMMERCE_PRICE &&
+    Number.isSafeInteger(s.stock) && s.stock >= 0 && s.stock <= PRODUCTS[item.type].capacity &&
+    typeof s.autoRestock === 'boolean' && typeof s.enabled === 'boolean' &&
+    (!Object.hasOwn(s, 'lastDeliveryDay') || (Number.isSafeInteger(s.lastDeliveryDay) && s.lastDeliveryDay >= 0));
+}
+
+function validTradeVisit(state, v, validWaypoint) {
+  const purchases = v.commercePurchases;
+  if (Object.hasOwn(v, 'commercePurchases') && (isCreator(state) || !Array.isArray(purchases) ||
+      purchases.length > MAX_VISITOR_PURCHASES || new Set(purchases).size !== purchases.length ||
+      !purchases.every(type => typeof type === 'string' && Object.hasOwn(PRODUCTS, type)))) return false;
+  if (v.phase !== 'commerce' && v.phase !== 'using') return true;
+  // A pending layout update may have removed the destination. The walker
+  // resolves that at the next tick without rolling back its purchase history.
+  if (isCreator(state) || typeof v.targetId !== 'string' || !v.targetId || !validWaypoint(v.destination)) return false;
+  return v.phase !== 'using' || (!!purchases?.length && Number.isSafeInteger(v.watchUntil) && v.watchUntil >= 0);
+}
+
 function validSave(state, slot) {
   if (!state || Object.hasOwn(state, 'blueprints') || Object.hasOwn(state, 'creatorBlueprints')) return false;
   if (state.schema !== SAVE_VERSION || state.mode !== slot.mode ||
@@ -771,7 +797,7 @@ function validSave(state, slot) {
     Number.isInteger(p.x * 4) && Number.isInteger(p.y * 4) && isUnlocked(state, p.x + .5, p.y + .5);
   if (!state.visitors.every(v => pointOnLand(v) && Number.isSafeInteger(v.id) &&
       Array.isArray(v.path) && v.path.every(validWaypoint) &&
-      Array.isArray(v.viewed) && typeof v.phase === 'string')) return false;
+      Array.isArray(v.viewed) && typeof v.phase === 'string' && validTradeVisit(state, v, validWaypoint))) return false;
   const ids = new Set();
   for (const e of [...state.items, ...state.stock]) {
     if (!e || !Object.hasOwn(CATALOG, e.type) || typeof e.id !== 'string' || !e.id || ids.has(e.id) || !Array.isArray(e.fish) ||
@@ -779,14 +805,14 @@ function validSave(state, slot) {
         !gridAligned(e.x, e.subcell) || !gridAligned(e.y, e.subcell) ||
         !Number.isInteger(e.rot) || e.rot < 0 || e.rot > 3 || !Number.isInteger(e.level) || e.level < 1 ||
         !Number.isFinite(e.durability) ||
-        (e.edge !== undefined && (e.edge !== true || !isEdgeType(e.type)))) return false;
+        (e.edge !== undefined && (e.edge !== true || !isEdgeType(e.type))) || !validFacilityCommerce(state, e)) return false;
     const {w, h} = rotatedSize(e), lot = landBounds(state);
     if (e.x < 0 || e.y < 0 || e.x + w > lot.w || e.y + h > lot.h) return false;
     const serial = /^eq-(\d+)$/.exec(e.id);
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return true;
+  return validCommercialLedger(state);
 }
 
 function decodeSave(raw, slot) {
