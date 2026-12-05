@@ -1,2 +1,2 @@
-export const APP_VERSION = '0.4.7';
-export const BUILD_ID = '2d1abb098e62';
+export const APP_VERSION = '0.4.8';
+export const BUILD_ID = 'b4b34048a830';

@@ -15,6 +15,7 @@ const shell = [
   'economy.js', 'operations.js', 'commerce.js', 'commercial-ledger.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
   'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
+  'assets/closure-anemonefish.png', 'assets/closure-tang.png', 'assets/closure-angelfish.png',
   ...graphics.map(name => 'assets/' + name + '.webp')
 ];
 const publicURLs = new Set(shell.map(path => new URL(path, scope).href));
