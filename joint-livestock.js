@@ -1,5 +1,6 @@
 // Keep fish in one real segment's inventory. Joined segments share spare room
 // and the exhibit readout; disconnection never creates a copy or an overfull segment.
+import { adoptInventoryAdditions, animalsAt, relocateAnimals, RESERVE_LOCATION } from './animal-records.js';
 import { isJoint, jointCenterline, jointGroup, jointLinks, jointNeighbors, jointPorts } from './joint-tanks.js';
 
 const layouts = new WeakMap();
@@ -22,18 +23,41 @@ export function tankContents(items, tank, capacityOf) {
 
 // Check the whole order before changing either inventory. Fish stay individually
 // owned by a physical segment even when the player moves a whole shoal.
-export function transferFish(items, tank, reserve, species, direction, quantity, capacityOf) {
+export function transferFish(items, tank, reserve, species, direction, quantity, capacityOf, state, individualId) {
   const members = jointGroup(items, tank);
   const incoming = direction === 'in';
-  const sources = incoming ? [reserve] : members.map(member => member.fish);
-  const count = sources.reduce((n, fish) => n + fish.reduce((total, id) => total + (id === species ? 1 : 0), 0), 0);
+  const reserveHolder = { id: RESERVE_LOCATION, fish: reserve };
+  let sources = incoming ? [reserveHolder] : members;
+  const count = sources.reduce((n, holder) => n + holder.fish.reduce((total, id) => total + (id === species ? 1 : 0), 0), 0);
   if (quantity > count) return '移動する個体の数が足りないよ。';
   if (incoming && quantity > members.reduce((n, member) => n + capacityOf(member) - member.fish.length, 0)) {
     return '水槽の収容上限に達しているよ。';
   }
+  const chosen = [];
+  if (state) {
+    if (individualId !== undefined && quantity !== 1) return '指定した個体は1匹ずつ移してね。';
+    if (individualId !== undefined && !state.animals) return '指定した個体が見つからないよ。';
+    // Validate and select records before touching inventories, including for
+    // a request made through a different segment of the same exhibit.
+    const selectedSources = [];
+    for (const source of sources) {
+      let matches = 0;
+      if (individualId === undefined) adoptInventoryAdditions(state, source.id, source.fish);
+      for (const animal of animalsAt(state, source.id)) {
+        if (animal.species === species && (individualId === undefined || animal.id === individualId)) {
+          chosen.push(animal);
+          matches++;
+          if (chosen.length === quantity) break;
+        }
+      }
+      if (matches) selectedSources.push(source);
+      if (chosen.length === quantity) break;
+    }
+    if (chosen.length !== quantity) return '移動する個体の数が足りないよ。';
+    sources = selectedSources;
+  }
   let remaining = quantity;
-  for (const fish of sources) {
-    // Compact in one pass, retaining the order of all other individuals.
+  for (const { fish } of sources) {
     let keep = 0;
     for (const id of fish) {
       if (remaining && id === species) remaining--;
@@ -42,16 +66,15 @@ export function transferFish(items, tank, reserve, species, direction, quantity,
     fish.length = keep;
     if (!remaining) break;
   }
-  if (incoming) {
-    remaining = quantity;
-    for (const member of members) {
-      const moved = Math.min(remaining, capacityOf(member) - member.fish.length);
-      for (let i = 0; i < moved; i++) member.fish.push(species);
-      remaining -= moved;
-      if (!remaining) break;
-    }
-  } else {
-    for (let i = 0; i < quantity; i++) reserve.push(species);
+  let index = 0;
+  for (const target of incoming ? members : [reserveHolder]) {
+    const available = incoming ? Math.max(0, capacityOf(target) - target.fish.length) : quantity;
+    const moved = Math.min(quantity - index, available);
+    if (!moved) continue;
+    for (let i = 0; i < moved; i++) target.fish.push(species);
+    if (state) relocateAnimals(state, chosen.slice(index, index + moved), target.id);
+    index += moved;
+    if (index === quantity) break;
   }
   const route = layouts.get(items)?.get(tank);
   if (route) route.seconds = NaN;

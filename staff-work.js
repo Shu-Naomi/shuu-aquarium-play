@@ -1,13 +1,17 @@
 // Work positions, route progress and patrol order belong to the employee in this save.
-// Moving and posing never award money, inventory or changes to livestock.
+// Only the simulation clock completes a keeper's work at a reachable post.
 import { CATALOG, directorFits, landBounds, openingAccess } from './model.js';
 import { staffAssignments } from './staff-assignments.js';
 import { clearStaffSegment, near, routeToFoot, staffStation, stationPose } from './staff-stations.js';
+import { jointGroup } from './joint-tanks.js';
+import { careUrgency, chooseKeeperCare, performKeeperCare } from './animal-care.js';
 
 const speed = .22;
 const checked = new WeakSet();
 const directions = ['east','west','north','south'];
-const actions = ['walk','idle','ticket','register','restock','cook','serve','feed','test','observe'];
+const actions = ['walk','idle','ticket','register','restock','cook','serve','feed','test','change','observe'];
+const SERVICE_MINUTES = 6;
+const SERVICES_PER_STOP = 3;
 const position = p => ({x:p.x,y:p.y});
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
@@ -87,7 +91,7 @@ function escapePost(state,w) {
   return path;
 }
 function plan(state,person,w,item,stations) {
-  w.path=[];w.post=null;w.dwell=0;w.action='idle';
+  w.path=[];w.post=null;w.dwell=0;w.action='idle';delete w.careAction;
   let escape=escapePost(state,w);
   if (escape===false) return;
   if (escape===null) {
@@ -142,20 +146,85 @@ function updateRoute(state,person,w,item,request) {
   }
   plan(state,person,w,stations ? item : null,stations);
 }
+// A connected display can be serviced at any accessible member. Preserve the
+// destination while walking; two automatic keepers should cover different displays.
+const patrolMaps=new WeakMap();
+function patrolMap(state) {
+  let map=patrolMaps.get(state);
+  if (map?.items===state.items && map.layout===state.layoutVersion) return map;
+  map={items:state.items,layout:state.layoutVersion,groups:[],byId:new Map()};
+  for (const tank of state.items) {
+    if (!CATALOG[tank.type]?.capacity || map.byId.has(tank.id)) continue;
+    const members=jointGroup(state.items,tank);
+    const group={key:tank.id,posts:members.filter(part=>staffStation(state,part))};
+    for (const part of members) map.byId.set(part.id,group);
+    if (group.posts.length) map.groups.push(group);
+  }
+  patrolMaps.set(state,map);
+  return map;
+}
+
+function patrolTarget(state,w,map,claimed) {
+  // Every listed post connects to the entrance graph. A worker cut off from
+  // that graph cannot serve any of them until construction restores access.
+  if (w.blockedPatrolLayout===state.layoutVersion) return null;
+  const active=map.byId.get(w.facilityId);
+  if (w.post && !w.finishedPatrol && w.request==='patrol' && active && !claimed.has(active)) {
+    const current=active.posts.find(part=>part.id===w.facilityId);
+    if (current) return current;
+  }
+  const available=map.groups.filter(group=>!claimed.has(group));
+  if (!available.length) return null;
+  // Complete a circuit even when one severely stressed tank needs longer-term
+  // changes. Within the circuit the greatest outstanding need gets the next visit.
+  if (!Array.isArray(w.served)) w.served=[];
+  let next=available.filter(group=>!w.served.includes(group.key));
+  if (!next.length) {w.served=[];next=available;}
+  let target=null, highest=-Infinity, shortest=Infinity;
+  for (const group of next) {
+    const urgency=careUrgency(state,group.posts[0]);
+    for (const part of group.posts) {
+      const d=distance(w,part);
+      if (urgency>highest || (urgency===highest && d<shortest)) {
+        target=part;highest=urgency;shortest=d;
+      }
+    }
+  }
+  delete w.finishedPatrol;
+  return target;
+}
+
 function planRoster(state) {
   const duties=staffAssignments(state);
-  let tanks;
+  const map=state.staff.some(p=>p.role==='飼育員' && !p.assignmentId) ? patrolMap(state) : null;
+  const claimed=new Set();
+  if (map) for (const p of state.staff) {
+    if (p.role==='飼育員' && duties.has(p.id)) claimed.add(map.byId.get(duties.get(p.id).id));
+  }
+  // Retain a colleague's in-progress route when a previous worker completes
+  // their tour on this same minute.
+  const ongoing=new Map();
+  if (map) for (const p of state.staff) {
+    const w=p.work, group=map.byId.get(w?.facilityId);
+    if (p.role!=='飼育員' || p.assignmentId || !w?.post || w.request!=='patrol' || w.finishedPatrol ||
+        !group?.posts.some(part=>part.id===w.facilityId) || claimed.has(group)) continue;
+    ongoing.set(p,group);claimed.add(group);
+  }
   for(const [i,person] of state.staff.entries()) {
     const w=actor(state,person,i);
     if (!w) continue;
     let item=duties.get(person.id);
     let request=person.assignmentId ?? null;
     if(person.role==='飼育員' && !request) {
-      tanks ??=state.items.filter(e=>CATALOG[e.type]?.capacity && staffStation(state,e));
-      item=tanks.length?tanks[w.patrol%tanks.length]:null;
+      if (ongoing.has(person)) claimed.delete(ongoing.get(person));
+      item=patrolTarget(state,w,map,claimed);
       request='patrol';
     }
     updateRoute(state,person,w,item,request);
+    if (request==='patrol' && item) {
+      if (w.post) claimed.add(map.byId.get(item.id));
+      else w.blockedPatrolLayout=state.layoutVersion;
+    }
   }
 }
 function aisleStep(state,w,p,amount) {
@@ -223,7 +292,7 @@ export function refreshStaffPose(state,person) {
   const cue=person.workCue;
   if (cue?.facilityId===w.facilityId && cue.minute<=state.minute && state.minute-cue.minute<5) {
     w.action=cue.action;
-  } else if(person.role==='飼育員') w.action=['observe','test','feed'][Math.floor(w.dwell/6)%3];
+  } else if(person.role==='飼育員') w.action=w.careAction || 'idle';
   else if(person.role==='料理人') w.action='cook';
   // Shelves, prize cabinets and the cooking range face the back of the work aisle.
   if(w.action==='cook'||w.action==='restock') w.direction={north:'south',south:'north',east:'west',west:'east'}[w.post.facing];
@@ -243,8 +312,20 @@ export function stepStaffWork(state) {
     if (onDuty(state)) {
       if (w.path.length) stepAlong(state,w);
       else if (person.role==='飼育員' && w.post) {
-        w.dwell++;
-        if (!person.assignmentId && w.dwell>=18) {w.patrol++;w.dwell=0;}
+        const tank=state.items.find(item=>item.id===w.post.id);
+        if (staffAtPost(person,tank)) {
+          if (w.dwell % SERVICE_MINUTES===0) w.careAction=chooseKeeperCare(state,tank);
+          w.dwell++;
+          if (w.dwell % SERVICE_MINUTES===0 && w.careAction) performKeeperCare(state,tank,w.careAction);
+          if (w.dwell>=SERVICE_MINUTES*SERVICES_PER_STOP) {
+            w.dwell=0;
+            if (!person.assignmentId) {
+              const key=patrolMap(state).byId.get(tank.id)?.key;
+              if (key && !w.served?.includes(key)) (w.served ??=[]).push(key);
+              w.patrol++;w.finishedPatrol=true;
+            }
+          }
+        }
       }
     }
     refreshStaffPose(state,person);

@@ -1,3 +1,4 @@
+import { addReserveAnimals } from './animal-records.js';
 import { SPECIES } from './model.js';
 import { isCreator } from './modes.js';
 
@@ -29,7 +30,7 @@ export function buyLivestock(state, species, quantity = 1) {
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER) return `数量は1〜${MAX_ORDER}匹で選んでね。`;
   const price = offers[species] * quantity;
   if (price > 0 && state.cash < price) return '仕入れに必要な資金が足りないよ。';
-  for (let i = 0; i < quantity; i++) state.reserve.push(species);
+  addReserveAnimals(state, species, quantity);
   state.cash -= price;
   state.expenses += price;
   state.profit -= price;

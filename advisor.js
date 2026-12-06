@@ -1,6 +1,4 @@
-import { capacityOf } from './model.js';
-import { tankContents } from './joint-livestock.js';
-import { EQUIPMENT } from './economy.js';
+import { careSystemWarnings } from './care-alerts.js';
 import { nextLoanPayment } from './operations.js';
 import { isCreator } from './modes.js';
 
@@ -17,13 +15,13 @@ export function setAdvisorAdvice(state, enabled) {
 }
 
 const yen = value => Math.abs(value).toLocaleString('ja-JP') + '円';
-const WATER_WARNING_LEVEL = 60;
 const INSPECTION_NOTICE_MINUTES = 24 * 60;
 
 // Active conditions have stable IDs so the interface can update an existing
 // warning as amounts change. Only distinct completed inspections get their own ID.
 export function systemWarnings(state) {
-  if (isCreator(state) || state.setupStage === 'name') return [];
+  if (state.setupStage === 'name') return [];
+  if (isCreator(state)) return careSystemWarnings(state);
   const warnings = [];
   if (state.bankrupt) {
     warnings.push({ id: 'bankrupt', severity: 'critical', title: '月末の資金不足',
@@ -50,21 +48,7 @@ export function systemWarnings(state) {
     warnings.push({ id: 'report-' + report.year + '-' + report.month, severity: 'warning', title: '前月の決算が赤字',
       message: report.year + '年' + report.month + '月は' + yen(report.profit) + 'の赤字だったよ。' });
   }
-  // A joined exhibit reports the capacity-weighted water quality shown in its detail panel.
-  const checked = new Set();
-  for (const tank of state.items) {
-    if (!EQUIPMENT[tank.type]?.capacity || !Number.isFinite(tank.quality) || tank.quality >= WATER_WARNING_LEVEL || checked.has(tank)) continue;
-    const { quality, members } = tankContents(state.items, tank, capacityOf);
-    let exhibit = tank;
-    for (const member of members) {
-      checked.add(member);
-      if (member.id < exhibit.id) exhibit = member;
-    }
-    if (quality < WATER_WARNING_LEVEL) {
-      warnings.push({ id: 'water-' + exhibit.id, severity: 'warning', title: '水槽の水質が低下',
-        message: EQUIPMENT[exhibit.type].name + '（' + (exhibit.x + 1) + ', ' + (exhibit.y + 1) + '）の展示水質は' + quality + '％だよ。' });
-    }
-  }
+  warnings.push(...careSystemWarnings(state));
   const event = state.lastEvent;
   if (event?.type === 'inspection' && state.minute >= event.minute && state.minute - event.minute < INSPECTION_NOTICE_MINUTES) {
     warnings.push({ id: 'inspection-' + event.minute, severity: 'warning', title: '設備の緊急点検', message: event.message });
@@ -81,6 +65,8 @@ function adviceFor(state, warning) {
     case 'report':
     case 'deficit': return '「経営」で売上と維持費・給与を見比べよう。来館者が少ないときは受付から展示までの通路や入場料を確認してみて。';
     case 'water': return '水槽を選んで水質を確認しよう。展示を移す場合は「生体管理」で予備水槽を経由して、同じ水質タイプの水槽を選んでね。';
+    case 'care': return '「生体管理」の要対応表示で原因を確認しよう。水槽と飼育員の作業場所をつなぐ通路も見てね。';
+    case 'feed': return '「生体管理」の飼料欄で不足している種類を仕入れよう。自動発注には飼料代の現金が必要だよ。';
     case 'inspection': return '「経営」に点検費が記録されたよ。新しい設備を買う前に、次の点検に使える現金を残しておこう。';
   }
   if (state.setupStage === 'name') return '最初に館名を決めると、資本金1,000万円で建築を始められるよ。';

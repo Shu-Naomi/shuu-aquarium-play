@@ -9,6 +9,10 @@ import { monthlyCommerce } from './commercial-ledger.js';
 import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
 import { cueStaff, facilityStaff, staffAssignments } from './staff-assignments.js';
 import { staffAtPost, stepStaffWork } from './staff-work.js';
+import { initializeCare, advanceCare, shiftCareClock, exhibitCareBonus } from './animal-care.js';
+import { CARE_BALANCE } from './care-balance.js';
+import { careCriticalEvent } from './care-alerts.js';
+import { closeFeedMonth } from './care-supplies.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -16,6 +20,7 @@ const YEAR = 365 * DAY;
 const OPEN = 9 * 60;
 const CLOSE = 18 * 60;
 export const MAX_VISITORS = 18;
+const REPUTATION = { fullDemandScore: 95, minimumDemand: .75, demandPerPoint: .008 };
 const EPSILON = 1e-8;
 
 export function dateMinute(year, month, day) {
@@ -43,8 +48,10 @@ export function dateParts(value) {
 export function setCreatorTime(state, minuteOfDay) {
   if (!isCreator(state)) return 'クリエイターモード専用の設定だよ。';
   if (!Number.isInteger(minuteOfDay) || minuteOfDay < 0 || minuteOfDay >= DAY) return '時刻を確認してね。';
+  advanceCare(state);
   const shift = minuteOfDay - state.minute % DAY;
   state.minute += shift;
+  shiftCareClock(state, shift);
   state.clockFraction = 0;
   for (const v of state.visitors) {
     if (v.phase === 'watch') v.watchUntil += shift;
@@ -69,7 +76,7 @@ export function setCreatorSetting(state, key, value) {
     settings.lighting = value;
     return '';
   }
-  if (!['incidents', 'complaints', 'pauseBuilding'].includes(key) || typeof value !== 'boolean') {
+  if (!['incidents', 'complaints', 'pauseBuilding', 'careDeterioration'].includes(key) || typeof value !== 'boolean') {
     return '設定の内容を確認してね。';
   }
   settings[key] = value;
@@ -150,6 +157,7 @@ export function timeRate(mode = 'management') {
 }
 
 function initialize(state) {
+  initializeCare(state);
   state.clockFraction ??= 0;
   state.admission ??= 1200;
   state.childAdmission ??= 600;
@@ -359,6 +367,7 @@ function beginWatching(state, v) {
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
   const calm = isCreator(state) && !state.creatorSettings.complaints;
+  const careScore = count ? exhibitCareBonus(state, tank) : 0;
   if (calm && (!count || neighbours >= 3)) {
     enjoyScenery(v);
   } else if (!count) {
@@ -367,6 +376,9 @@ function beginWatching(state, v) {
   } else if (neighbours >= 3) {
     v.emotion = '!';
     v.thought = 'ここは人が集まってるね。少し横から見てみよう。';
+  } else if (!calm && careScore < -3) {
+    v.emotion = '…';
+    v.thought = 'お魚たちの様子が少し気になるな。';
   } else if (tank.type === 'round') {
     v.emotion = '♥';
     v.thought = '丸いガラスの向こうを、ゆっくり漂ってる！';
@@ -380,7 +392,8 @@ function beginWatching(state, v) {
     v.emotion = '♪';
     v.thought = '魚が向きを変えると、うろこの色まで変わって見える！';
   }
-  recordExperience(v, calm ? 90 : !count ? 30 : neighbours >= 3 ? 64 : 90);
+  const score = calm ? 90 : !count ? 30 : neighbours >= 3 ? 64 : 90;
+  recordExperience(v, score + (calm ? Math.max(0, careScore) : careScore));
   faceExhibit(v, tank);
 }
 
@@ -452,7 +465,10 @@ function tryArrival(state) {
   // Unstaffed guests can pay for themselves. A bare hall and slower reception
   // draw fewer visitors; each visitor group also responds to its own ticket price.
   const staffed = state.staff.some(s => s.role === '受付係');
-  const appeal = (exhibitsFish ? 1 : .35) * (staffed ? 1 : .65);
+  const reviews = visitorSatisfaction(state) ?? state.monthlyReport?.satisfaction ?? REPUTATION.fullDemandScore;
+  const reputation = Math.min(1, Math.max(REPUTATION.minimumDemand,
+    1 + (reviews - REPUTATION.fullDemandScore) * REPUTATION.demandPerPoint));
+  const appeal = (exhibitsFish ? 1 : .35) * (staffed ? 1 : .65) * reputation;
   const reference = child ? 600 : 1200;
   const probability = appeal * Math.min(1, reference / Math.max(1, fare));
   const roll = ((slot * 37 + 11) % 101 + .5) / 101;
@@ -630,7 +646,8 @@ function closeMonth(state) {
   state.monthlyReport = {
     year: last.year, month: last.month, revenue: state.revenue, expenses: state.expenses,
     profit: state.profit, cash: state.cash, visitors: state.monthAdmissions, commerce: monthlyCommerce(state),
-    payroll: state.monthPayroll, fixedPayment, loanPayment, debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
+    payroll: state.monthPayroll, feedCost: closeFeedMonth(state), fixedPayment, loanPayment,
+    debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
   delete state.commercialLedger;
   state.pendingUpkeep = state.pendingPayroll = 0;
@@ -669,6 +686,11 @@ function tick(state) {
   let report = '';
   if (!creator && minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
   if (state.bankrupt) return report;
+  let emergency = '';
+  if (state.minute >= state.careClock.lastMinute + CARE_BALANCE.stepMinutes) {
+    advanceCare(state);
+    emergency = careCriticalEvent(state);
+  }
   if (!creator && minuteOfDay === CLOSE) closeDoors(state);
   if (!creator && minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
   if (!creator && (minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
@@ -678,8 +700,8 @@ function tick(state) {
   }
   stepStaffWork(state);
   if (creator && state.visitors.length !== state.creatorSettings.visitors) syncCreatorVisitors(state);
-  if (state.minute >= state.nextIncidentMinute) return inspectEquipment(state);
-  return report;
+  if (state.minute >= state.nextIncidentMinute) report = inspectEquipment(state);
+  return emergency ? {event:[emergency, report].filter(Boolean).join('\n'), careEmergency:true} : report;
 }
 
 export function advance(state, deltaMinutes, { stopOnEvent = false, building = false } = {}) {
@@ -692,13 +714,15 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
   const target = state.minute + whole;
   state.clockFraction = Math.max(0, amount - whole);
   let event = '';
+  let careEmergency = false;
   while (state.minute < target) {
     // Jump over unoccupied dark hours. Stop immediately before opening
     // or the next midnight so the normal tick still performs its transition.
     const withinDay = state.minute % DAY;
     if (!state.visitors.length && (withinDay < OPEN || withinDay >= CLOSE)) {
       const nextBoundary = state.minute - withinDay + (withinDay < OPEN ? OPEN : DAY);
-      const until = Math.min(target, nextBoundary - 1, state.nextIncidentMinute - 1);
+      const nextCareHour = state.careClock.lastMinute + CARE_BALANCE.stepMinutes;
+      const until = Math.min(target, nextBoundary - 1, nextCareHour - 1, state.nextIncidentMinute - 1);
       if (until > state.minute) {
         state.minute = until;
         continue;
@@ -707,12 +731,13 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     state.minute++;
     const result = tick(state);
     if (!result) continue;
-    event = result;
-    if (stopOnEvent || state.bankrupt) {
+    if (!careEmergency || result.careEmergency) event = result.event ?? result;
+    careEmergency ||= result.careEmergency === true;
+    if (stopOnEvent || state.bankrupt || (careEmergency && state.speed > 1)) {
       state.speed = 0;
       state.clockFraction = 0;
       break;
     }
   }
-  return { advanced: state.minute + state.clockFraction - start, ...(event ? { event } : {}) };
+  return { advanced: state.minute + state.clockFraction - start, ...(event ? { event } : {}), ...(careEmergency ? {careEmergency} : {}) };
 }

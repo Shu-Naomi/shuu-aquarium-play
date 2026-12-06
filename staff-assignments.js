@@ -12,7 +12,8 @@ export function eligibleStaffFacility(person, item) {
 }
 
 function available(state, item) {
-  if (item.durability <= 0) return false;
+  // Animals still need their keeper when a tank's filter has failed.
+  if (item.durability <= 0 && !EQUIPMENT[item.type]?.capacity) return false;
   if (PRODUCTS[item.type] && (item.commerce?.enabled === false || !commercialServicePoints(state, item).length)) return false;
   return staffStationReachable(state, item);
 }

@@ -5,8 +5,11 @@ import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeD
 import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
 import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
+import { mixedJointItems, validAnimalCareState } from './animal-care.js';
+import { animalsAt, ensureAnimalRecords, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
 import { tankContents, transferFish } from './joint-livestock.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
+import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
 import { restoreRosterSettings } from './staff-assignments.js';
 
@@ -650,14 +653,20 @@ export function validateBuild(state, draft) {
   return review(state, draft).error || '';
 }
 export function commitBuild(state, draft) {
-  const proposal = review(state, draft);
+  const type = draft && (sourceOf(state, draft)?.type ?? draft.type);
+  const reconnectsWater = isJoint(type) || isEdgeType(type);
+  const prior = reconnectsWater ? mixedJointItems(state.items) : state.items;
+  const proposal = review(prior === state.items ? state : {...state, items: prior}, draft);
   if (proposal.error) return proposal.error;
   const { cost } = buildCost(state, draft);
   if (draft.kind === 'new' && !proposal.mount) state.nextId++;
   if (draft.kind === 'stock') state.stock = state.stock.filter(e => e.id !== draft.id);
   if (draft.kind === 'remove' || draft.kind === 'detach') {
     const removed = proposal.src;
-    state.reserve.push(...removed.fish);
+    if (removed.fish.length) {
+      relocateAnimals(state, animalsAt(state, removed.id), RESERVE_LOCATION);
+      for (const species of removed.fish) state.reserve.push(species);
+    }
     for (const person of state.staff) {
       if (person.assignmentId === removed.id) delete person.assignmentId;
       if (person.workCue?.facilityId === removed.id) delete person.workCue;
@@ -676,7 +685,7 @@ export function commitBuild(state, draft) {
   }
   // Purchase outlays are capital investment, only demolition is a current expense.
   state.cash -= cost;
-  state.items = proposal.items;
+  state.items = reconnectsWater ? mixedJointItems(proposal.items) : proposal.items;
   if (state.setupStage === 'entrance') {
     state.setupStage = 'ready';
     const [dx, dy] = INWARD[proposal.item.rot];
@@ -727,12 +736,15 @@ export function setTankWater(state, id, water) {
 
 function updateExhibitWater(state, members, water) {
   // Re-key the joint route and layout caches when water opens or closes a port.
-  const changed = new Set(members);
-  state.items = state.items.map(item => changed.has(item) ? {...item, water} : item);
+  const changed = new Set(members.map(tank => tank.id));
+  const reconnectsWater = members.some(tank => isJoint(tank.type));
+  const prior = reconnectsWater ? mixedJointItems(state.items) : state.items;
+  const next = prior.map(item => changed.has(item.id) ? {...item, water} : item);
+  state.items = reconnectsWater ? mixedJointItems(next) : next;
   state.layoutVersion++;
 }
 
-export function transfer(state, id, species, direction, quantity = 1, requestedWater) {
+export function transfer(state, id, species, direction, quantity = 1, requestedWater, individualId) {
   const e = state.items.find(item => item.id === id);
   if (!e || !CATALOG[e.type].capacity) return '展示水槽を選んでね。';
   if (!Object.hasOwn(SPECIES, species)) return '移動する生体を選んでね。';
@@ -746,7 +758,7 @@ export function transfer(state, id, species, direction, quantity = 1, requestedW
     waterChange = area.members;
   }
   // Use this exhibit's own free space before a water change can open new joint ports.
-  const error = transferFish(state.items, e, state.reserve, species, direction, quantity, capacityOf);
+  const error = transferFish(state.items, e, state.reserve, species, direction, quantity, capacityOf, state, individualId);
   if (!error && waterChange) updateExhibitWater(state, waterChange, requestedWater);
   return error;
 }
@@ -831,7 +843,7 @@ function validSave(state, slot) {
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validCommercialLedger(state);
+  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state);
 }
 
 function decodeSave(raw, slot) {
@@ -881,7 +893,11 @@ function decodeSave(raw, slot) {
     state.difficulty = 'normal';
     state.advisor = initialAdvisor(false, state.mapKind !== 'sample');
   }
+  if (state.mode === 'creator' && state.creatorSettings && !Object.hasOwn(state.creatorSettings, 'careDeterioration')) {
+    state.creatorSettings.careDeterioration = false;
+  }
   if (!validSave(state, slot)) return null;
+  ensureAnimalRecords(state);
   restoreRosterSettings(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
@@ -899,6 +915,7 @@ export function saveGame(state, storage, key = SAVE_KEY, expectedMode) {
     // A rejected load must never let the next autosave replace the original file.
     const existing = destination.getItem(key);
     if (existing != null && !decodeSave(existing, slot)) return false;
+    ensureAnimalRecords(state);
     destination.setItem(key, JSON.stringify(state));
     return true;
   } catch {

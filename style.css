@@ -724,3 +724,37 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #closure-statement summary { padding:5px 0; color:#c1dbe1; font-size:14px; cursor:pointer; }
 #closure-statement summary:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
 #closure-figures { padding:3px 10px; background:#0d2538; border-radius:4px; }
+
+/* Care panels use the same compact grid in the overview and in landscape. */
+.tank-tabs,.tank-care { grid-column:1/-1; }
+.care-buttons,.care-filters,.care-pages { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:5px 0; }
+.care-buttons .btn,.care-filters .btn,.care-pages .btn,.care-feed .btn,.care-temperature .btn { min-height:32px; padding:4px 7px; font-size:12px; }
+.animal-tabs .btn,.tank-tabs .btn { flex:1 1 auto; }
+.care-buttons [aria-pressed="true"],.care-filters [aria-pressed="true"] { color:#fff2c4; border-color:#d9b76e; background:#31546a; }
+.care-filters .btn { flex:1 1 auto; min-width:0; padding-inline:3px; }
+.care-heading,.care-line,.care-feed,.care-pages,.care-result { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.care-heading,.care-line,.care-feed { padding:4px 0; }
+.care-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; margin:4px 0; }
+.care-metrics div { padding:4px; background:#0f293f; border-radius:3px; min-width:0; }
+.care-metrics dt,.care-line span,.care-result small,.care-feed small { font-size:12px; color:#bed8dc; }
+.care-metrics dd { margin:2px 0 0; font-size:14px; font-weight:bold; overflow-wrap:anywhere; }
+.care-line strong { text-align:right; font-size:13px; }
+.care-badge { flex:none; white-space:nowrap; border:1px solid currentColor; border-radius:4px; padding:1px 5px; font-size:12px; color:#b4eddc; background:#153747; }
+.care-badge[data-level="1"] { color:#ffe39b; }
+.care-badge[data-level="2"] { color:#ffc699; }
+.care-badge[data-level="3"] { color:#ffb6bd; background:#4d263a; }
+.care-reasons summary { padding:4px 2px; font-size:12px; cursor:pointer; }
+.care-causes { padding:4px 0 4px 16px; margin:2px 0; color:#ffddba; font-size:13px; }
+.care-settings { margin:5px 0; border-block:1px solid #527486; }
+.care-settings summary { padding:6px 2px; cursor:pointer; font-size:13px; }
+.care-temperature { display:flex; align-items:end; gap:6px; }
+.care-temperature label { display:flex; align-items:center; gap:5px; }
+.care-temperature input { width:62px; }
+.care-result { width:100%; padding:5px 4px; min-height:38px; color:inherit; text-align:left; font:inherit; border:0; border-bottom:1px solid #496476; background:transparent; cursor:pointer; }
+.care-result[aria-expanded="true"] { background:#23475a; }
+.care-result span,.care-feed span { min-width:0; }
+.care-result small,.care-feed small { display:block; }
+.care-record { padding:4px 6px; border-left:2px solid #7ba5ae; }
+.care-feed { border-bottom:1px solid #496476; }
+.care-feed .btn { white-space:nowrap; }
+.care-pages { justify-content:center; }

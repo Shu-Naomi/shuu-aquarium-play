@@ -178,6 +178,7 @@ const handPath={
   serve:[[27,27],[29,26],[32,23],[30,24]],
   feed:[[26,26],[28,22],[31,21],[30,25]],
   test:[[27,27],[26,22],[24,17],[25,21]],
+  change:[[25,27],[26,23],[30,22],[29,26]],
   observe:[[26,28],[27,26],[26,24],[26,25]]
 };
 // Keep both boots planted. Shoulder, waist and head shift with the weight of
@@ -190,6 +191,7 @@ const bodyMotion={
   serve:[[0,0],[0,0],[1,-1],[1,0]],
   feed:[[0,1],[0,0],[1,-1],[1,0]],
   test:[[0,1],[0,0],[0,-1],[0,0]],
+  change:[[0,1],[0,0],[1,-1],[1,0]],
   observe:[[0,0],[0,1],[0,1],[0,0]]
 };
 function arm({l,r}, start, elbow, end, uniform, skin, near) {
@@ -228,6 +230,11 @@ function workProp({r,p,l}, action, x,y,phase, role) {
     case 'test':
       r(x+1,y-5,4,8,'#496e83');r(x+2,y-4,2,5,'#abd6d5');
       r(x+2,y-1,2,3,'#56babc');r(x+1,y-6,4,2,'#e7cf86');break;
+    case 'change':
+      // A short siphon with a brass primer and a visible length of hose.
+      l(x+1,y,x+4,y-3,2,'#e5cc91');l(x+4,y-3,x+7,y,2,'#a3c4bd');
+      l(x+7,y,x+7,y+7,2,'#537f8c');r(x+6,y+6,3,2,'#afdcd5');
+      l(x,y+1,x-3,y+6,2,'#527e88');l(x-3,y+6,x-6,y+8,2,'#79acb1');break;
     case 'observe':
       p([[x-4,y-6],[x+3,y-5],[x+2,y+3],[x-5,y+2]],'#815e4b');
       p([[x-3,y-5],[x+2,y-4],[x+1,y+2],[x-4,y+1]],'#eddfbd');
