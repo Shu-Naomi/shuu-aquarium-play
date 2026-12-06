@@ -1,5 +1,5 @@
 import { CATALOG, directorFits, landBounds } from './model.js';
-export { shuSprite } from './shu-art.js';
+export { shuSprite, walkShuSprite } from './shu-art.js';
 
 // The actor is scenery for construction and visitor routing. Its position belongs
 // to the current hall session, so loading a save always checks the latest layout.

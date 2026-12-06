@@ -11,14 +11,14 @@ const graphics = [
 ];
 const shell = [
   'index.html', 'style.css', 'app.js', 'model.js', 'simulation.js', 'scene.js',
-  'life-art.js', 'walk.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
+  'life-art.js', 'walk.js', 'walk-exhibits.js', 'walk-tank-art.js', 'walk-reef.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
   'economy.js', 'operations.js', 'commerce.js', 'commercial-ledger.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
   'venue-pixels.js', 'market-art.js', 'amenity-art.js',
   'staff-work.js', 'staff-stations.js', 'staff-assignments.js', 'staff-art.js', 'staff-display.js',
   'animal-records.js', 'animal-care.js', 'care-balance.js', 'care-supplies.js', 'care-alerts.js', 'care-ui.js',
   'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
-  'assets/closure-anemonefish.png', 'assets/closure-tang.png', 'assets/closure-angelfish.png',
+  'assets/closure-anemonefish.png', 'assets/closure-tang.png', 'assets/closure-angelfish.png', 'assets/walk-reef.png',
   ...graphics.map(name => 'assets/' + name + '.webp')
 ];
 const publicURLs = new Set(shell.map(path => new URL(path, scope).href));
