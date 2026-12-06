@@ -4,6 +4,8 @@ import { pointerInElement, onViewportChange, releasePointer } from './input-spac
 import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { visitorSprite } from './life-art.js';
 import { residentShu, walkShuSprite } from './shu.js';
+import { walkDogFrame } from './walk-shu.js';
+import { walkShuLight, drawWalkShuShadow, SHU_TILE_SCALE } from './walk-shu-light.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
@@ -135,9 +137,9 @@ function bounds(e) {
 // A long shelf's nearest corner may be closer than the clerk even when the
 // whole shelf stands beyond the clerk. Compare the floor planes which actually
 // separate the bodies, using the walking camera's side of each plane.
-function staffDepthOrder(objects,cam){
+export function staffDepthOrder(objects,cam){
   objects.sort((a,b)=>b.dist-a.dist);
-  if(!objects.some(o=>o.person))return objects;
+  if(!objects.some(o=>o.person||o.shu))return objects;
   const edges=objects.map(()=>[]),incoming=new Uint16Array(objects.length);
   function nearer(a,b,axis,size,eye){
     return (a[axis]+a[size]<=b[axis]+.0001 && eye<=a[axis]+a[size]) ||
@@ -145,7 +147,7 @@ function staffDepthOrder(objects,cam){
   }
   for(let i=0;i<objects.length;i++)for(let j=i+1;j<objects.length;j++){
     const p=objects[i],q=objects[j];
-    if(!p.person&&!q.person && !(p.group!==undefined && p.entity===q.entity))continue;
+    if(!p.person&&!q.person&&!p.shu&&!q.shu && !(p.group!==undefined && p.entity===q.entity))continue;
     const a=p.box,b=q.box;
     const first=nearer(a,b,'x','w',cam.x)||nearer(a,b,'y','h',cam.y);
     const second=nearer(b,a,'x','w',cam.x)||nearer(b,a,'y','h',cam.y);
@@ -522,6 +524,38 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     const length=Math.max(1,Math.hypot(forward,strafe)),step=dt*2.25/length;
     if(forward||strafe)safeMove(state,(Math.cos(p.angle)*forward-Math.sin(p.angle)*strafe)*step,(Math.sin(p.angle)*forward+Math.cos(p.angle)*strafe)*step);
   }
+  function walkingDog(state,now){
+    const dog=residentShu(state,now);
+    if(!dog)return null;
+    const {x,y}=dog.position,p=camera(x,y);
+    // An offscreen resident must not trigger an atlas load or an illumination pass.
+    if(p.z<=NEAR || Math.abs(p.x)>p.z*Math.tan(FOV*.5)+.55 || sy(p,.84)>h || sy(p,0)<0)return null;
+    const dist=Math.hypot(cam.x-x,cam.y-y),toX=(cam.x-x)/dist,toY=(cam.y-y)/dist;
+    const sideways=dog.dx*toY-dog.dy*toX,toward=dog.dx*toX+dog.dy*toY;
+    const light=walkShuLight(state,x,y,rightX,rightY);
+    const frame=walkDogFrame(dog,sideways,toward,{distance:dist,now:sec,paused:!state.speed,
+      viewElevation:Math.atan2(eye,dist),tankLight:light.tankLight,tankSide:light.tankSide});
+    const actor={shu:dog,box:{x,y,w:0,h:0},p,dist,light,frame,sideways,toward};
+    if(frame){
+      const unit=focal/p.z*SHU_TILE_SCALE,scale=unit/frame.pixelsPerUnit;
+      const left=Math.round(sx(p)-frame.anchorX*scale),top=Math.round(sy(p,0)-frame.anchorY*scale);
+      actor.rect={x:left,y:top,w:frame.width*scale,h:frame.height*scale};
+      const yaw=frame.direction*Math.PI/8,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
+      const sinTilt=Math.sin((frame.close?32:12)*Math.PI/180);
+      // Intersect the ray through each baked sole with the actual floor. A
+      // close orthographic pose has one tilt while its four paws have different
+      // perspective depths. Using this crop's projection keeps their small
+      // shadows directly beneath the paws; the body's cast shadow stays in 3D.
+      actor.pawOnFloor=(forward,side)=>{
+        const px=left+frame.anchorX*scale+unit*(sinYaw*forward-cosYaw*side);
+        const py=top+frame.anchorY*scale+unit*sinTilt*(cosYaw*forward+sinYaw*side);
+        if(py<=horizon+.1)return null;
+        const depth=eye*focal/(py-horizon),lateral=(px-w*.5)*depth/focal;
+        return [cam.x+dirX*depth+rightX*lateral,cam.y+dirY*depth+rightY*lateral];
+      };
+    }
+    return actor;
+  }
   let drawnObjects=[];
   function draw(now) {
     if(!active)return;
@@ -539,6 +573,10 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     focal=w*.5/Math.tan(FOV/2);horizon=h*(.49+pitch);
     const land=landBounds(state),outdoors=state.mapKind==='player';
     roomPlanes(state,land,outdoors);
+    const dog=walkingDog(state,now);
+    // Paint only on the floor. Furniture, glazing and people occlude the shadow
+    // independently of whether they stand in front of the dog's head or body.
+    if(dog?.frame)drawWalkShuShadow(dog.shu,dog.frame,dog.light,clippedPoly,dog.pawOnFloor);
     if(!outdoors)backgroundWalls(land);
     const objects=[];
     for(const e of state.items){
@@ -550,7 +588,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
         const nearX=Math.max(b.x,Math.min(cam.x,b.x+b.w)),nearY=Math.max(b.y,Math.min(cam.y,b.y+b.h));
         objects.push({dist:Math.hypot(nearX-cam.x,nearY-cam.y),entity:e,group,box:b});
       };
-      if(staffedFixtures.has(e.type) && state.staff?.length){
+      if(staffedFixtures.has(e.type) && (state.staff?.length||dog)){
         for(const [group,part] of furnitureBounds(e.type,e.rot).entries()){
           add({x:e.x+part.x,y:e.y+part.y,w:part.w,h:part.h},group);
         }
@@ -563,10 +601,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
       const pose=staffPose(person,state);
       if(pose && camera(pose.x,pose.y).z>.14)objects.push({person,pose,box:{x:pose.x,y:pose.y,w:0,h:0},dist:Math.hypot(cam.x-pose.x,cam.y-pose.y)});
     }
-    const shu=residentShu(state,now);
-    if(shu && camera(shu.position.x,shu.position.y).z>.14){
-      objects.push({dist:Math.hypot(cam.x-shu.position.x,cam.y-shu.position.y),shu,box:{...shu.position,w:0,h:0}});
-    }
+    if(dog)objects.push(dog);
     drawnObjects=staffDepthOrder(objects,cam);
     for(const o of drawnObjects)drawObject(o,state);
     drawAmbientLight(g,state,0,0,w,h);
@@ -574,13 +609,13 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
   function drawObject(o,state){
       if(o.entity){drawBlock(o.entity,state.items,o.group);return;}
       if(o.shu){
-        const dog=o.shu,{x,y}=dog.position;
-        const distance=Math.max(.001,Math.hypot(cam.x-x,cam.y-y));
-        const toViewerX=(cam.x-x)/distance,toViewerY=(cam.y-y)/distance;
-        const sideways=dog.dx*toViewerY-dog.dy*toViewerX;
-        const toward=dog.dx*toViewerX+dog.dy*toViewerY;
-        const image=walkShuSprite(dog,sideways,toward);
-        billboard(x,y,.62,.62*image.width/image.height,image);
+        const {frame,shu,rect}=o;
+        if(frame){
+          g.drawImage(frame.image,frame.sx,frame.sy,frame.width,frame.height,rect.x,rect.y,rect.w,rect.h);
+        }else{
+          const image=walkShuSprite(shu,o.sideways,o.toward);
+          billboard(shu.position.x,shu.position.y,.62,.62*image.width/image.height,image);
+        }
         return;
       }
       const v=o.visitor||o.person.work;
