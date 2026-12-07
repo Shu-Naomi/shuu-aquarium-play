@@ -54,7 +54,7 @@
         if (!response.ok) throw new Error('release unavailable');
         const release = await response.json();
         if (typeof release.version !== 'string' || !release.version ||
-            typeof release.build !== 'string' || !release.build) throw new Error('invalid release');
+            typeof release.build !== 'string' || !/^[a-f0-9]{12}$/.test(release.build)) throw new Error('invalid release');
         return release;
       } finally {
         clearTimeout(timer);
@@ -95,9 +95,11 @@
         }
         message.textContent = 'v' + release.version + ' のゲームを準備中…';
         const service = navigator.serviceWorker;
+        const workerURL = new URL('sw.js', root);
+        workerURL.searchParams.set('build', release.build);
         let registration;
         try {
-          registration = await bounded(service.register(new URL('sw.js', root), {
+          registration = await bounded(service.register(workerURL, {
             type: 'module', scope: root.href, updateViaCache: 'none'
           }), 15000);
         } catch (error) {
