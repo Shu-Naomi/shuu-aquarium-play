@@ -552,7 +552,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     g.drawImage(tex,rect.x,rect.y,rect.w,rect.h);
     return rect;
   }
-  let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
+  let backdrop=null,nextPaint=0,mapFloor=null,lastState=null,lastVersion=null;
   let floorView=null;
   let shore=null;
   const grass = meadowTexture();
@@ -735,11 +735,14 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
   }
   let drawnObjects=[];
   function draw(now) {
-    if(!active)return;
+    if(!active || document.hidden)return;
     const state=getState(), dt=last?Math.max(0,Math.min(.075,(now-last)/1000)):0;
     last=now;if(!isStaffPanelOpen())update(state,dt);
-    if(lastPaint && now-lastPaint<1000/30)return;
-    lastPaint=now;
+    // RAF timestamps are rounded. At 60 Hz two refreshes may be reported as
+    // 33.3 ms, just below 1000/30. Keep the deadline, tolerating rounding;
+    // a delayed frame starts a fresh interval instead of repaying missed paints.
+    if(now+.5<nextPaint)return;
+    nextPaint=Math.max(nextPaint,now-.5)+1000/30;
     const layoutWidth=canvas.clientWidth,layoutHeight=canvas.clientHeight;
     if(!layoutWidth||!layoutHeight)return;
     w=Math.max(160,Math.min(520,Math.round(layoutWidth*.8)));
@@ -841,7 +844,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     if(person){input.reset();onStaff?.(person.id);}
   }
   function enter(){
-    if(active)return;active=true;last=lastPaint=0;
+    if(active)return;active=true;last=nextPaint=0;
     const state=getState();
     pitch=state.mapKind==='player'?-.16:0;
     if(!state.player||!directorFits(state,state.player.x,state.player.y)){

@@ -8,13 +8,29 @@ const PIXELS_PER_LENGTH = 112;
 const ELEVATIONS = [-75, -35, 0, 35, 75].map(degrees => degrees * Math.PI / 180);
 const sheets = new Map();
 const masks = new Map();
+let nextAtlasSweep = 0;
+
+// Full walk sheets take several MiB apiece after decoding. Keep every visible
+// species resident and release sheets left behind in another exhibit.
+function releaseUnusedAtlases(now) {
+  if (now < nextAtlasSweep) return;
+  nextAtlasSweep = now + 15000;
+  for (const cache of [sheets, masks]) {
+    for (const [id, sheet] of cache) {
+      if (now - sheet.lastUsed > 30000) cache.delete(id);
+    }
+  }
+}
 
 function loadImage(id, cache, suffix) {
-  if (!Object.hasOwn(swimLayout, id) || typeof Image === 'undefined') return null;
+  if (typeof Image === 'undefined') return null;
+  const now = Date.now();
   let sheet = cache.get(id);
-  if (sheet && (!sheet.retryAt || Date.now() < sheet.retryAt)) return sheet;
+  if (sheet) sheet.lastUsed = now;
+  releaseUnusedAtlases(now);
+  if (sheet && (!sheet.retryAt || now < sheet.retryAt)) return sheet;
   const image = new Image();
-  sheet = {image, ready: false, retryAt: 0};
+  sheet = {image, ready: false, retryAt: 0, lastUsed: now};
   cache.set(id, sheet);
   image.decoding = 'async';
   image.onload = () => {
@@ -30,11 +46,13 @@ function loadImage(id, cache, suffix) {
 }
 
 export function fishDepthMask(id) {
+  if (!Object.hasOwn(swimLayout, id)) return null;
   const mask = loadImage(id, masks, '-depth');
   return mask?.ready ? mask.image : null;
 }
 
 export function prepareSwimSprite(id) {
+  if (!Object.hasOwn(swimLayout, id)) return null;
   const sheet = loadImage(id, sheets, '');
   if (sheet && !sheet.frames) {
     sheet.frames = [];
@@ -66,4 +84,39 @@ export function swimSprite(id, bearing, elevation, phase) {
     sheet.frames[key] = sprite;
   }
   return sprite;
+}
+
+
+// One small shared atlas for the isometric room and collection list. Decoding it
+// doesn't bring the full walk sheets or the underwater shading masks into RAM.
+const overviewIDs = Object.keys(swimLayout).sort();
+const overviewCells = new Map(overviewIDs.map((id, row) => [id, {
+  x: 12 * 64, y: row * 64, size: 64, width: 30 * 64, height: overviewIDs.length * 64,
+  src: 'assets/swim-overview.png'
+}]));
+const overviewCache = new Map();
+
+export function overviewPortrait(id) {
+  return overviewCells.get(id) || null;
+}
+
+export function drawOverviewFish(g, id, bearing, phase, x, y, length) {
+  const row = overviewCells.get(id);
+  if (!row) return false;
+  const sheet = loadImage('overview', overviewCache, '');
+  if (!sheet?.ready) return false;
+  const yaw = bearing % TAU;
+  const angle = yaw > Math.PI ? yaw - TAU : yaw < -Math.PI ? yaw + TAU : yaw;
+  const direction = Math.round(Math.abs(angle) * 4 / Math.PI);
+  const flip = angle < 0;
+  const beat = Math.round(phase * STEPS) + (flip && swimMirrorBeat.includes(id) ? STEPS / 2 : 0);
+  const frame = ((beat % STEPS) + STEPS) % STEPS;
+  const size = length * row.size / 42;
+  g.save();
+  g.translate(x,y);
+  if (flip) g.scale(-1,1);
+  g.drawImage(sheet.image,(direction * STEPS + frame) * row.size,row.y,row.size,row.size,
+    -size / 2,-size / 2,size,size);
+  g.restore();
+  return true;
 }

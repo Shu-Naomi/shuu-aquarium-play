@@ -2,7 +2,10 @@ import { staffSprite } from './staff-art.js';
 import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, usePositions, directorFits, rotatedSize, validateBuild } from './model.js';
-import { fishFrame, visitorSprite } from './life-art.js';
+import { visitorSprite } from './life-art.js';
+import { drawOverviewFish } from './fish-sprite.js';
+import { jointSwimClock, jointWaterLevel, panelSwimmer } from './fish-swim.js';
+import { FISH_FORMS } from './fish-forms.js';
 import { residentShu, shuSprite } from './shu.js';
 import { edgeBounds, isEdgeWall, wallLine } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture, wallProjection } from './building-art.js';
@@ -361,15 +364,15 @@ function drawDeepReefLife(g,e,t) {
     const pt=face(i%3===2,.08+.84*hash(i,seed+22)+.008*Math.sin(sec+i),11+47*phase);
     g.strokeStyle='#b9fdff88';g.lineWidth=.7;g.beginPath();g.arc(pt.x,pt.y+68,1.1+phase,0,Math.PI*2);g.stroke();
   }
-  fish.slice(0,24).forEach((species,i)=>{
-    const theta=sec*(.33+hash(seed,i)*.12)+hash(i,seed+8)*Math.PI*2;
-    const across=(1+Math.sin(theta))*.5,short=i%3===2;
-    const pt=face(short,.1+.8*across,33+12*Math.sin(i+seed)+1.3*Math.sin(theta*2));
-    const sf=fishFrame(typeof species==='string'?species:species.species,(Math.floor(sec*7)+i)%8);
-    const length=(short?32:44)*sf.length*(1-.2*hash(i,8));
-    g.save();g.translate(pt.x,pt.y+68);g.scale(species==='jelly'?1:Math.sign(Math.cos(theta))*(.45+.55*Math.min(1,Math.abs(Math.cos(theta))*3)),1);
-    g.drawImage(sf.image,-length/2,-length/4,length,length/2);g.restore();
-  });
+  for (let i=0;i<Math.min(fish.length,24);i++) {
+    const species=typeof fish[i]==='string'?fish[i]:fish[i].species;
+    const pose=panelSwimmer(species,seed+i*31,sec);
+    if(!pose)continue;
+    const short=i%3===2;
+    const pt=face(short,.5+.40*pose.along,17+34*pose.level);
+    const length=(short?29:38)*pose.length*(1-.2*hash(i,8));
+    drawOverviewFish(g,species,pose.bearing,pose.phase,pt.x,pt.y+68,length);
+  }
   g.restore();
 }
 function drawTankLife(g,e,rect,now){
@@ -408,24 +411,23 @@ function drawTankLife(g,e,rect,now){
   }
   g.globalAlpha=overallAlpha;
   const t=now/1000;
-  fish.slice(0,18).forEach((f,i)=>{
-    const kind=typeof f==='string'?f:(f.species??'tetra');
-    const offset=hash(seed*17+i,51)*6.28,period=(kind==='shark'?.31:kind==='jelly'?.25:.40)+hash(i,seed)*.15;
-    const theta=t*period+offset;
-    const sf=fishFrame(kind,Math.floor(t*(kind==='jelly'?4:7)+i)%8);
-    const length=w*sf.length*(e.type==='large'?.35:e.type==='round'?.38:.32)*(1-hash(i,15)*.20);
+  for (let i=0;i<Math.min(fish.length,18);i++) {
+    const species=typeof fish[i]==='string'?fish[i]:fish[i].species;
+    const pose=panelSwimmer(species,seed+i*31,t);
+    if(!pose)continue;
+    const length=w*pose.length*(e.type==='round'?.34:.29)*(1-hash(i,15)*.20);
     const amp=Math.max(0,((hi-lo)*w-length-3)/2);
-    const sx=(lo+hi)/2+Math.sin(theta)*amp/w;
-    const bob=Math.sin(i*1.91+seed)*.76+.16*Math.sin(t*.8+i);
-    const sy=(st.fy+st.slope*sx+st.amp*bob)*h;
-    const turn=Math.cos(theta),direction=turn>=0?1:-1;
-    const facing=kind==='jelly'?1:direction*(.34+.66*Math.min(1,Math.abs(turn)*3.8));
-    g.save();g.translate(sx*w,sy);
-    // The swimming path follows the glass; the free-swimming fish keeps its body shape.
+    const sx=(lo+hi)/2+pose.along*amp/w;
+    const surface=top(sx),bed=bottom(sx);
+    const margin=Math.min((bed-surface)*.45,length*(FISH_FORMS[species].height*.50+.05));
+    const sy=bed-margin-(bed-surface-2*margin)*pose.level;
+    g.save();
+    g.translate(sx*w,sy);
+    // Cancel the panel shear so the free-swimming body retains its true shape.
     g.transform(1,rect.view.flip?rect.view.shear:-rect.view.shear,0,1,0,0);
-    g.scale(facing,1);
-    g.drawImage(sf.image,-length*.5,-length*.25,length,length*.5);g.restore();
-  });
+    drawOverviewFish(g,species,pose.bearing,pose.phase,0,0,length);
+    g.restore();
+  }
   g.restore();
 }
 function drawAccentedTile(g,e){
@@ -458,15 +460,12 @@ function drawSurface(g,e){
   }
 }
 function drawJointFish(g,item,items,seconds,viewTurn){
-  for(const fish of jointSwimmers(items,item,seconds)){
-    const {image,length}=fishFrame(fish.species,(Math.floor(seconds*7)+fish.seed)%8);
+  for(const fish of jointSwimmers(items,item,seconds,jointSwimClock)){
     const pos=viewPoint(fish.x,fish.y,unit,viewTurn),delta=viewPoint(fish.dx,fish.dy,zero,viewTurn);
-    const p=project(pos.x,pos.y),size=26*length;
-    const z=8+20*fish.depth;
-    g.save();g.translate(36+p.x,38.5+p.y-z);
-    const turn=Math.min(1,Math.abs(delta.x-delta.y));
-    g.scale((delta.x>=delta.y?1:-1)*(.48+.52*turn),1);
-    g.drawImage(image,-size/2,-size/4,size,size/2);g.restore();
+    const p=project(pos.x,pos.y),size=24*FISH_FORMS[fish.species].length;
+    const z=8+20*jointWaterLevel(fish.species,fish.seed,seconds);
+    const bearing=Math.atan2(delta.x-delta.y,-delta.x-delta.y);
+    drawOverviewFish(g,fish.species,bearing,fish.phase,36+p.x,38.5+p.y-z,size);
   }
 }
 function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=e,turn=0){

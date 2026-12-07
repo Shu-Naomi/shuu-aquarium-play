@@ -16,6 +16,25 @@ function hash(key) {
   return (h ^ (h >>> 13)) >>> 0;
 }
 
+// The integral and derivative are paired so a dart never changes position when
+// a slow frame drops. Station keepers and discus continue sculling at rest.
+function strokeClock(style, seconds, offset) {
+  const frequency = style.style === 'dart' ? 2.8 : style.style === 'station' ? .68 : style.style === 'hover' ? 1.05 : .47;
+  const angle = seconds * frequency + offset;
+  let wave = Math.sin(angle), speed = Math.cos(angle), peak = 1;
+  if (style.style === 'dart') {
+    // Normalized (1 + cos(angle))³: a brief kick with a long coast.
+    wave = 1.5 * wave + .30 * Math.sin(2 * angle) + Math.sin(3 * angle) / 30;
+    speed = 1.5 * speed + .60 * Math.cos(2 * angle) + .10 * Math.cos(3 * angle);
+    peak = 2.2;
+  }
+  const tick = seconds + style.surge * wave / frequency;
+  const paceFactor = 1 + style.surge * speed;
+  const steadyFins = style.style === 'scull' || style.style === 'station';
+  const strokes = style.beat * (steadyFins ? seconds : seconds * .34 + tick * .66);
+  return {tick, paceFactor, activity: paceFactor / (1 + style.surge * peak), strokes};
+}
+
 function sizes(species, animal, s) {
   const style = FISH_FORMS[species];
   const nominal = style.lengthCm;
@@ -77,6 +96,8 @@ function makeCourse(species, id, tank, s, animal, schoolIndex) {
   // to cross the tops of the islands on every lap.
   const channel=!s.wall && !s.round && Math.max(s.w,s.h)>1.5 && !school &&
     (style.style==='glide'||style.style==='hover'&&seed%2===0||style.style==='cruise'&&seed%3!==1);
+  const shelter=style.style==='station' && !s.wall && s.scenery.length
+    ? s.scenery[seed % s.scenery.length] : null;
   const knots=new Float32Array(KNOTS*3);
   const floor=s.glassBottom+vertical+breathing+.018, ceiling=s.glassTop-vertical-breathing-.018;
   for(let i=0;i<KNOTS;i++){
@@ -105,11 +126,22 @@ function makeCourse(species, id, tank, s, animal, schoolIndex) {
       const trail=(tankSeed<.5?1:-1)*row*spacing*.77, wing=side*spacing*(row===1?.72:.89);
       longitudinal+=trail*l-wing*n;cross+=trail*n+wing*l;
     }
-    const x=s.x+s.w*.5+(across?longitudinal:cross),y=s.y+s.h*.5+(across?cross:longitudinal);
+    if(style.style==='bottom' && !s.wall){
+      // Follow the clear strip of sand between the two planted banks.
+      longitudinal*=.31;
+    }
+    let x=s.x+s.w*.5+(across?longitudinal:cross),y=s.y+s.h*.5+(across?cross:longitudinal);
+    if(shelter){
+      // A cardinalfish stays in a small patch of water next to one coral head.
+      x+=.72*(shelter.x-s.x-s.w*.5);
+      y+=.72*(shelter.y-s.y-s.h*.5);
+      [x,y]=boundToGlass(s,x,y,padding);
+    }
     const strata=school?(s.wall?(slot-2)*.14: ((slot*2%5)-2)*.14*spacing/water):0;
     const layers=style.level+(school?.025:.10)*(second-.5)+strata;
     const band=ceiling-floor;
-    const lift=s.wall?Math.min(band*.21,major*.54)*wave:
+    const shallowCycle=style.style==='surface' || style.style==='bottom' || style.style==='station';
+    const lift=s.wall?Math.min(band*(shallowCycle?style.climb:.21),major*.54)*wave:
       Math.min(band,pulse?band:major*1.24)*style.climb*(.58*Math.sin(a+bearing)+.42*Math.sin(2*a+bearing*.4));
     knots[i*3]=x;knots[i*3+1]=y;knots[i*3+2]=clamp(floor+band*layers+lift,floor,ceiling);
   }
@@ -181,17 +213,14 @@ function makeCourse(species, id, tank, s, animal, schoolIndex) {
 // across the seam. The control polygon and all clearance checks stay off the frame loop.
 function sample(course, seconds) {
   const {style,rate,tempo,start,direction,knots,axes}=course;
-  const cycle=style.style==='hover'?1.05:.47;
-  const tide=seconds*cycle+tempo;
-  const tick=seconds+style.surge*Math.sin(tide)/cycle;
-  const activity=(1+style.surge*Math.cos(tide))/(1+style.surge);
+  const {tick, activity, strokes}=strokeClock(style,seconds,tempo);
   const step=unit(start+direction*rate*tick)*KNOTS;
   const k=Math.floor(step),t=step-k,u=1-t;
   const a=3*((k-1)&(KNOTS-1)),b=3*k,c=3*((k+1)&(KNOTS-1)),d=3*((k+2)&(KNOTS-1));
   const wa=u*u*u/6,wb=(4-6*t*t+3*t*t*t)/6,wc=(1+3*t+3*t*t-3*t*t*t)/6,wd=t*t*t/6;
   const x=wa*knots[a]+wb*knots[b]+wc*knots[c]+wd*knots[d];
   const y=wa*knots[a+1]+wb*knots[b+1]+wc*knots[c+1]+wd*knots[d+1];
-  const phase=unit(course.beatPhase+style.beat*(seconds*.34+tick*.66));
+  const phase=unit(course.beatPhase+strokes);
   const z=wa*knots[a+2]+wb*knots[b+2]+wc*knots[c+2]+wd*knots[d+2]+course.pulse*Math.sin(phase*TAU);
   let dx=(wa*axes[a]+wb*axes[b]+wc*axes[c]+wd*axes[d])*direction;
   let dy=(wa*axes[a+1]+wb*axes[b+1]+wc*axes[c+1]+wd*axes[d+1])*direction;
@@ -232,13 +261,21 @@ export function exhibitSwimmers(tank, shape, seconds, animals=[]) {
 // Distance along a connected channel, in tiles. Integrating the surge term
 // keeps speed, position and stroke phase continuous at any frame rate.
 export function jointSwimClock(species,seed,seconds) {
-  const style=FISH_FORMS[species], frequency=style.style==='hover'?1.05:.47;
-  const tempo=seed*.71, angle=seconds*frequency+tempo;
-  const tick=seconds+style.surge*(Math.sin(angle)-Math.sin(tempo))/frequency;
+  const style=FISH_FORMS[species], tempo=seed*.71;
+  const {tick, paceFactor, activity, strokes}=strokeClock(style,seconds,tempo);
+  const initial=strokeClock(style,0,tempo);
   const pace=(style.pace*3.8+.029)*(.88+(seed%23)*.01);
-  const paceFactor=1+style.surge*Math.cos(angle);
-  return {distance:tick*pace,speed:pace*paceFactor,activity:paceFactor/(1+style.surge),
-    phase:unit(seed*.013+style.beat*(seconds*.34+tick*.66))};
+  return {distance:(tick-initial.tick)*pace,speed:pace*paceFactor,activity,
+    phase:unit(seed*.013+strokes-initial.strokes)};
+}
+
+function jointExcursion(style) {
+  return Math.min(style.climb,style.level,1-style.level);
+}
+
+export function jointWaterLevel(species,seed,seconds) {
+  const style=FISH_FORMS[species];
+  return style.level+jointExcursion(style)*Math.sin(seed+seconds*style.pace*10);
 }
 
 export function jointSwimPose(entry,s,seconds,animal) {
@@ -250,9 +287,27 @@ export function jointSwimPose(entry,s,seconds,animal) {
   // clear when its head enters the next module before its center does.
   const floor=s.glassBottom+.38+vertical,top=s.glassTop-vertical-.025;
   const wave=seed+seconds*style.pace*10;
-  const z=floor+(top-floor)*(.43+.36*Math.sin(wave));
-  const slope=(top-floor)*.36*Math.cos(wave)*style.pace*10/(entry.speed||.2);
+  const z=floor+(top-floor)*jointWaterLevel(species,seed,seconds);
+  const slope=(top-floor)*jointExcursion(style)*Math.cos(wave)*style.pace*10/(entry.speed||.2);
   const norm=Math.hypot(entry.dx,entry.dy,slope)||1;
   return {species,id:animal?.id,seed,x:entry.x,y:entry.y,z,length,phase,
     dx:entry.dx/norm,dy:entry.dy/norm,dz:slope/norm,activity:entry.activity??.74};
+}
+
+
+// A painted tank face only needs the horizontal course and the water layer.
+// Both cameras sample the same species' pace, surge, stroke rate and habitat.
+export function panelSwimmer(species, seed, seconds) {
+  const style=FISH_FORMS[species];
+  if(!style)return null;
+  const offset=seed*2.399963229728653;
+  const {tick, strokes}=strokeClock(style,seconds,offset);
+  const theta=tick*TAU*style.pace+offset;
+  const turn=Math.cos(theta);
+  const center=style.style==='station'?.54*Math.sin(offset*.7):.07*Math.sin(offset*.7);
+  const along=center+style.span*Math.sin(theta);
+  const level=clamp(style.level+style.climb*.48*Math.sin(theta*1.7+offset)
+    + .07*Math.sin(offset),.04,.96);
+  return {along, level, bearing:Math.atan2(turn,.42*Math.sin(theta)),
+    phase:unit(seed*.013+strokes), length:style.length};
 }

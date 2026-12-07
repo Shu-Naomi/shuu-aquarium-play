@@ -1,4 +1,5 @@
-import { fishFrame } from './life-art.js';
+import { drawOverviewFish } from './fish-sprite.js';
+import { panelSwimmer } from './fish-swim.js';
 import { edgeBounds } from './edge-walls.js';
 
 export const floorFinishes = ['floorWood', 'floorCheck', 'floorSlate'];
@@ -109,10 +110,11 @@ export function wallFaceTexture(e, seconds=0) {
   g.save();g.beginPath();g.rect(9,20,54,50);g.clip();
   e.fish.forEach((fish,i)=>{
     const species=typeof fish==='string'?fish:fish.species;
-    const {image,length}=fishFrame(species,stamp%8);
-    const phase=seconds*(.54+.05*i)+i*2.47, size=Math.max(12,Math.min(34,45*length));
-    g.save();g.translate(36+Math.sin(phase)*(24-size*.46),32+(i*9)%25+Math.sin(phase*1.4)*3);
-    g.scale(Math.cos(phase)>=0?1:-1,1);g.drawImage(image,-size/2,-size/4,size,size/2);g.restore();
+    const pose=panelSwimmer(species,i*31,seconds);
+    if(!pose)return;
+    const size=Math.max(9,Math.min(34,38*pose.length));
+    drawOverviewFish(g,species,pose.bearing,pose.phase,
+      36+pose.along*(24-size*.46),61-pose.level*31,size);
   });
   g.restore();return rec.canvas;
 }

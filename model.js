@@ -1,3 +1,4 @@
+import { SPECIES } from './species-catalog.js';
 // The floor, placement geometry, solid cells, visitor access points and drawing height
 // are independent. All cameras and visitors use these world coordinates.
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
@@ -6,7 +7,8 @@ import { isJoint, jointAvailable } from './joint-tanks.js';
 import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings, MAX_VISITORS } from './modes.js';
 import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
 import { mixedJointItems, validAnimalCareState } from './animal-care.js';
-import { animalsAt, ensureAnimalRecords, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
+import { initializeCollection } from './species-collection.js';
+import { animalsAt, ensureAnimalRecords, measureCollection, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
 import { tankContents, transferFish } from './joint-livestock.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
 import { validFeedSupplies } from './care-supplies.js';
@@ -60,15 +62,7 @@ export function expandLand(state, expectedLevel) {
   return '';
 }
 
-export const SPECIES = {
-  tang: { name: 'ナンヨウハギ', water: '海水' },
-  clown: { name: 'カクレクマノミ', water: '海水' },
-  ray: { name: 'マダラトビエイ', water: '海水' },
-  shark: { name: 'ジンベエザメ', water: '海水' },
-  jelly: { name: 'ミズクラゲ', water: '海水' },
-  carp: { name: 'ニシキゴイ', water: '淡水' },
-  tetra: { name: 'ネオンテトラ', water: '淡水' }
-};
+export { SPECIES };
 
 export const CATALOG = EQUIPMENT;
 
@@ -425,6 +419,7 @@ export function createGame(mode = 'management', { difficulty = 'normal', advisor
     state.advisor = initialAdvisor(advisorEnabled);
   }
   bindMode(state, mode);
+  initializeCollection(state, true);
   initializeStaffPeople(state,true);
   initializeStatusHistory(state, true);
   initializeVenueGrowth(state, true);
@@ -942,7 +937,7 @@ export function saveGame(state, storage, key = SAVE_KEY, expectedMode) {
     // A rejected load must never let the next autosave replace the original file.
     const existing = destination.getItem(key);
     if (existing != null && !decodeSave(existing, slot)) return false;
-    ensureAnimalRecords(state);
+    measureCollection(state);
     destination.setItem(key, JSON.stringify(state));
     return true;
   } catch {

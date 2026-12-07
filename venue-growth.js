@@ -142,7 +142,7 @@ function evidence(state, g, books) {
   const fiscalMeasured = settled || (state.monthAdmissions > 0 || revenue > 0);
   const amenities = new Set(state.items.filter(item => B.amenities.includes(item.type) && item.durability > 0).map(item=>item.type)).size;
   return {displayed:state.hasOpened || display.animals > 0, species:display.species, animals:display.animals,
-    health:display.exhibitHealth, water:display.waterQuality, tickets, staffed, views, crowded, amenities,
+    health:display.exhibitHealth, water:display.waterQuality, exhibitCondition:display.exhibitCondition, interest:display.appeal, tickets, staffed, views, crowded, amenities,
     reviews, reviewSum, legacy:!!adopted, revenue:fiscalMeasured && finite(revenue) ? revenue : null,
     cost:fiscalMeasured && finite(cost) ? cost : null, profit:fiscalMeasured && finite(profit) ? profit : null,
     settled, countedDays, visitors, lifetime:g.visits, praise:g.praise, profitable:g.profitable};
@@ -150,9 +150,14 @@ function evidence(state, g, books) {
 
 function values(f) {
   const satisfaction = f.reviews ? pct(f.reviewSum / f.reviews) : null;
+  const displayCount = B.exhibitSpeciesWeight * scale(f.species,B.exhibitSpecies) +
+    (1-B.exhibitSpeciesWeight) * scale(f.animals,B.exhibitAnimals);
+  // Older published daily snapshots contain counts only. Keep their historical scores intact.
+  const exhibition = finite(f.interest) && finite(f.exhibitCondition)
+    ? (.85 * displayCount + .15 * f.interest) * (.55 + .45 * f.exhibitCondition / 100)
+    : displayCount;
   const scores = {
-    exhibition:f.displayed ? pct(100 * (B.exhibitSpeciesWeight * scale(f.species,B.exhibitSpecies) +
-      (1-B.exhibitSpeciesWeight) * scale(f.animals,B.exhibitAnimals))) : null,
+    exhibition:f.displayed ? pct(100 * exhibition) : null,
     care:f.health !== null && f.water !== null ? pct(B.careHealthWeight*f.health + (1-B.careHealthWeight)*f.water) : null,
     service:f.tickets ? pct(100*f.staffed/f.tickets) : null,
     comfort:f.views ? pct(100*(B.comfortVisitsWeight*(1-f.crowded/f.views) + (1-B.comfortVisitsWeight)*scale(f.amenities,B.comfortKinds))) : null,
@@ -239,7 +244,8 @@ export function markGrowthEndingViewed(state) {
 
 function describe(key, f) {
   switch (key) {
-    case 'exhibition': return f.displayed ? '展示中 '+f.species+'種・'+f.animals+'匹' : '展示中の魚を記録すると集計';
+    case 'exhibition': return f.displayed ? '展示中 '+f.species+'種・'+f.animals+'匹'+
+      (finite(f.exhibitCondition) ? '／健康・水質・環境 '+num(f.exhibitCondition)+'点' : '') : '展示中の魚を記録すると集計';
     case 'care': return f.health === null || f.water === null ? '展示個体の健康度と水域の水質を計測後に集計' :
       '展示個体の健康度 '+num(f.health)+'／展示水域の水質 '+num(f.water);
     case 'service': return f.tickets ? '受付 '+f.tickets+'人中、職員が対応 '+f.staffed+'人' : '来館者の受付対応を記録後に集計';
@@ -324,7 +330,8 @@ function validEvidence(f) {
     [f.species,f.animals,f.tickets,f.staffed,f.views,f.crowded,f.amenities,f.reviews,f.reviewSum,
       f.countedDays,f.visitors,f.praise,f.profitable].every(count) &&
     f.staffed <= f.tickets && f.crowded <= f.views && f.reviewSum <= 100*f.reviews &&
-    [f.health,f.water].every(n=>n === null || (finite(n) && n >= 0 && n <= 100)) &&
+    (f.interest === undefined || (finite(f.interest) && f.interest >= 0 && f.interest <= 1)) &&
+    [f.health,f.water,f.exhibitCondition ?? null].every(n=>n === null || (finite(n) && n >= 0 && n <= 100)) &&
     [f.revenue,f.cost,f.lifetime].every(n=>n === null || count(n)) &&
     (f.profit === null || Number.isSafeInteger(f.profit));
 }

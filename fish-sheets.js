@@ -2,5 +2,5 @@
 import { FISH_FORMS } from './fish-forms.js';
 
 export const fishSheetPaths = Object.freeze(
-  Object.keys(FISH_FORMS).flatMap(id => ['assets/swim-' + id + '.png', 'assets/swim-' + id + '-depth.png'])
+  ['assets/swim-overview.png', ...Object.keys(FISH_FORMS).flatMap(id => ['assets/swim-' + id + '.png', 'assets/swim-' + id + '-depth.png'])]
 );

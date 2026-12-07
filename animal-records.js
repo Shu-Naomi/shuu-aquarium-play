@@ -2,10 +2,12 @@
 // permanent record attached to its physical tank segment or the reserve.
 import { CARE_BALANCE, CARE_PROFILES } from './care-balance.js';
 
+import { initializeCollection, observeAnimal, recordArrival, summarizeCollection, validCollection } from './species-collection.js';
+
 export const RESERVE_LOCATION = 'reserve';
 const indexes = new WeakMap();
 
-function addRecord(state, species, locationId) {
+function addRecord(state, species, locationId, dated = false) {
   const serial = state.nextAnimalId++;
   // Fixed variation prevents reloading an old save from rerolling its animals.
   const scale = .85 + (serial * 17 % 31) / 100;
@@ -15,10 +17,12 @@ function addRecord(state, species, locationId) {
     health: CARE_BALANCE.initialHealth, stress: CARE_BALANCE.initialStress
   };
   state.animals.push(record);
+  recordArrival(state, record, dated);
   return record;
 }
 
 export function ensureAnimalRecords(state) {
+  initializeCollection(state);
   if (state.animals !== undefined) return state.animals;
   state.animals = [];
   state.nextAnimalId = 1;
@@ -33,6 +37,15 @@ export function ensureAnimalRecords(state) {
     for (const species of tank.fish) addRecord(state, species, tank.id);
   }
   return state.animals;
+}
+
+export function collectionSummary(state, catalog) {
+  ensureAnimalRecords(state);
+  return summarizeCollection(state, catalog);
+}
+
+export function measureCollection(state) {
+  for (const animal of ensureAnimalRecords(state)) observeAnimal(state, animal);
 }
 
 export function animalsAt(state, locationId) {
@@ -68,14 +81,17 @@ export function adoptInventoryAdditions(state, locationId, fish) {
 export function addReserveAnimals(state, species, quantity) {
   ensureAnimalRecords(state);
   for (let i = 0; i < quantity; i++) {
-    addRecord(state, species, RESERVE_LOCATION);
+    addRecord(state, species, RESERVE_LOCATION, true);
     state.reserve.push(species);
   }
   indexes.delete(state);
 }
 
 export function relocateAnimals(state, records, destination) {
-  for (const animal of records) animal.locationId = destination;
+  for (const animal of records) {
+    animal.locationId = destination;
+    observeAnimal(state, animal);
+  }
   indexes.delete(state);
 }
 
@@ -84,6 +100,7 @@ const meter = value => Number.isFinite(value) && value >= 0 && value <= 100;
 // Refuse inconsistent new-format saves before replacing an existing slot.
 // Optional, later individual metadata stays on the original record during moves.
 export function validAnimalRecords(state) {
+  if (!validCollection(state, CARE_PROFILES)) return false;
   if (!Object.hasOwn(state, 'animals')) return !Object.hasOwn(state, 'nextAnimalId');
   if (!Array.isArray(state.animals) || !Number.isSafeInteger(state.nextAnimalId) || state.nextAnimalId < 1 ||
       state.stock.some(item => item.fish.length)) return false;

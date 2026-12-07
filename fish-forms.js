@@ -32,5 +32,29 @@ export const FISH_FORMS = {
   tetra: {
     lengthCm:3, length:.32, height:.40, breadth:.37, style:'shoal',
     pace:.071, surge:.51, beat:1.7, level:.41, climb:.22, span:.73
+  },
+  arowana: {
+    lengthCm:36, length:.84, height:.30, breadth:.48, style:'surface',
+    pace:.035, surge:.24, beat:.88, level:.86, climb:.055, span:.93
+  },
+  discus: {
+    lengthCm:10, length:.46, height:.81, breadth:.43, style:'scull',
+    pace:.046, surge:.42, beat:1.43, level:.49, climb:.13, span:.60
+  },
+  guppy: {
+    lengthCm:2.8, length:.29, height:.41, breadth:.33, style:'dart',
+    pace:.115, surge:.88, beat:2.38, level:.65, climb:.16, span:.55
+  },
+  bichir: {
+    lengthCm:19, length:.61, height:.24, breadth:.39, style:'bottom',
+    pace:.039, surge:.54, beat:1.14, level:.085, climb:.055, span:.82
+  },
+  bannerfish: {
+    lengthCm:12, length:.52, height:1.10, breadth:.40, style:'reef',
+    pace:.066, surge:.40, beat:1.22, level:.55, climb:.21, span:.81
+  },
+  cardinalfish: {
+    lengthCm:5, length:.35, height:.66, breadth:.39, style:'station',
+    pace:.040, surge:.89, beat:1.76, level:.41, climb:.055, span:.26
   }
 };

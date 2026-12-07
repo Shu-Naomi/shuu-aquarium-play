@@ -1,14 +1,11 @@
 import { addReserveAnimals } from './animal-records.js';
-import { SPECIES } from './model.js';
+import { PLANNED_SPECIES, SPECIES } from './species-catalog.js';
 import { isCreator } from './modes.js';
 
 // Trial supplier prices per individual in management mode.
-export const SUPPLIER_OFFERS = Object.freeze({
-  tetra: 1_200,
-  carp: 12_000,
-  clown: 6_000,
-  tang: 18_000
-});
+export const SUPPLIER_OFFERS = Object.freeze(Object.fromEntries(
+  Object.values(SPECIES).filter(row => row.price !== null).map(row => [row.id, row.price])
+));
 
 const CREATOR_OFFERS = Object.freeze(Object.fromEntries(Object.keys(SPECIES).map(id => [id, 0])));
 const NO_OFFERS = Object.freeze({});
@@ -25,6 +22,10 @@ export function buyLivestock(state, species, quantity = 1) {
   if (state.setupStage !== 'ready') return '入場ドアを設置してから生体を迎えられるよ。';
   const offers = livestockOffers(state);
   if (typeof species !== 'string' || !Object.hasOwn(offers, species)) {
+    if (typeof species === 'string') {
+      if (Object.hasOwn(PLANNED_SPECIES, species)) return PLANNED_SPECIES[species].requirements + '。';
+      if (Object.hasOwn(SPECIES, species) && SPECIES[species].price === null) return SPECIES[species].requirements + '。';
+    }
     return isCreator(state) ? '追加できる生体を選んでね。' : 'この生体は業者が取り扱っていないよ。';
   }
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER) return `数量は1〜${MAX_ORDER}匹で選んでね。`;

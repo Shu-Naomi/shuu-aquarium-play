@@ -23,7 +23,8 @@ import { DEFAULT_LOOK_SETTINGS, loadLookSettings, normalizeLookSettings, saveLoo
 import { planPurchases, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
 import { isJoint, orientJointDraft } from './joint-tanks.js';
 import { isEdgeType, edgeKey, wallSideAt } from './edge-walls.js';
-import { tankContents } from './joint-livestock.js';
+import { stockRoom, tankContents } from './joint-livestock.js';
+import { newSpeciesBrowser, speciesBrowserData, speciesBrowserPanel, refreshSpeciesBrowser } from './species-browser.js';
 import { tankStatusUI, tankControlsUI, tankWorkLogUI, careListUI, suppliesUI } from './care-ui.js';
 import { setCareTemperature, tankCare } from './animal-care.js';
 import { ensureAnimalRecords } from './animal-records.js';
@@ -102,6 +103,7 @@ const facilityCategories={all:'すべて',tanks:'水槽',shops:'店舗',interior
 let facilityCategory='all', facilityScroll=0, detailFromFacilities=false;
 let staffId=null, staffReturnPage='', staffTab='basic';
 let personnelState=personnelSelection(), personnelView=null;
+let speciesBrowser=newSpeciesBrowser(), browserData=null, purchaseBack='supplier';
 let commerceTab='sales', tankTab='care', animalTab='care', displayAnimalId=null, careReturn=false;
 const defaultCareList=()=>({kind:'animals',level:-1,page:0,expanded:null,detailTab:'status',listScroll:0});
 let careList=defaultCareList(), lastCareMinute=-1;
@@ -199,6 +201,7 @@ function showMap(state){
   clearVenueHonor($('venue-honor'));
   $('closure-screen').hidden=true;$('aquarium').inert=false;
   buildCategory='all';
+  speciesBrowser=newSpeciesBrowser();browserData=null;
   animalTab='care';careList=defaultCareList();displayAnimalId=null;careReturn=false;lastCareMinute=-1;
   personnelView?.destroy();personnelView=null;personnelState=personnelSelection();
   game=state;syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
@@ -240,6 +243,7 @@ function startNewMap(name){
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
 function dismissPanel(){
   const previous=page;
+  if(previous==='purchase'){setPage(purchaseBack);return;}
   if(previous==='commerce-staff'&&view.selectedId){select(view.selectedId,detailFromFacilities);return;}
   if(previous==='management-tools'||previous==='venue-ending'){setPage('finance');return;}
   if(previous==='management-bank'||previous==='management-books'){setPage('management-tools');return;}
@@ -419,7 +423,7 @@ function exitWalk(restorePlan=true){
   navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff','staff-person':'staff',finance:'finance','management-tools':'finance','management-bank':'finance','management-books':'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals','species-catalog':'animals',purchase:'animals',bought:'animals','choose-display':'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff','staff-person':'staff',finance:'finance','management-tools':'finance','management-bank':'finance','management-books':'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
   const customName=playableSlot(slot) && game.aquariumName;
   const headerName=customName || '潮音水族館';
   $('venue-title').textContent=headerName;
@@ -667,13 +671,13 @@ function exhibitChoices(){
   const valid=Number.isSafeInteger(displayQuantity) && displayQuantity>0
     && displayQuantity<=speciesCounts(game.reserve).get(displaySpecies);
   return exhibitTanks().map(({tank,area,name})=>{
-    const free=area.capacity-area.fish.length;
+    const free=stockRoom(area.members,displaySpecies,capacity);
     const water=SPECIES[displaySpecies].water;
     const needsChange=water!==tank.water;
-    const reason=needsChange && area.fish.length?'水質が違う':free===0?'満員':displayQuantity>free?'空き '+free+' 匹':'';
+    const reason=needsChange && area.fish.length?'水質が違う':free===0?'サイズまたは空き容量が不足（'+SPECIES[displaySpecies].minTankLabel+'）':displayQuantity>free?'この種はあと '+free+' 匹':'';
     const change=needsChange && !area.fish.length;
     const action=(change?(area.members.length>1?'全区画を':'')+water+'に切り替えて':'')+(valid?displayQuantity+'匹を展示':'ここに展示');
-    return '<div class="row"><span>'+esc(name)+' · '+waterName(tank.water)+' · '+area.fish.length+' / '+area.capacity+(reason?' · '+reason:'')+'</span>'
+    return '<div class="row"><span>'+esc(name)+' · '+waterName(tank.water)+' · '+area.fish.length+' 匹 · '+area.usedCapacity+' / '+area.capacity+' 枠'+(reason?' · '+reason:'')+'</span>'
       +btn('display-in',action,'','data-tank="'+esc(tank.id)+'" '+(change?'data-water="'+water+'" ':'')+(reason||!valid?'disabled':''))+'</div>';
   }).join('')||'<p class="note">展示水槽がまだないよ。</p>';
 }
@@ -692,7 +696,7 @@ function backToAnimalList(){
 function animals(){
   if(animalTab==='care' && careList.expanded)return '<section id="care-list">'+careListUI(game,careList)+'</section>';
   const tabs=['care','move','feed'].map((key,i)=>btn('animal-tab',['飼育状況','移動・仕入れ','飼料'][i],'','data-value="'+key+'" aria-pressed="'+(animalTab===key)+'"')).join('');
-  const switcher='<div class="care-buttons animal-tabs" role="group" aria-label="生体管理の表示">'+tabs+'</div>';
+  const switcher='<div class="care-buttons animal-tabs" role="group" aria-label="生体管理の表示">'+tabs+btn('species-catalog','生体図鑑')+'</div>';
   const supplier=btn('supplier',isCreator(game)?'生体を追加':'仕入れ業者から購入','primary');
   if(animalTab==='feed')return switcher+'<section id="care-supplies">'+suppliesUI(game)+'</section>';
   if(animalTab==='care')return switcher+'<section id="care-list">'+careListUI(game,careList)+'</section>'+supplier;
@@ -700,13 +704,9 @@ function animals(){
   return switcher+supplier+'<div class="section-title">展示水槽</div>'
     +(list||'<p class="note">展示水槽はまだないよ。</p>')+'<div class="section-title">予備水槽 · '+game.reserve.length+' 匹</div>'+([...speciesCounts(game.reserve)].map(([k,n])=>'<div class="row"><span>'+esc(fishName(k))+' × '+n+'</span>'+btn('choose-display','展示先を選ぶ','', 'data-fish="'+esc(k)+'"')+'</div>').join('')||'<p class="note">生体はいません。</p>');
 }
-function supplierPanel(){
-  const held=speciesCounts(game.reserve);
-  let offers='';
-  for(const [species,price] of Object.entries(livestockOffers(game))){
-    offers+='<button type="button" class="facility-row animal-offer" data-offer="'+esc(species)+'"><span><strong>'+esc(fishName(species))+'</strong><small>'+esc(SPECIES[species].water)+' · 予備 '+(held.get(species)||0)+' 匹</small></span><b>'+yen(price)+'</b></button>';
-  }
-  return row('利用できる資金',funds(game.cash))+offers;
+function isSpeciesPage(value){return value==='supplier'||value==='species-catalog';}
+function updateSpeciesList(reset=false){
+  refreshSpeciesBrowser($('panel'),page,speciesBrowser,browserData,reset);
 }
 function purchaseQuote(){
   const valid=Number.isSafeInteger(orderQuantity) && orderQuantity>=1 && orderQuantity<=MAX_ORDER;
@@ -715,7 +715,7 @@ function purchaseQuote(){
   quotedBalance=game.cash;
   return row('合計金額',valid?yen(cost):'—')+row('購入後の残高',valid?funds(game.cash-cost):'—')
     +(!valid?'<p class="note">1〜'+MAX_ORDER+'匹で入力してね。</p>':!enough?'<p class="note">購入資金が足りないよ。</p>':'')
-    +'<div class="actions">'+btn('buy-livestock',isCreator(game)?'追加を確定':'購入を確定','primary',valid && enough && !game.bankrupt?'':'disabled')+btn('supplier','取消')+'</div>';
+    +'<div class="actions">'+btn('buy-livestock',isCreator(game)?'追加を確定':'購入を確定','primary',valid && enough && !game.bankrupt?'':'disabled')+btn(purchaseBack,'取消')+'</div>';
 }
 function purchasePanel(){
   const price=livestockOffers(game)[offerSpecies], held=speciesCounts(game.reserve).get(offerSpecies)||0;
@@ -732,7 +732,7 @@ function updateFishQuantity(control){
 function tankFishContents(e){
   const area=tankContents(game.items,e,capacity);
   const list=(a,dir)=>[...speciesCounts(a)].map(([k,n])=>{
-    const free=area.capacity-area.fish.length;
+    const free=stockRoom(area.members,k,capacity);
     const movable=dir==='out'?n:(SPECIES[k].water===e.water?Math.min(n,free):0);
     const attrs='data-fish="'+esc(k)+'" data-dir="'+dir+'"';
     const dest=dir==='out'?'予備へ':'展示へ';
@@ -744,7 +744,7 @@ function tankFishContents(e){
   const water=row('現在の水質',waterName(e.water))+btn('tank-water',nextWater+'に切替','', 'data-water="'+nextWater+'" '+(area.fish.length?'disabled':''))
     +(area.fish.length?'<p class="note">水質を変えるには展示中の生体を予備水槽へ移してね。</p>':'')
     +(isJoint(e.type)?'<p class="note">この区画の水質を変更するよ。同じ水質で接する区画はつながるよ。</p>':'');
-  return '<div class="detail-fish">'+water+'<div class="section-title">展示中 · '+area.fish.length+' / '+area.capacity+'</div>'+list(area.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in')+'</div>';
+  return '<div class="detail-fish">'+water+'<div class="section-title">展示中 · '+area.fish.length+' 匹 · '+area.usedCapacity+' / '+area.capacity+' 枠</div>'+list(area.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in')+'</div>';
 } 
 function fishPanel(e){
   return title(esc(exhibitName(e,tankContents(game.items,e,capacity)))+'の生体',tankFishContents(e),'detail');
@@ -1002,6 +1002,7 @@ function showPersonnelPanel(p){
 }
 function renderPanel(){
   const p=$('panel');
+  if(isSpeciesPage(p.dataset.page))speciesBrowser.scroll=p.querySelector('[data-sb-list]')?.scrollTop ?? speciesBrowser.scroll;
   if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body')?.scrollTop ?? facilityScroll;
   if(!['detail','fish','upgrade','commerce-staff','staff-person'].includes(page))detailFromFacilities=false;
   const dashboard=syncDashboardLayout($('aquarium'),p,page,isCreator(game));
@@ -1064,7 +1065,10 @@ function renderPanel(){
     +'<div class="actions">'+(tanks().length?btn('choose-display','展示先を選ぶ','primary', 'data-fish="'+esc(displaySpecies)+'"'):btn('tank-catalog','水槽を建てる','primary'))
     +btn('supplier',isCreator(game)?'続けて生体を追加':'続けて仕入れる')+'</div>','animals');
   else if(page==='choose-display' && game.reserve.includes(displaySpecies))html=title('展示先を選ぶ',exhibitPicker(),'animals');
-  else if(page==='supplier')html=title(isCreator(game)?'生体を選ぶ':'仕入れ業者',supplierPanel(),'animals');
+  else if(isSpeciesPage(page)){
+    browserData=speciesBrowserData(game);
+    html=speciesBrowserPanel(speciesBrowser,page,browserData);
+  }
   else if(page==='purchase' && Object.hasOwn(livestockOffers(game),offerSpecies))html=title(isCreator(game)?'生体追加の確認':'生体購入の確認',purchasePanel());
   else if(page==='facilities')html=facilitiesPanel();
   else if(page==='commerce-staff' && selected())html=title('スタッフ',staffControls(game),'detail');
@@ -1096,6 +1100,7 @@ function renderPanel(){
   else if(page==='upgrade' && selected()){const e=selected();html=title('設備強化',row('対象',esc(equipmentName(e)))+row('レベル',e.level+' → '+(e.level+1))+row('強化費',yen(upgradePrice(e,game)))+'<div class="actions">'+btn('do-upgrade','強化する','primary')+btn('detail','取消')+'</div>');}
   else if(page==='load')html=title('セーブを読み込む','<p class="note">このブラウザに保存した館内と日時に戻る。</p><div class="actions">'+btn('do-load','読み込む','primary')+btn('finance','取消')+'</div>');
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
+  if(isSpeciesPage(page)){p.querySelector('[data-sb-list]').scrollTop=speciesBrowser.scroll;updateSpeciesList();}
   if(page==='venue-ending')drawEnding(p,game.aquariumName||'潮音水族館');
   if(page==='facilities')p.querySelector('.panel-body').scrollTop=facilityScroll;
   if(page==='staff-person')refreshStaffPanel();
@@ -1432,7 +1437,8 @@ function doAction(action,b){
       if(action==='care-buy')toast('飼料が届いたよ');
       break;
     }
-    case 'supplier':setPage('supplier');break;
+    case 'species-catalog':case 'supplier':
+      if(page!==action){speciesBrowser.detail='care';setPage(action);}break;
     case 'buy-livestock':{
       if(page!=='purchase' || !Object.hasOwn(livestockOffers(game),offerSpecies))break;
       const species=offerSpecies, error=buyLivestock(game,species,orderQuantity);
@@ -1617,7 +1623,24 @@ document.addEventListener('click',ev=>{
     if(b.dataset.menu==='build')buildTab='catalog';
     setPage(b.dataset.menu);return;
   }
-  if(b.dataset.offer && Object.hasOwn(livestockOffers(game),b.dataset.offer)){offerSpecies=b.dataset.offer;orderQuantity=1;setPage('purchase');return;}
+  if(isSpeciesPage(page)){
+    if(b.dataset.speciesPick){
+      speciesBrowser.selected=b.dataset.speciesPick;
+      if(speciesBrowser.detail==='summary')speciesBrowser.detail='care';
+      updateSpeciesList();
+      $('panel').querySelector('[data-species-pick="'+CSS.escape(speciesBrowser.selected)+'"]')?.focus({preventScroll:true});
+      return;
+    }
+    if(b.dataset.sbDetail){
+      speciesBrowser.detail=b.dataset.sbDetail;updateSpeciesList();
+      $('panel').querySelector('[data-sb-detail="'+CSS.escape(speciesBrowser.detail)+'"]')?.focus({preventScroll:true});
+      return;
+    }
+    if(b.hasAttribute('data-sb-summary')){speciesBrowser.detail='summary';updateSpeciesList();return;}
+  }
+  if(b.dataset.offer && isSpeciesPage(page) && Object.hasOwn(livestockOffers(game),b.dataset.offer)){
+    purchaseBack=page;offerSpecies=b.dataset.offer;orderQuantity=1;setPage('purchase');return;
+  }
   if(b.dataset.doorStyle && page==='door-styles' && view.draft?.kind==='new' && view.draft.type==='door'
     && Object.hasOwn(DOOR_STYLES,b.dataset.doorStyle)){
     view.draft.doorStyle=b.dataset.doorStyle;
@@ -1635,12 +1658,18 @@ document.addEventListener('click',ev=>{
   if(b.dataset.action)doAction(b.dataset.action,b);
 });
 document.addEventListener('input',ev=>{
+  if(isSpeciesPage(page) && ev.target.dataset.speciesFilter==='query'){
+    speciesBrowser.query=ev.target.value;speciesBrowser.detail='care';updateSpeciesList(true);return;
+  }
   if(page==='walk-settings' && ev.target.id==='look-sensitivity'){
     applyLookSettings({...lookSettings,sensitivity:ev.target.valueAsNumber/100});
   }else if(ev.target.id==='fish-quantity')updateFishQuantity(ev.target);
 });
 document.addEventListener('change',ev=>{
   const control=ev.target;
+  if(isSpeciesPage(page) && ['group','record','sort'].includes(control.dataset.speciesFilter)){
+    speciesBrowser[control.dataset.speciesFilter]=control.value;speciesBrowser.detail='care';updateSpeciesList(true);return;
+  }
   if(page==='walk-settings' && control.id==='look-invert'){
     applyLookSettings({...lookSettings,invertY:control.checked});return;
   }

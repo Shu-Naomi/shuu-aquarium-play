@@ -1,0 +1,90 @@
+#panel:is([data-page="supplier"], [data-page="species-catalog"]) {
+  width:min(920px,calc(100% - 2 * var(--stage-inset)));
+  overflow:hidden;
+}
+.sb-heading { min-height:38px; padding:4px 10px; }
+.sb-nav { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.sb-nav .btn, .sb-detail-tabs button, .sb-index-head button {
+  min-height:29px; padding:3px 10px; font-size:13px;
+}
+.sb-nav [aria-pressed=true], .sb-detail-tabs [aria-pressed=true], .sb-index-head button[aria-pressed=true] {
+  border-color:var(--gold); color:#ffedbb; background:#32566f;
+}
+.sb-tools {
+  flex:none; display:grid; grid-template-columns:minmax(95px,1.6fr) repeat(3,minmax(0,1fr));
+  gap:5px; padding:5px 9px; background:#15374f; border-bottom:1px solid #547187;
+}
+.sb-tools input,.sb-tools select {
+  width:100%; min-width:0; min-height:31px; padding:3px 6px; font-size:13px;
+  color:var(--pale); background:#0d293f; border:1px solid #758f91; border-radius:4px;
+}
+.sb-tools input::placeholder { color:#b7d6dc; }
+.sb-columns { display:grid; grid-template-columns:minmax(155px,.75fr) minmax(0,1.6fr); flex:1; min-height:0; }
+.sb-index { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--goldline); }
+.sb-index-head { display:flex; justify-content:space-between; align-items:center; gap:2px; padding:3px 6px; color:var(--mist); font-size:12px; }
+.sb-index-head button, .sb-detail-tabs button {
+  border-radius:4px; border:1px solid #6c8c95; background:#193c54; color:var(--pale);
+}
+.sb-list,.sb-detail-scroll,.sb-info { overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.sb-list button {
+  width:100%; display:flex; gap:4px; align-items:center; min-height:41px; padding:2px 5px;
+  text-align:left; border:0; border-bottom:1px solid #34576b; border-left:3px solid transparent;
+  background:transparent; line-height:1.23;
+}
+.sb-list button[aria-pressed=true] { border-left-color:var(--gold); background:#274d66; }
+.sb-list strong,.sb-list small { display:block; }
+.sb-list strong { font-size:13px; font-weight:700; }
+.sb-list small,.sb-mode { color:var(--mist); font-size:11px; }
+.sb-thumb { display:block; width:38px; height:38px; flex:none; image-rendering:pixelated; background-repeat:no-repeat; }
+.sb-unillustrated { display:grid; place-items:center; color:var(--mist); }
+.sb-silhouette { filter:brightness(0) saturate(100%) invert(63%) sepia(16%) saturate(515%) hue-rotate(155deg); }
+.sb-list > p,.sb-entry p { font-size:13px; line-height:1.4; margin:5px 0; }
+.sb-list > p { padding:6px; }
+.sb-entry { display:flex; flex-direction:column; min-height:0; min-width:0; }
+.sb-detail-scroll,.sb-info { min-height:0; flex:1; padding:6px 12px 9px; }
+.sb-hero { display:flex; align-items:center; gap:10px; }
+.sb-portrait {
+  width:130px; height:80px; flex:none; position:relative; overflow:hidden;
+  border:1px solid #537d90; border-radius:5px; background:linear-gradient(170deg,#315b72,#193c53 60%,#143044);
+}
+.sb-portrait span { position:absolute; top:50%; left:50%; background-repeat:no-repeat; image-rendering:pixelated; }
+.sb-entry h3 { font-size:clamp(15px,2.3cqw,22px); line-height:1.2; color:#fff1c8; margin:2px 0; }
+.sb-hero p,.sb-entry .sb-note { font-size:11px; color:var(--mist); }
+.sb-detail-tabs { display:flex; gap:5px; margin-top:5px; }
+.sb-detail-tabs button { flex:1; }
+.sb-cells {
+  margin:5px 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 9px;
+}
+.sb-cells div { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:0 4px; padding:3px 0; border-bottom:1px solid #36586c; }
+.sb-cells dt { color:var(--mist); font-size:11px; }
+.sb-cells dd { margin:0; font-size:13px; font-weight:600; }
+.sb-acquire { flex:none; display:flex; align-items:center; justify-content:space-between; gap:6px; background:#112e44; border-top:1px solid var(--goldline); padding:5px 9px; }
+.sb-acquire div { min-width:0; }
+.sb-acquire strong,.sb-acquire small { display:block; font-size:13px; }
+.sb-acquire small { color:var(--mist); font-size:11px; line-height:1.25; }
+.sb-acquire .btn { flex:none; min-height:34px; padding:3px 9px; }
+.sb-locked { flex:none; font-size:12px; color:var(--gold); }
+.sb-rates { list-style:none; padding:0; margin:8px 0; }
+.sb-rates li { display:flex; align-items:center; gap:8px; font-size:13px; margin:6px 0; }
+.sb-rates progress { min-width:20px; flex:1; height:8px; accent-color:#d1b270; }
+@container aquarium-game (max-height:440px) {
+  #panel:is([data-page="supplier"], [data-page="species-catalog"]) { inset:3px 5px; width:auto; max-width:none; }
+  .sb-heading { padding:2px 8px; min-height:32px; }
+  .sb-heading .panel-title { font-size:17px; }
+  .sb-heading .close { height:29px; }
+  .sb-tools { padding:3px 7px; }
+  .sb-portrait { height:65px; }
+  .sb-portrait span { zoom:.82; }
+  .sb-detail-scroll,.sb-info { padding:4px 9px 7px; }
+}
+@container aquarium-game (max-width:520px) {
+  .sb-columns { grid-template-columns:minmax(106px,.8fr) minmax(0,1.5fr); }
+  .sb-tools { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .sb-thumb { display:none; }
+  .sb-nav .btn { padding:3px 4px; }
+  .sb-hero { flex-wrap:wrap; }
+  .sb-portrait { width:min(130px,100%); }
+  .sb-cells { grid-template-columns:1fr; }
+  .sb-acquire { flex-wrap:wrap; }
+}

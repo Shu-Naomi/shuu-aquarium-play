@@ -3,7 +3,23 @@
 import { adoptInventoryAdditions, animalsAt, relocateAnimals, RESERVE_LOCATION } from './animal-records.js';
 import { isJoint, jointCenterline, jointGroup, jointLinks, jointNeighbors, jointPorts } from './joint-tanks.js';
 
+import { EQUIPMENT } from './economy.js';
+import { SPECIES } from './species-catalog.js';
+
 const layouts = new WeakMap();
+
+// A level upgrade provides extra stocking space, but cannot widen the physical tank.
+// Each member must still be able to house its own fish after a joint is disconnected.
+const spaceUsed = fish => fish.reduce((sum, id) => sum + SPECIES[id].slots, 0);
+function roomInMember(member, row, capacityOf) {
+  if (EQUIPMENT[member.type].capacity < row.minTank) return 0;
+  return Math.max(0, Math.floor((capacityOf(member) - spaceUsed(member.fish)) / row.slots));
+}
+
+export function stockRoom(members, species, capacityOf) {
+  const row = SPECIES[species];
+  return members.reduce((sum, member) => sum + roomInMember(member, row, capacityOf), 0);
+}
 
 export function tankContents(items, tank, capacityOf) {
   const members = jointGroup(items, tank);
@@ -15,7 +31,7 @@ export function tankContents(items, tank, capacityOf) {
     totalQuality += volume * (member.quality ?? 100);
   }
   return {
-    members, capacity,
+    members, capacity, usedCapacity: members.reduce((sum, member) => sum + spaceUsed(member.fish), 0),
     quality: capacity ? Math.round(totalQuality / capacity) : 100,
     fish: members.length === 1 ? tank.fish : members.flatMap(member => member.fish)
   };
@@ -30,8 +46,12 @@ export function transferFish(items, tank, reserve, species, direction, quantity,
   let sources = incoming ? [reserveHolder] : members;
   const count = sources.reduce((n, holder) => n + holder.fish.reduce((total, id) => total + (id === species ? 1 : 0), 0), 0);
   if (quantity > count) return '移動する個体の数が足りないよ。';
-  if (incoming && quantity > members.reduce((n, member) => n + capacityOf(member) - member.fish.length, 0)) {
-    return '水槽の収容上限に達しているよ。';
+  const row = SPECIES[species];
+  if (incoming && quantity > stockRoom(members, species, capacityOf)) {
+    if (!members.some(member => EQUIPMENT[member.type].capacity >= row.minTank)) {
+      return row.name + 'には' + row.minTankLabel + 'の広さが必要だよ。';
+    }
+    return '水槽の収容上限に達しているよ。' + row.name + 'は1匹につき' + row.slots + '枠使うよ。';
   }
   const chosen = [];
   if (state) {
@@ -68,7 +88,7 @@ export function transferFish(items, tank, reserve, species, direction, quantity,
   }
   let index = 0;
   for (const target of incoming ? members : [reserveHolder]) {
-    const available = incoming ? Math.max(0, capacityOf(target) - target.fish.length) : quantity;
+    const available = incoming ? roomInMember(target, row, capacityOf) : quantity;
     const moved = Math.min(quantity - index, available);
     if (!moved) continue;
     for (let i = 0; i < moved; i++) target.fish.push(species);

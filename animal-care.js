@@ -6,6 +6,7 @@ import { isJoint, jointGroup } from './joint-tanks.js';
 import { animalsAt, RESERVE_LOCATION } from './animal-records.js';
 import { CARE_BALANCE as B, CARE_PROFILES } from './care-balance.js';
 import { canSupplyFeed, consumeFeed } from './care-supplies.js';
+import { observeAnimal } from './species-collection.js';
 
 const clamp = (n, low = 0, high = 100) => Math.max(low, Math.min(high, n));
 const stamp = { feed: 'lastFed', change: 'lastChange', test: 'lastTest', observe: 'lastCheck' };
@@ -180,14 +181,28 @@ export function animalCareStatus(state, animal, summary) {
   return issues.finish();
 }
 
+function habitatSuitability(animal, water) {
+  if (SPECIES[animal.species].water !== water.water) return 0;
+  return clamp(100 - 12 * temperatureGap(animal, water.temperature) - 20 * Math.max(0, water.density - 1));
+}
+
+// Each species contributes once per exhibit, regardless of the cost or number bought.
+function speciesInterest(species) {
+  let points = 0;
+  for (const id of species) {
+    const { rarity, exhibitValue } = SPECIES[id];
+    points += (rarity + exhibitValue) / 2;
+  }
+  return Math.min(1, points / 14);
+}
+
 function summarize(state, e) {
   const issues = issueList();
   causesForWater(e, issues.add);
   let health = 0, suitability = 0;
   for (const animal of e.animals) {
     health += animal.health;
-    const gap = temperatureGap(animal, e.temperature);
-    suitability += SPECIES[animal.species].water === e.water ? clamp(100 - 12 * gap - 20 * Math.max(0, e.density - 1)) : 0;
+    suitability += habitatSuitability(animal, e);
     causesForAnimal(animal, e, issues.add);
   }
   e.health = e.count ? health / e.count : 100;
@@ -210,26 +225,36 @@ export function tankCareSummaries(state) {
 // Status reads the physical inventory and current individual records without starting a care tick.
 // Each populated body of water has one vote, and each displayed animal has one vote for health.
 export function exhibitionStatistics(state) {
-  const species = new Set(), displayedLocations = new Set();
+  const species = new Set(), displayedLocations = new Map();
   let animals = 0, waterTotal = 0, waters = 0;
   eachWaterGroup(state, members => {
     if (!members.some(member => member.fish.length)) return;
+    const water = sharedWater(members);
+    let load = 0;
     for (const member of members) {
-      displayedLocations.add(member.id);
+      displayedLocations.set(member.id, water);
       animals += member.fish.length;
-      for (const id of member.fish) species.add(id);
+      for (const id of member.fish) {
+        species.add(id);
+        load += CARE_PROFILES[id].load;
+      }
     }
-    waterTotal += sharedWater(members).quality;
+    water.density = load / water.capacity;
+    waterTotal += water.quality;
     waters++;
   });
-  let healthTotal = 0, individuals = 0;
+  let healthTotal = 0, qualityTotal = 0, individuals = 0;
   for (const animal of state.animals ?? []) {
-    if (!displayedLocations.has(animal.locationId)) continue;
+    const water = displayedLocations.get(animal.locationId);
+    if (!water) continue;
     healthTotal += animal.health;
+    qualityTotal += .45 * animal.health + .30 * water.quality + .25 * habitatSuitability(animal, water);
     individuals++;
   }
-  return { species:species.size, animals,
-    exhibitHealth:individuals && individuals === animals ? healthTotal / individuals : null,
+  const complete = individuals > 0 && individuals === animals;
+  return { species:species.size, animals, appeal:speciesInterest(species),
+    exhibitHealth:complete ? healthTotal / individuals : null,
+    exhibitCondition:complete ? qualityTotal / individuals : null,
     waterQuality:waters ? waterTotal / waters : null };
 }
 
@@ -319,7 +344,18 @@ export function performKeeperCare(state, tank, action) {
   return true;
 }
 
-function stepDisplay(e, deteriorate, acclimating) {
+// Once per game day, an observed, healthy display animal approaches its species' adult reference.
+function growAnimal(state, animal, tankSize) {
+  const species = SPECIES[animal.species];
+  const remaining = species.adultLengthCm - animal.lengthCm;
+  if (remaining <= 0 || tankSize < species.minTank || animal.health <= B.health[0] ||
+      animal.stress >= B.stress[0] || animal.hunger >= B.hunger[0]) return;
+  const increment = Math.max(.1, remaining * B.dailyGrowthFraction);
+  animal.lengthCm = Math.min(species.adultLengthCm, Math.round((animal.lengthCm + increment) * 10) / 10);
+  observeAnimal(state, animal);
+}
+
+function stepDisplay(state, e, deteriorate, acclimating, newDay) {
   const deltaT = clamp(e.targetTemperature - e.temperature, -B.temperatureStep, B.temperatureStep);
   e.temperature += deltaT;
   if (deteriorate && e.count) {
@@ -335,6 +371,8 @@ function stepDisplay(e, deteriorate, acclimating) {
       member.durability = clamp((member.durability ?? 100) - B.wearPerHour * e.density);
   }
   let critical = false;
+  const habitats = newDay && deteriorate && e.count && e.quality > B.quality[0] && e.density <= 1
+    ? new Map(e.members.map(tank => [tank.id, EQUIPMENT[tank.type].capacity])) : null;
   for (const animal of e.animals) {
     if (!deteriorate) continue;
     animal.hunger = clamp(animal.hunger + B.hungerPerHour);
@@ -347,6 +385,7 @@ function stepDisplay(e, deteriorate, acclimating) {
       animal.stress = clamp(animal.stress + clamp(burden * .8 - .35, -.35, 2));
       animal.health = clamp(animal.health + clamp(.24 - burden * .55 - Math.max(0, animal.stress - 60) / 70, -1.35, .24));
     }
+    if (habitats && !wrongWater && !thermal) growAnimal(state, animal, habitats.get(animal.locationId));
     if (previous > B.health[2] && animal.health <= B.health[2]) critical = true;
   }
   return critical;
@@ -360,9 +399,10 @@ export function advanceCare(state) {
   let critical = null;
   while (clock.lastMinute + B.stepMinutes <= state.minute) {
     clock.lastMinute += B.stepMinutes;
+    const newDay = Math.floor(clock.lastMinute / 1440) > Math.floor((clock.lastMinute - B.stepMinutes) / 1440);
     eachWaterGroup(state, members => {
       const e = environment(state, members);
-      if (stepDisplay(e, deteriorate, clock.lastMinute <= clock.graceUntil)) critical ??= e.id;
+      if (stepDisplay(state, e, deteriorate, clock.lastMinute <= clock.graceUntil, newDay)) critical ??= e.id;
     });
     clock.graceUntil = Math.max(clock.lastMinute, clock.graceUntil);
   }
@@ -375,5 +415,6 @@ export function exhibitCareBonus(state, tank) {
   const e = tankCare(state, tank);
   if (!e.count) return 0;
   const experience = e.health * .45 + e.quality * .35 + e.compatibility * .20;
-  return clamp(Math.round((experience - 70) / 5), -10, 6);
+  const interest = speciesInterest(new Set(e.animals.map(animal => animal.species)));
+  return clamp(Math.round((experience - 70) / 5 + 4 * interest * experience / 100), -10, 10);
 }
