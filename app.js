@@ -9,6 +9,7 @@ import { staffControls, financeControls, handleOperation } from './operations.js
 import { eligibleStaffFacility, staffAssignment, setStaffAssignment } from './staff-assignments.js';
 import { syncStaffWork } from './staff-work.js';
 import { staffSprite } from './staff-art.js';
+import { mountPersonnel, personnelSelection } from './personnel-ui.js';
 import { staffPose } from './staff-display.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
 import { floorSwatchURL } from './building-art.js';
@@ -94,6 +95,7 @@ let buildCategory = 'all';
 const facilityCategories={all:'すべて',tanks:'水槽',shops:'店舗',interior:'内装・設備'};
 let facilityCategory='all', facilityScroll=0, detailFromFacilities=false;
 let staffId=null, staffReturnPage='', staffTab='basic';
+let personnelState=personnelSelection(), personnelView=null;
 let commerceTab='sales', tankTab='care', animalTab='care', displayAnimalId=null, careReturn=false;
 const defaultCareList=()=>({kind:'animals',level:-1,page:0,expanded:null,detailTab:'status',listScroll:0});
 let careList=defaultCareList(), lastCareMinute=-1;
@@ -192,6 +194,7 @@ function showMap(state){
   $('closure-screen').hidden=true;$('aquarium').inert=false;
   buildCategory='all';
   animalTab='care';careList=defaultCareList();displayAnimalId=null;careReturn=false;lastCareMinute=-1;
+  personnelView?.destroy();personnelView=null;personnelState=personnelSelection();
   game=state;syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();dashboardTab='overview';noticeBack='';scene.resetCamera?.();resumeSetup();setHud();
@@ -231,6 +234,7 @@ function startNewMap(name){
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
 function dismissPanel(){
   const previous=page;
+  if(previous==='commerce-staff'&&view.selectedId){select(view.selectedId,detailFromFacilities);return;}
   if(previous==='management-tools'||previous==='venue-ending'){setPage('finance');return;}
   if(previous==='management-bank'||previous==='management-books'){setPage('management-tools');return;}
   if(previous==='notices' && noticeBack){const next=noticeBack;noticeBack='';setPage(next);return;}
@@ -243,7 +247,7 @@ function dismissPanel(){
   if(previous==='staff-person'){
     if(staffReturnPage){
       page=staffReturnPage;renderPanel();
-      const entry=Array.from($('panel').querySelectorAll('[data-staff]')).find(button=>button.dataset.staff===staffId);
+      const entry=Array.from($('panel').querySelectorAll('[data-staff], [data-pact="pick"]')).find(button=>(button.dataset.staff||button.dataset.pval)===staffId);
       entry?.focus({preventScroll:true});
       return;
     }
@@ -302,8 +306,9 @@ function showStaff(id){
   if(!game.staff.some(person=>person.id===id) || (page==='staff-person' && id===staffId))return;
   if(page!=='staff-person')staffReturnPage=page==='commerce-staff'||page==='staff'?page:'';
   if(!staffReturnPage)view.selectedId=null;
-  staffId=id;staffTab='basic';page='staff-person';renderPanel();
-  $('staff-tab-basic').focus({preventScroll:true});
+  staffId=id;staffTab='basic';personnelState.employee=id;personnelState.personTab='profile';personnelState.confirm='';
+  page='staff-person';renderPanel();
+  ($('personnel-tab-profile')||$('staff-tab-basic'))?.focus({preventScroll:true});
 }
 const workLabels={
   idle:'待機中', walk:'移動中', ticket:'受付で発券中', register:'レジで接客中', restock:'商品を補充中',
@@ -748,7 +753,7 @@ function managementOptions(){
     +'<fieldset><legend>経営難易度</legend><div class="option-pair">'
     +'<label><input type="radio" name="difficulty" value="normal" checked>普通</label>'
     +'<label><input type="radio" name="difficulty" value="strict">厳しめ</label></div>'
-    +'<p class="note">資本金はどちらも1,000万円。難易度は開始後固定。厳しめ専用の職員訴訟・賠償は今後の追加予定だよ。</p></fieldset>'
+    +'<p class="note">資本金はどちらも1,000万円。難易度は開始後固定。厳しめでは、深刻な労働環境が続き、是正予告の後も改善できないと訴訟・賠償に発展するよ。</p></fieldset>'
     +'<fieldset><legend>経営に役立つアドバイザーを有効にしますか？</legend><div class="option-pair">'
     +'<label><input required type="radio" name="advisor" value="on">シュウを迎える</label>'
     +'<label><input required type="radio" name="advisor" value="off">無効で始める</label></div>'
@@ -760,11 +765,19 @@ function legacyAdvisorPanel(){
     +'<div class="actions">'+btn('legacy-join','シュウを迎える','primary')+btn('legacy-decline','迎えずに続ける')+'</div>'
     +'<p class="note">どちらを選んでも重要な警告は届くよ。</p>';
 }
+function warningAction(warning){
+  if(warning.personnel || warning.caseId || warning.staffId){
+    const attrs=warning.caseId?'data-case="'+esc(warning.caseId)+'"':'';
+    return btn('personnel-notice',warning.caseId?'本人と相談する':'職場の状態を見る','',attrs);
+  }
+  if(warning.tankId)return btn('care-tank','飼育状況を確認','','data-tank="'+esc(warning.tankId)+'"');
+  if(warning.id?.startsWith('feed'))return btn('care-supplies','飼料在庫を確認');
+  return '';
+}
 function warningList(warnings){
   if(!warnings.length)return '<p class="note">現在、対応が必要な警告はないよ。</p>';
-  return warnings.map(w=>'<article class="notice-entry" data-severity="'+esc(w.severity)+'"><h3><span>'
-    +(w.severity==='critical'?'重大':'警告')+'</span> '+esc(w.title)+'</h3><p>'+esc(w.message)+'</p>'
-    +(w.tankId?btn('care-tank','飼育状況を確認','','data-tank="'+esc(w.tankId)+'"'):w.id?.startsWith('feed')?btn('care-supplies','飼料在庫を確認'):'')+'</article>').join('');
+  return warnings.map(w=>'<article class="notice-entry" data-warning="'+esc(w.id)+'" data-severity="'+esc(w.severity)+'"><h3><span>'
+    +(w.severity==='critical'?'重大':'警告')+'</span> '+esc(w.title)+'</h3><p>'+esc(w.message)+'</p>'+warningAction(w)+'</article>').join('');
 }
 function noticesPanel(){
   return '<div id="warning-list">'+warningList(systemWarnings(game))+'</div>'
@@ -792,7 +805,13 @@ function refreshNotifications(now){
   const signature=JSON.stringify(warnings);
   if(signature!==warningSignature){
     warningSignature=signature;
-    if(page==='notices')$('warning-list').innerHTML=warningList(warnings);
+    if(page==='notices'){
+      const list=$('warning-list'), selected=document.activeElement?.closest('[data-warning]')?.dataset.warning;
+      const scroll=list.closest('.panel-body'), top=scroll.scrollTop;
+      list.innerHTML=warningList(warnings);
+      if(selected)list.querySelector('[data-warning="'+CSS.escape(selected)+'"] button')?.focus({preventScroll:true});
+      scroll.scrollTop=top;
+    }
   }
   const advice=proactiveAdvice(game,warnings);
   const note=$('advisor-note');
@@ -949,12 +968,39 @@ function applyLookSettings(settings) {
   lookSettingsSaved=saveLookSettings(lookSettings);
   refreshLookControls();
 }
+function openPersonnelCase(id){
+  if(isCreator(game))return;
+  if(walking)exitWalk(false);
+  personnelState.tab='workplace';personnelState.workplacePart=id?'cases':'rating';
+  personnelState.caseId=id;personnelState.caseOption=null;personnelState.confirm='';
+  setPage('staff');
+}
+function personnelOpen(){return !isCreator(game) && ['staff','staff-person','commerce-staff'].includes(page);}
+function showPersonnelPanel(p){
+  if(personnelView){personnelView.update(true);return;}
+  const host=document.createElement('div');host.id='personnel-dashboard';p.replaceChildren(host);
+  personnelView=mountPersonnel(host,game,personnelState,{
+    personId:()=>page==='staff-person'?staffId:null,openPerson:showStaff,facility:staffFacilityName,
+    notice:toast,changed(message){
+      syncStaffWork(game);
+      const saved=storeGame();
+      setHud();refreshNotifications(performance.now());
+      toast(saved?message:message+'（未保存。ゲームを開いたまま、保存をもう一度試してね）');
+    },
+    departed(){
+      staffId=null;personnelState.employee=null;personnelState.confirm='';
+      if(walking){closePanel();return;}
+      personnelState.tab='roster';setPage('staff');
+    }
+  });
+}
 function renderPanel(){
   const p=$('panel');
   if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body').scrollTop;
   if(!['detail','fish','upgrade','commerce-staff','staff-person'].includes(page))detailFromFacilities=false;
   p.dataset.page=page;p.hidden=!page;navState();
   $('draftbar').querySelector('[data-action=door-styles]')?.setAttribute('aria-expanded',String(page==='door-styles'));
+  if(personnelView&&!personnelOpen()){personnelView.destroy();personnelView=null;}
   let dashboard=$('management-dashboard');
   if(page==='finance' && !isCreator(game)){
     if(dashboard){updateStatusDashboard(dashboard,managementSnapshot());return;}
@@ -967,6 +1013,7 @@ function renderPanel(){
     dashboardTab=dashboard.dataset.activeTab || 'overview';
     unmountStatusDashboard(dashboard);
   }
+  if(personnelOpen()){showPersonnelPanel(p);return;}
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('ニューゲーム',modeChoices());
@@ -1302,6 +1349,9 @@ function doAction(action,b){
         closePanel();resumeSetup();refreshNotifications(performance.now());
       }break;
     }
+    case 'personnel-notice':
+      if(page==='notices' && !isCreator(game))openPersonnelCase(b.dataset.case || null);
+      break;
     case 'notices':case 'advisor':
       if(action==='notices')noticeBack=['finance','management-tools'].includes(page)?page:'';
       if(!slot || (action==='advisor' && !game.advisor?.joined) || (isCreator(game) && !game.creatorSettings.careDeterioration))break;
@@ -1430,7 +1480,11 @@ function doAction(action,b){
         facilityCategory=b.dataset.category;facilityScroll=0;renderPanel();
         $('panel').querySelector('[data-category="'+facilityCategory+'"]').focus({preventScroll:true});
       }break;
-    case 'commerce-staff':if(e && !isCreator(game)){page='commerce-staff';renderPanel();}break;
+    case 'commerce-staff':if(e && !isCreator(game)){
+      personnelState.tab='roster';personnelState.employee=game.staff.find(p=>p.assignmentId===e.id||p.work?.facilityId===e.id)?.id||null;
+      page='commerce-staff';renderPanel();
+    }break;
+    case 'staff-recruit':personnelState.tab='recruit';setPage('staff');break;
     case 'commerce-toggle':case 'commerce-auto':case 'commerce-restock':{
       if(page!=='detail' || !e || !Object.hasOwn(PRODUCTS,e.type) || isCreator(game))break;
       const {settings}=commerceStatus(game,e);
@@ -1738,7 +1792,7 @@ function frame(now){
     if(now-lastSave>=12000){storeGame();lastSave=now;}
   }
   if(!$('closure-screen').hidden){requestAnimationFrame(frame);return;}
-  if(walking)walk.draw(now);else if(page!=='finance' || isCreator(game))scene.draw(now);
+  if(walking)walk.draw(now);else if(!personnelView && (page!=='finance' || isCreator(game)))scene.draw(now);
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
   if(now-lastNoticeCheck>=600){
     refreshNotifications(now);lastNoticeCheck=now;
@@ -1754,7 +1808,8 @@ function frame(now){
   if((page==='management-bank'||page==='management-books') && now-lastPanelCheck>=800){
     refreshFinanceLedger();lastPanelCheck=now;
   }
-  if(page==='staff-person' && now-lastPanelCheck>=250){
+  if(personnelView && now-lastPanelCheck>=450){personnelView.update();lastPanelCheck=now;}
+  if(page==='staff-person' && isCreator(game) && now-lastPanelCheck>=250){
     refreshStaffPanel();lastPanelCheck=now;
   }
   if(page==='detail' && now-lastPanelCheck>=700){

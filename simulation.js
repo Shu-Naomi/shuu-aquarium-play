@@ -1,6 +1,8 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
 import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
+import { STAFF_TERMS, advanceStaffAttendance, forecastStaffPayroll, postStaffPayroll, staffShiftPhase } from './staff-conditions.js';
+import { closeStaffRelationsDay } from './staff-relations.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { jointGroup } from './joint-tanks.js';
 import { isCreator, MAX_VISITORS } from './modes.js';
@@ -8,6 +10,7 @@ import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 import { monthlyCommerce } from './commercial-ledger.js';
 import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
 import { cueStaff, facilityStaff, staffAssignments } from './staff-assignments.js';
+import { completedTask, finishedGuestService, mealQuality } from './staff-service.js';
 import { staffAtPost, stepStaffWork } from './staff-work.js';
 import { initializeCare, advanceCare, shiftCareClock, exhibitCareBonus } from './animal-care.js';
 import { CARE_BALANCE } from './care-balance.js';
@@ -115,7 +118,7 @@ export function nextSettlement(state) {
   const remaining = days - date.day + (state.minute % DAY < CLOSE ? 1 : 0);
   const accrued = (state.pendingUpkeep ?? 0) + (state.pendingPayroll ?? 0);
   const upkeep = (state.pendingUpkeep ?? 0) + Math.floor(((state.upkeepRemainder ?? 0) + remaining * monthlyUpkeep(state)) / days);
-  const payroll = (state.pendingPayroll ?? 0) + Math.floor(((state.payrollRemainder ?? 0) + remaining * monthlyPayroll(state)) / days);
+  const payroll = forecastStaffPayroll(state,days,days-date.day,monthlyPayroll(state));
   const loan = nextLoanPayment(state).total;
   return { month: date.month % 12 + 1, accrued, upkeep, payroll, loan, total: upkeep + payroll + loan };
 }
@@ -317,14 +320,23 @@ function beginUsing(state, v) {
       if (w?.facilityId===item.id && !w.post && w.layout===state.layoutVersion) resumeExhibits(state,v);
       return;
     }
-    if (status.open && shoppingInterest(state, v, item, status) > 0 && purchaseAtFacility(state, item, v)) {
-      v.phase = 'using';
-      const visit = BUSINESS_VISITS[item.type];
-      v.watchUntil = state.minute + visit.minutes;
-      v.emotion = '♪';
-      v.thought = visit.thought(status.product.name);
-      faceExhibit(v, item);
-      return;
+    if (status.open && shoppingInterest(state, v, item, status) > 0) {
+      const task=item.type==='restaurant'?'cook':'register';
+      if(status.staff && !finishedGuestService(state,status.staff,item,v,task))return;
+      if(purchaseAtFacility(state,item,v)){
+        v.phase='using';
+        const visit=BUSINESS_VISITS[item.type];
+        v.watchUntil=state.minute+visit.minutes;
+        v.emotion='♪';
+        v.thought=visit.thought(status.product.name);
+        if(task==='cook' && status.staff){
+          const quality=mealQuality(state,status.staff);
+          recordExperience(v,quality);
+          v.thought+=(quality>=82?' 出来たてでおいしい！':quality<62?' もう少し丁寧だとうれしいな。':'');
+        }
+        faceExhibit(v,item);
+        return;
+      }
     }
   }
   // The till can close, sell out, or change its price while a guest walks.
@@ -420,6 +432,14 @@ function routeToReception(state, v) {
   const from=atGate?{x:inside.x+.5,y:inside.y+.5}:v;
   const staffed=[...staffAssignments(state).values()].filter(item=>item.type==='counter');
   const desks=staffed.map((_,i)=>staffed[(v.id+i)%staffed.length]);
+  if(!desks.length){
+    // Leave the counter on its regular route available for self-payment during a break.
+    for(const worker of state.staff){
+      if(worker.role!=='受付係'||!worker.assignmentId)continue;
+      const pinned=state.items.find(e=>e.type==='counter' && e.id===worker.assignmentId && e.durability>0);
+      if(pinned && !desks.includes(pinned))desks.push(pinned);
+    }
+  }
   if (!desks.includes(counter)) desks.push(counter); // Self-service remains available.
   for (const item of desks) {
     for (const point of usePositions(state,item)) {
@@ -451,11 +471,16 @@ function admit(state, skin) {
   return v;
 }
 
-function payAtReception(state, v) {
+function payAtReception(state, v, alreadyAdmitted=false) {
   if (!isCreator(state)) {
     const counter=state.items.find(e=>e.id===v.receptionId) ?? openingAccess(state).counter;
-    const staffed = staffAtPost(facilityStaff(state,counter),counter);
-    if (staffed) cueStaff(state,counter,'ticket');
+    const worker=facilityStaff(state,counter);
+    const staffed=staffAtPost(worker,counter);
+    if(staffed && !alreadyAdmitted){
+      if(!finishedGuestService(state,worker,counter,v,'ticket'))return;
+      cueStaff(state,counter,'ticket');
+      completedTask(state,worker,'ticket');
+    }
     delete v.receptionId;
     state.cash += v.ticket;
     state.revenue += v.ticket;
@@ -513,7 +538,7 @@ export function bootstrapVisitors(state) {
     v.prevX = v.x = v.destination.x + .5;
     v.prevY = v.y = v.destination.y + .5;
     v.path = [];
-    payAtReception(state, v);
+    payAtReception(state, v, true);
     if (v.phase !== 'walk') continue;
     const steps = v.path.length;
     const travelled = n < 3 ? steps : Math.floor(steps * (n - 2) / 4);
@@ -657,11 +682,7 @@ function closeDoors(state) {
   const numerator = (state.upkeepRemainder ?? 0) + monthlyUpkeep(state);
   state.pendingUpkeep += Math.floor(numerator / days);
   state.upkeepRemainder = numerator % days;
-  const wages = state.payrollRemainder + monthlyPayroll(state);
-  const accrued = Math.floor(wages / days);
-  state.payrollRemainder = wages % days;
-  state.monthPayroll += accrued;
-  state.pendingPayroll += accrued;
+  postStaffPayroll(state,Math.floor(state.minute/DAY),days);
   for (const v of state.visitors) leave(state, v);
 }
 
@@ -682,6 +703,7 @@ function closeMonth(state) {
   state.pendingUpkeep = state.pendingPayroll = 0;
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
   state.monthPayroll = state.payrollRemainder = state.ratedVisits = state.visitScoreTotal = 0;
+  state.staffPayFraction = 0;
   if (state.cash >= 0) return '';
   state.bankrupt = true;
   return '月末決算後の現金残高が不足し、営業を終了した。保存済みの記録は残るよ。';
@@ -713,10 +735,17 @@ function tick(state) {
   const minuteOfDay = state.minute % DAY;
   const creator = isCreator(state);
   let report = '';
+  if (!creator && minuteOfDay % STAFF_TERMS.checkpoint === 0) advanceStaffAttendance(state);
   if (!creator && minuteOfDay === 0) {
     closeStatusDay(state);
+    const yesterday=dateParts(state.minute-1);
+    postStaffPayroll(state,Math.floor(state.minute/DAY)-1,MONTH_LENGTHS[yesterday.month-1],true);
     if (dateParts(state.minute).day === 1) report = closeMonth(state);
     if (closeGrowthDay(state)) recordVenueRanking(state, Math.floor(state.minute / DAY) - 1);
+    if (!state.bankrupt) {
+      const personnelEvent=closeStaffRelationsDay(state,Math.floor(state.minute/DAY)-1);
+      if(personnelEvent)report=[report,personnelEvent].filter(Boolean).join('\n');
+    }
   }
   if (state.bankrupt) return report;
   let emergency = '';
@@ -756,8 +785,14 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     if (!state.visitors.length && (withinDay < OPEN || withinDay >= CLOSE)) {
       const nextBoundary = state.minute - withinDay + (withinDay < OPEN ? OPEN : DAY);
       const nextCareHour = state.careClock.lastMinute + CARE_BALANCE.stepMinutes;
-      const until = Math.min(target, nextBoundary - 1, nextCareHour - 1, state.nextIncidentMinute - 1);
-      if (until > state.minute) {
+      const roster = !isCreator(state) && state.staff.length;
+      const onShift = roster && state.staff.some(person => {
+        const phase=staffShiftPhase(state,person);
+        return phase==='working' || phase==='break' || person.work?.path?.length;
+      });
+      const nextAttendance = roster ? state.minute - withinDay % STAFF_TERMS.checkpoint + STAFF_TERMS.checkpoint : Infinity;
+      const until = Math.min(target, nextBoundary - 1, nextCareHour - 1, nextAttendance - 1, state.nextIncidentMinute - 1);
+      if (!onShift && until > state.minute) {
         state.minute = until;
         continue;
       }

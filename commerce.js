@@ -2,6 +2,9 @@ import { openingAccess, rotatedSize, usePositions, visitorRoute } from './model.
 import { isOpen } from './simulation.js';
 import { recordCommercialSale } from './commercial-ledger.js';
 import { facilityStaff, cueStaff } from './staff-assignments.js';
+import { staffShiftPhase } from './staff-conditions.js';
+import { staffAtPost } from './staff-work.js';
+import { completedTask, taskMinutes } from './staff-service.js';
 import { staffStationReachable } from './staff-stations.js';
 
 // Each offer has a stable product ID independent of its fixture and selling price.
@@ -62,7 +65,10 @@ export function commerceStatus(state, item) {
   else if (item.durability <= 0) label = '故障中';
   else if (!commercialServicePoints(state, item).length) label = '利用位置へ通行不可';
   else if (product.role && !staffStationReachable(state, item)) label = '職員用通路が塞がっている';
-  else if (product.role && !staff) label = product.role + 'が未配置';
+  else if (product.role && !staff) {
+    const off=state.staff.find(p=>p.role===product.role && (!p.assignmentId || p.assignmentId===item.id) && staffShiftPhase(state,p)!=='working');
+    label=off ? '勤務中の'+product.role+'が不在' : product.role+'が未配置';
+  }
   else if (!isOpen(state)) label = '水族館は閉館中';
   else if (!settings.stock) label = '在庫切れ';
   else if (product.cost > settings.price && state.cash < product.cost - settings.price) label = '原価の支払資金不足';
@@ -106,14 +112,25 @@ function deliveryProblem(state, item) {
   return '';
 }
 
+function receiveDelivery(state,item,staffed,units) {
+  updateSettings(item,{stock:PRODUCTS[item.type].capacity,lastDeliveryDay:dayOf(state)});
+  if(!staffed || !units)return;
+  const person=facilityStaff(state,item);
+  cueStaff(state,item,'restock');
+  if(staffAtPost(person,item)){
+    // The supplier delivers the goods now; the employee must finish shelving them to earn credit.
+    person.work.restockUntil=Math.max(state.minute,person.work.restockUntil??0)+taskMinutes(state,person,'restock',units);
+  }
+}
+
 export function restockCommerce(state, id) {
   const item = managedFacility(state, id);
   if (!item) return '在庫を管理する施設を選んでね。';
   const error = deliveryProblem(state, item);
   if (error) return error;
-  if (commerceSettings(item).stock >= PRODUCTS[item.type].capacity) return '在庫は満杯だよ。';
-  updateSettings(item, {stock:PRODUCTS[item.type].capacity, lastDeliveryDay:dayOf(state)});
-  if (PRODUCTS[item.type].role) cueStaff(state, item, 'restock');
+  const product=PRODUCTS[item.type], units=product.capacity-commerceSettings(item).stock;
+  if (units<=0) return '在庫は満杯だよ。';
+  receiveDelivery(state,item,product.role,units);
   return '';
 }
 
@@ -124,8 +141,9 @@ export function serviceCommerceStock(state) {
     const settings = commerceSettings(item);
     if (!settings?.autoRestock || settings.lastDeliveryDay === day || deliveryProblem(state, item)) continue;
     const product = PRODUCTS[item.type];
-    updateSettings(item, {stock:product.capacity, lastDeliveryDay:day});
-    if (product.role && settings.stock < product.capacity) cueStaff(state, item, 'restock');
+    const units=product.capacity-settings.stock;
+    if (units && product.role && !staffAtPost(facilityStaff(state,item),item))continue;
+    receiveDelivery(state,item,product.role,units);
   }
 }
 
@@ -140,6 +158,10 @@ export function purchaseAtFacility(state, item, visitor) {
   recordCommercialSale(state, item, settings.price, product.cost);
   updateSettings(item, {stock:settings.stock - 1});
   visitor.commercePurchases = [...purchases, item.type];
-  if (product.role) cueStaff(state, item, item.type === 'restaurant' ? 'serve' : 'register');
+  if (product.role) {
+    const person=facilityStaff(state,item);
+    cueStaff(state, item, item.type === 'restaurant' ? 'serve' : 'register');
+    if(staffAtPost(person,item))completedTask(state,person,item.type==='restaurant'?'cook':'register');
+  }
   return true;
 }

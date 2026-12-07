@@ -2,6 +2,7 @@
 import { EQUIPMENT } from './economy.js';
 import { PRODUCTS, commercialServicePoints } from './commerce.js';
 import { staffStationReachable } from './staff-stations.js';
+import { staffShiftPhase } from './staff-conditions.js';
 import { refreshStaffPose } from './staff-work.js';
 
 export function eligibleStaffFacility(person, item) {
@@ -23,7 +24,7 @@ function available(state, item) {
 export function staffAssignments(state) {
   const assignments = new Map();
   const occupied = new Set();
-  const staff = state.staff ?? [];
+  const staff = (state.staff ?? []).filter(person=>staffShiftPhase(state,person)==='working');
   for (const person of staff) {
     if (!person.assignmentId || occupied.has(person.assignmentId)) continue;
     const item = state.items.find(item => item.id === person.assignmentId);

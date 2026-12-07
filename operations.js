@@ -1,3 +1,5 @@
+import { initializeStaffPerson, nextStaffSerial } from './staff-people.js';
+import { recordPayrollChange, salaryFor } from './staff-conditions.js';
 import { isCreator } from './modes.js';
 import { STAFF_SALARIES, monthlyPayroll } from './economy.js';
 
@@ -54,19 +56,27 @@ export function hireStaff(state, role) {
   if (!canOperate(state)) return '営業の準備を確認してね。';
   if (!Object.hasOwn(STAFF_SALARIES, role)) return '募集する職種を選んでね。';
   const staff = state.staff;
-  let serial = Number.isSafeInteger(state.nextStaffId) && state.nextStaffId > 0 &&
-    state.nextStaffId < Number.MAX_SAFE_INTEGER - staff.length - 1 ? state.nextStaffId : 1;
-  while (staff.some(person => person.id === 'staff-' + serial)) serial++;
+  const serial = nextStaffSerial(state);
   const name = STAFF_NAMES[(serial - 1) % STAFF_NAMES.length];
-  staff.push({ id: 'staff-' + serial, name, role, salary: isCreator(state) ? 0 : STAFF_SALARIES[role] });
+  const person = { id:'staff-'+serial, name, role, salary:isCreator(state)?0:STAFF_SALARIES[role] };
+  if (!isCreator(state)) {
+    initializeStaffPerson(state,person,true);
+    recordPayrollChange(state,0,person.salary,person.contract);
+  }
+  staff.push(person);
   state.nextStaffId = serial + 1;
   return '';
 }
 
-export function releaseStaff(state, id) {
+export function releaseStaff(state, id, {confirmedCase=false} = {}) {
   if (!canOperate(state)) return '営業の準備を確認してね。';
   const at = state.staff.findIndex(person => String(person.id) === id);
   if (at < 0) return 'このスタッフは在籍していないよ。';
+  const person=state.staff[at];
+  if (!isCreator(state)) {
+    if (!confirmedCase && (person.relation?.open || state.staffRelations?.legal?.affected?.includes(id))) return '職員の申し出を先に確認してね。';
+    recordPayrollChange(state,salaryFor(person),0,person.contract);
+  }
   state.staff.splice(at, 1);
   return '';
 }
@@ -88,6 +98,7 @@ export function staffControls(state) {
       '<canvas width="40" height="52" aria-hidden="true"></canvas>'+
       '<strong>'+escapeText(person.name)+'</strong><span>'+escapeText(person.role)+'</span></button>';
   }
+  if (!isCreator(state)) return body + '<button type="button" class="btn" data-action="staff-recruit">応募者を募集・採用する</button>';
   body += '<div class="section-title">採用</div>';
   for (const [role, wage] of Object.entries(STAFF_SALARIES)) {
     body += '<div class="row"><span>' + role + '<br>月給 ' + money(isCreator(state) ? 0 : wage) + '</span>' +
@@ -115,7 +126,7 @@ export function financeControls(state) {
 export function handleOperation(state, element) {
   const { operation, value } = element.dataset;
   switch (operation) {
-    case 'hire': return hireStaff(state, value) || value + 'を雇用したよ。';
+    case 'hire': if (!isCreator(state)) return '募集した応募者から採用してね。'; return hireStaff(state, value) || value + 'を雇用したよ。';
     case 'release': return releaseStaff(state, value) || '雇用を終了したよ。';
     case 'borrow': return borrow(state, Number(value)) || money(Number(value)) + 'を借り入れたよ。';
     case 'repay': return repay(state, Number(value)) || money(Number(value)) + 'を繰上返済したよ。';

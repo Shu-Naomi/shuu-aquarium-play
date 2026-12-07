@@ -14,6 +14,9 @@ import { validCommercialLedger } from './commercial-ledger.js';
 import { initializeStatusHistory, validStatusHistory } from './status-data.js';
 import { initializeVenueGrowth, validVenueGrowth } from './venue-growth.js';
 import { validVenueRanking, validVenueHonors } from './venue-ranking.js';
+import { initializeStaffPeople, validStaffPeople } from './staff-people.js';
+import { validStaffConditions } from './staff-conditions.js';
+import { validStaffRelations } from './staff-relations.js';
 import { restoreRosterSettings } from './staff-assignments.js';
 
 export const W = 16;
@@ -422,6 +425,7 @@ export function createGame(mode = 'management', { difficulty = 'normal', advisor
     state.advisor = initialAdvisor(advisorEnabled);
   }
   bindMode(state, mode);
+  initializeStaffPeople(state,true);
   initializeStatusHistory(state, true);
   initializeVenueGrowth(state, true);
   return state;
@@ -444,6 +448,8 @@ export function nameAquarium(state, input) {
 export function createSampleGame() {
   const state = createGame();
   state.mapKind = 'sample';
+  // The demonstration hall is one reproducible scenario, including its recruitment rounds.
+  state.recruitment.seed = 0x53484f41;
   state.landPlan = 'original';
   state.aquariumName = '潮音水族館';
   state.setupStage = 'ready';
@@ -454,6 +460,7 @@ export function createSampleGame() {
   state.reserve = ['tetra', 'clown', 'tang', 'jelly'];
   state.speed = 1;
   state.staff = [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }];
+  initializeStaffPeople(state);
   state.landLevel = ORIGINAL_LAND.length - 1;
   state.player = { x: 8.5, y: 7.5, angle: -2.0 };
   function place(type, x, y, rot = 0, fish = []) {
@@ -859,7 +866,8 @@ function validSave(state, slot) {
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state);
+  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state)
+    && validStaffPeople(state) && validStaffConditions(state) && validStaffRelations(state);
 }
 
 function decodeSave(raw, slot) {
@@ -917,6 +925,7 @@ function decodeSave(raw, slot) {
   initializeVenueGrowth(state);
   ensureAnimalRecords(state);
   restoreRosterSettings(state);
+  initializeStaffPeople(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);

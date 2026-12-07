@@ -1,7 +1,7 @@
 // Both cameras sample the same saved movement and animation clock.
 export function staffPose(person,state){
   const work=person.work;
-  if(!Number.isFinite(work?.x)||!Number.isFinite(work?.y))return null;
+  if(work?.away || !Number.isFinite(work?.x)||!Number.isFinite(work?.y))return null;
   const fraction=state.speed===0?1:Math.max(0,Math.min(1,state.clockFraction??1));
   const blend=(prev,next)=>Number.isFinite(prev)?prev+(next-prev)*fraction:next;
   const clock=state.minute+(state.clockFraction||0);

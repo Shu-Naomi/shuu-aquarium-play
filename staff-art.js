@@ -20,7 +20,8 @@ const uniforms = {
 };
 const frames = new Map();
 
-function identity(person) {
+export function staffAppearance(person) {
+  if (person.profile?.appearance !== undefined) return person.profile.appearance;
   let seed = 2166136261;
   for (const ch of String(person.id) + '/' + String(person.name)) {
     seed = Math.imul(seed ^ ch.codePointAt(0), 16777619);
@@ -256,7 +257,7 @@ export function staffSprite(person, action='idle', frame=0, facing='right') {
   if(!Object.hasOwn(handPath,action))action='idle';
   const n=(Math.floor(frame)%4+4)%4;
   const left=facing==='left'||facing==='backLeft', behind=facing==='back'||facing==='backLeft'||facing==='backRight';
-  const seed=identity(person), style=(seed>>>23)%5, hairIndex=(seed>>>9)%hairColors.length, tone=(seed>>>4)%skinTones.length;
+  const seed=staffAppearance(person), style=(seed>>>23)%5, hairIndex=(seed>>>9)%hairColors.length, tone=(seed>>>4)%skinTones.length;
   const glasses=(seed>>>14)%5===0;
   const key=[role,style,hairIndex,tone,glasses,action,n,facing].join('/');
   if(frames.has(key))return frames.get(key);

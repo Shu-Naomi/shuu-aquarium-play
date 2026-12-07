@@ -1,3 +1,4 @@
+import { staffSystemWarnings } from './staff-relations.js';
 import { careSystemWarnings } from './care-alerts.js';
 import { nextLoanPayment } from './operations.js';
 import { isCreator } from './modes.js';
@@ -48,7 +49,7 @@ export function systemWarnings(state) {
     warnings.push({ id: 'report-' + report.year + '-' + report.month, severity: 'warning', title: '前月の決算が赤字',
       message: report.year + '年' + report.month + '月は' + yen(report.profit) + 'の赤字だったよ。' });
   }
-  warnings.push(...careSystemWarnings(state));
+  warnings.push(...careSystemWarnings(state), ...staffSystemWarnings(state));
   const event = state.lastEvent;
   if (event?.type === 'inspection' && state.minute >= event.minute && state.minute - event.minute < INSPECTION_NOTICE_MINUTES) {
     warnings.push({ id: 'inspection-' + event.minute, severity: 'warning', title: '設備の緊急点検', message: event.message });
@@ -67,6 +68,7 @@ function adviceFor(state, warning) {
     case 'water': return '水槽を選んで水質を確認しよう。展示を移す場合は「生体管理」で予備水槽を経由して、同じ水質タイプの水槽を選んでね。';
     case 'care': return '「生体管理」の要対応表示で原因を確認しよう。水槽と飼育員の作業場所をつなぐ通路も見てね。';
     case 'feed': return '「生体管理」の飼料欄で不足している種類を仕入れよう。自動発注には飼料代の現金が必要だよ。';
+    case 'labor': return '「スタッフ」で申し出と勤務記録を見よう。人数・給与・勤務時間・休日を見直して、改善が続くか確かめてね。';
     case 'inspection': return '「経営」に点検費が記録されたよ。新しい設備を買う前に、次の点検に使える現金を残しておこう。';
   }
   if (state.setupStage === 'name') return '最初に館名を決めると、資本金1,000万円で建築を始められるよ。';

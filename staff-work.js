@@ -1,16 +1,17 @@
 // Work positions, route progress and patrol order belong to the employee in this save.
 // Only the simulation clock completes a keeper's work at a reachable post.
-import { CATALOG, directorFits, landBounds, openingAccess } from './model.js';
+import { CATALOG, directorFits, landBounds, openingAccess, usePositions } from './model.js';
 import { staffAssignments } from './staff-assignments.js';
 import { clearStaffSegment, near, routeToFoot, staffStation, stationPose } from './staff-stations.js';
 import { jointGroup } from './joint-tanks.js';
+import { staffShiftPhase } from './staff-conditions.js';
+import { taskMinutes, completedTask, clearAbandonedOrder } from './staff-service.js';
 import { careUrgency, chooseKeeperCare, performKeeperCare } from './animal-care.js';
 
 const speed = .22;
 const checked = new WeakSet();
 const directions = ['east','west','north','south'];
 const actions = ['walk','idle','ticket','register','restock','cook','serve','feed','test','change','observe'];
-const SERVICE_MINUTES = 6;
 const SERVICES_PER_STOP = 3;
 const position = p => ({x:p.x,y:p.y});
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -90,8 +91,30 @@ function escapePost(state,w) {
   append(path,exit.bend);append(path,exit.entry,{outside:true});
   return path;
 }
+function shiftDestination(state,w,start,phase) {
+  const gate=openingAccess(state).inside;
+  const entry=gate && {x:gate.x+.5,y:gate.y+.5};
+  const stops=[];
+  if (phase==='break') {
+    for(const item of state.items) {
+      if(item.type!=='bench')continue;
+      for(const p of usePositions(state,item))stops.push({x:p.x+.5,y:p.y+.5});
+    }
+    stops.sort((a,b)=>distance(start,a)-distance(start,b));
+  }
+  if(entry)stops.push(entry);
+  for(const spot of stops) {
+    const route=publicLeg(state,start,spot);
+    if(!route)continue;
+    w.path.push(...route);
+    if (!near(w.path.at(-1)??start,spot)) append(w.path,spot);
+    if(phase!=='break')w.exitPoint=spot;
+    return;
+  }
+}
 function plan(state,person,w,item,stations) {
-  w.path=[];w.post=null;w.dwell=0;w.action='idle';delete w.careAction;
+  w.path=[];w.post=null;w.dwell=0;w.action='idle';
+  delete w.careAction;delete w.careDuration;delete w.completedAtStop;delete w.customer;delete w.restockUntil;delete w.exitPoint;
   let escape=escapePost(state,w);
   if (escape===false) return;
   if (escape===null) {
@@ -103,6 +126,11 @@ function plan(state,person,w,item,stations) {
   }
   if (!escape.length) w.inside=null;
   const from=escape.at(-1) ?? w;
+  if (w.request?.startsWith('shift:')) {
+    w.path=escape;
+    shiftDestination(state,w,from,w.request.slice(6));
+    return;
+  }
   if (!item) {
     // Leave the working aisle when another employee takes over.
     w.path=escape;
@@ -206,13 +234,22 @@ function planRoster(state) {
   const ongoing=new Map();
   if (map) for (const p of state.staff) {
     const w=p.work, group=map.byId.get(w?.facilityId);
-    if (p.role!=='飼育員' || p.assignmentId || !w?.post || w.request!=='patrol' || w.finishedPatrol ||
+    if (p.role!=='飼育員' || staffShiftPhase(state,p)!=='working' || p.assignmentId || !w?.post || w.request!=='patrol' || w.finishedPatrol ||
         !group?.posts.some(part=>part.id===w.facilityId) || claimed.has(group)) continue;
     ongoing.set(p,group);claimed.add(group);
   }
   for(const [i,person] of state.staff.entries()) {
+    const phase=staffShiftPhase(state,person);
+    if (!person.work && (phase==='off' || phase==='holiday'))continue;
     const w=actor(state,person,i);
     if (!w) continue;
+    if (phase!=='working') {
+      // An employee at home should stay there when their day off begins.
+      if(w.away && phase!=='break')continue;
+      updateRoute(state,person,w,null,'shift:'+phase);
+      continue;
+    }
+    if(w.away)delete w.away;
     let item=duties.get(person.id);
     let request=person.assignmentId ?? null;
     if(person.role==='飼育員' && !request) {
@@ -277,23 +314,26 @@ function stepAlong(state,w) {
 }
 export const staffAtPost = (person,item) => !!(item && person?.work?.post?.id===item.id && !person.work.path.length && near(person.work,person.work.post.spot));
 
-function onDuty(state) {
+function movingClock(state) {
+  // Creator employees retain their original 09:00–18:00 working clock.
   const t=state.minute%1440;
-  return !state.bankrupt && t>=540 && t<1080;
+  return !state.bankrupt && (state.mode!=='creator' || (t>=540 && t<1080));
 }
 export function refreshStaffPose(state,person) {
   const w=person.work;
   if (!w) return;
   w.action='idle';
-  if (!onDuty(state)) return;
+  if (!movingClock(state) || w.away) return;
   if (w.path.length) {w.action='walk';return;}
   if (!w.post || !near(w,w.post.spot)) return;
   w.direction=w.post.facing;
+  if(w.restockUntil>state.minute) {w.action='restock';}
+  else if(w.customer) {w.action=w.customer.task;}
   const cue=person.workCue;
-  if (cue?.facilityId===w.facilityId && cue.minute<=state.minute && state.minute-cue.minute<5) {
+  if (w.action==='idle' && cue?.facilityId===w.facilityId && cue.minute<=state.minute && state.minute-cue.minute<5) {
     w.action=cue.action;
-  } else if(person.role==='飼育員') w.action=w.careAction || 'idle';
-  else if(person.role==='料理人') w.action='cook';
+  } else if(w.action==='idle' && person.role==='飼育員') w.action=w.careAction || 'idle';
+  else if(w.action==='idle' && person.role==='料理人') w.action='cook';
   // Shelves, prize cabinets and the cooking range face the back of the work aisle.
   if(w.action==='cook'||w.action==='restock') w.direction={north:'south',south:'north',east:'west',west:'east'}[w.post.facing];
 }
@@ -308,21 +348,36 @@ export function stepStaffWork(state) {
   for (const person of state.staff) {
     const w=person.work;
     if (!w) continue;
+    clearAbandonedOrder(state,w);
+    if (w.restockUntil!=null && w.restockUntil<=state.minute) {
+      if(w.post && !w.path.length && near(w,w.post.spot))completedTask(state,person,'restock');
+      delete w.restockUntil;
+    }
     w.prevX=w.x;w.prevY=w.y;
-    if (onDuty(state)) {
+    if (movingClock(state) && !w.away) {
       if (w.path.length) stepAlong(state,w);
+      else if (w.exitPoint && near(w,w.exitPoint)) w.away=true;
       else if (person.role==='飼育員' && w.post) {
         const tank=state.items.find(item=>item.id===w.post.id);
         if (staffAtPost(person,tank)) {
-          if (w.dwell % SERVICE_MINUTES===0) w.careAction=chooseKeeperCare(state,tank);
+          if (!w.dwell || !w.careDuration) {
+            // Older saves used six-minute service cycles within each 18-minute stop.
+            if(w.dwell && !w.careDuration) {
+              w.completedAtStop=Math.floor(w.dwell/6);w.dwell%=6;w.careDuration=6;
+            } else w.careDuration=taskMinutes(state,person,'care');
+            if(!w.dwell)w.careAction=chooseKeeperCare(state,tank);
+          }
           w.dwell++;
-          if (w.dwell % SERVICE_MINUTES===0 && w.careAction) performKeeperCare(state,tank,w.careAction);
-          if (w.dwell>=SERVICE_MINUTES*SERVICES_PER_STOP) {
-            w.dwell=0;
-            if (!person.assignmentId) {
-              const key=patrolMap(state).byId.get(tank.id)?.key;
-              if (key && !w.served?.includes(key)) (w.served ??=[]).push(key);
-              w.patrol++;w.finishedPatrol=true;
+          if (w.dwell>=w.careDuration) {
+            if(w.careAction && performKeeperCare(state,tank,w.careAction)) completedTask(state,person,'care');
+            w.dwell=0;w.completedAtStop=(w.completedAtStop??0)+1;
+            if (w.completedAtStop>=SERVICES_PER_STOP) {
+              w.completedAtStop=0;
+              if (!person.assignmentId) {
+                const key=patrolMap(state).byId.get(tank.id)?.key;
+                if (key && !w.served?.includes(key)) (w.served ??=[]).push(key);
+                w.patrol++;w.finishedPatrol=true;
+              }
             }
           }
         }
