@@ -117,13 +117,13 @@ export function mixedJointItems(items) {
   return replacements.size ? items.map(item => replacements.get(item) ?? item) : items;
 }
 
-function eachExhibit(state, visit) {
+function eachWaterGroup(state, visit) {
   const seen = new Set();
   for (const tank of state.items) {
     if (!hasTank(tank) || seen.has(tank)) continue;
     const members = jointGroup(state.items, tank);
     for (const part of members) seen.add(part);
-    visit(environment(state, members));
+    visit(members);
   }
 }
 
@@ -203,8 +203,34 @@ export function tankCare(state, tank) {
 
 export function tankCareSummaries(state) {
   const result = [];
-  eachExhibit(state, e => result.push(summarize(state, e)));
+  eachWaterGroup(state, members => result.push(summarize(state, environment(state, members))));
   return result;
+}
+
+// Status reads the physical inventory and current individual records without starting a care tick.
+// Each populated body of water has one vote, and each displayed animal has one vote for health.
+export function exhibitionStatistics(state) {
+  const species = new Set(), displayedLocations = new Set();
+  let animals = 0, waterTotal = 0, waters = 0;
+  eachWaterGroup(state, members => {
+    if (!members.some(member => member.fish.length)) return;
+    for (const member of members) {
+      displayedLocations.add(member.id);
+      animals += member.fish.length;
+      for (const id of member.fish) species.add(id);
+    }
+    waterTotal += sharedWater(members).quality;
+    waters++;
+  });
+  let healthTotal = 0, individuals = 0;
+  for (const animal of state.animals ?? []) {
+    if (!displayedLocations.has(animal.locationId)) continue;
+    healthTotal += animal.health;
+    individuals++;
+  }
+  return { species:species.size, animals,
+    exhibitHealth:individuals && individuals === animals ? healthTotal / individuals : null,
+    waterQuality:waters ? waterTotal / waters : null };
 }
 
 export function setCareTemperature(state, tankId, value) {
@@ -334,7 +360,8 @@ export function advanceCare(state) {
   let critical = null;
   while (clock.lastMinute + B.stepMinutes <= state.minute) {
     clock.lastMinute += B.stepMinutes;
-    eachExhibit(state, e => {
+    eachWaterGroup(state, members => {
+      const e = environment(state, members);
       if (stepDisplay(e, deteriorate, clock.lastMinute <= clock.graceUntil)) critical ??= e.id;
     });
     clock.graceUntil = Math.max(clock.lastMinute, clock.graceUntil);

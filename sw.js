@@ -15,6 +15,7 @@ const shell = [
   'life-art.js', 'walk.js', 'walk-settings.js', 'walk-exhibits.js', 'walk-tank-art.js', 'walk-reef.js', 'display.js', 'input-space.js', 'version.js', 'pwa.js',
   'economy.js', 'operations.js', 'commerce.js', 'commercial-ledger.js', 'fixture-art.js', 'entrance-art.js', 'livestock.js', 'modes.js', 'ambient.js',
   'venue-pixels.js', 'market-art.js', 'amenity-art.js',
+  'status-data.js', 'status-dashboard.js', 'status-dashboard.css', 'staff-status.css', 'detail-status.css',
   'staff-work.js', 'staff-stations.js', 'staff-assignments.js', 'staff-art.js', 'staff-display.js',
   'animal-records.js', 'animal-care.js', 'care-balance.js', 'care-supplies.js', 'care-alerts.js', 'care-ui.js',
   'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',

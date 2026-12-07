@@ -1,5 +1,5 @@
 import { CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, nameAquarium, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, validateBuild, commitBuild, buildCost, upgrade, transfer, setTankWater } from './model.js';
-import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, nextSettlement, startBusiness, setAdmission, visitorSatisfaction, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
+import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, setAdmission, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
 import { isCreator } from './modes.js';
 import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
 import { monthlyCommerce, getFacilitySales } from './commercial-ledger.js';
@@ -13,6 +13,8 @@ import { staffPose } from './staff-display.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
 import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
+import { statusDashboard } from './status-data.js';
+import { mountStatusDashboard, updateStatusDashboard, unmountStatusDashboard } from './status-dashboard.js';
 import { DEFAULT_LOOK_SETTINGS, loadLookSettings, normalizeLookSettings, saveLookSettings } from './walk-settings.js';
 import { planPurchases, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
 import { isJoint, orientJointDraft } from './joint-tanks.js';
@@ -21,7 +23,7 @@ import { tankContents } from './joint-livestock.js';
 import { tankStatusUI, tankControlsUI, tankWorkLogUI, careListUI, suppliesUI } from './care-ui.js';
 import { setCareTemperature, tankCare } from './animal-care.js';
 import { ensureAnimalRecords } from './animal-records.js';
-import { buyFeedPack, feedSummary, monthlyFeedCost, setAutoFeedOrder } from './care-supplies.js';
+import { buyFeedPack, feedSummary, setAutoFeedOrder } from './care-supplies.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
 const $ = id => document.getElementById(id);
@@ -77,14 +79,15 @@ let batchProblem = '', batchCheckMinute = -1;
 let paintStroke=null, manualJointRotation=false, suspendedDraft=null;
 let orderQuantity = 1, displayQuantity = 1, lastOrderQuantity = 1, quotedBalance;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
+let dashboardTab='overview', noticeBack='', currentWarnings=[];
 let lookSettings = loadLookSettings();
 let lookSettingsSaved = true;
 let buildCategory = 'all';
 const facilityCategories={all:'すべて',tanks:'水槽',shops:'店舗',interior:'内装・設備'};
 let facilityCategory='all', facilityScroll=0, detailFromFacilities=false;
-let staffId=null, staffReturnPage='';
+let staffId=null, staffReturnPage='', staffTab='basic';
 let commerceTab='sales', tankTab='care', animalTab='care', displayAnimalId=null, careReturn=false;
-const defaultCareList=()=>({kind:'animals',level:-1,page:0,expanded:null});
+const defaultCareList=()=>({kind:'animals',level:-1,page:0,expanded:null,detailTab:'status',listScroll:0});
 let careList=defaultCareList(), lastCareMinute=-1;
 let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, backgrounded = document.hidden;
 const item = id => game.items.find(e => String(e.id) === String(id));
@@ -182,7 +185,7 @@ function showMap(state){
   animalTab='care';careList=defaultCareList();displayAnimalId=null;careReturn=false;lastCareMinute=-1;
   game=state;syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
-  clearDraft();closePanel();scene.resetCamera?.();resumeSetup();setHud();
+  clearDraft();closePanel();dashboardTab='overview';noticeBack='';scene.resetCamera?.();resumeSetup();setHud();
   facilityCategory='all';facilityScroll=0;
   refreshNotifications(performance.now());
 }
@@ -219,6 +222,9 @@ function startNewMap(name){
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
 function dismissPanel(){
   const previous=page;
+  if(previous==='management-tools'){setPage('finance');return;}
+  if(previous==='management-bank'||previous==='management-books'){setPage('management-tools');return;}
+  if(previous==='notices' && noticeBack){const next=noticeBack;noticeBack='';setPage(next);return;}
   if(previous==='walk-settings'){
     walk.resetInput();
     closePanel();
@@ -226,9 +232,16 @@ function dismissPanel(){
     return;
   }
   if(previous==='staff-person'){
-    if(staffReturnPage){page=staffReturnPage;renderPanel();return;}
+    if(staffReturnPage){
+      page=staffReturnPage;renderPanel();
+      const entry=Array.from($('panel').querySelectorAll('[data-staff]')).find(button=>button.dataset.staff===staffId);
+      entry?.focus({preventScroll:true});
+      return;
+    }
     closePanel();return;
   }
+  if(previous==='animals' && animalTab==='care' && careList.expanded){backToAnimalList();return;}
+  if(previous==='choose-display' && displayAnimalId && displayAnimalId===careList.expanded){setPage('animals');return;}
   if(careReturn && previous==='detail'){careReturn=false;setPage('animals');return;}
   if(detailFromFacilities){
     if(previous==='detail'){backToFacilities();return;}
@@ -266,7 +279,8 @@ function resumeSetup(checkAdvisor=true){
 function select(id,fromFacilities=false,fromCare=false){
   if(!item(id)){if(page)dismissPanel();else closePanel();return;}
   detailFromFacilities=fromFacilities;
-  commerceTab='sales';tankTab='care';careReturn=fromCare;
+  if(view.selectedId!==id){commerceTab='sales';tankTab='care';}
+  careReturn=fromCare;
   view.selectedId=id;page='detail';visitorNote=null;renderPanel();
 }
 let overlapChoices=[];
@@ -276,35 +290,66 @@ function showVisitor(id){
   view.selectedId=null;visitorNote=v.thought||'どの水槽から見ようかな。';page='visitor';renderPanel();
 }
 function showStaff(id){
-  if(!game.staff.some(person=>person.id===id))return;
-  staffReturnPage=page==='commerce-staff'||page==='staff'?page:'';
+  if(!game.staff.some(person=>person.id===id) || (page==='staff-person' && id===staffId))return;
+  if(page!=='staff-person')staffReturnPage=page==='commerce-staff'||page==='staff'?page:'';
   if(!staffReturnPage)view.selectedId=null;
-  staffId=id;page='staff-person';renderPanel();
+  staffId=id;staffTab='basic';page='staff-person';renderPanel();
+  $('staff-tab-basic').focus({preventScroll:true});
 }
 const workLabels={
   idle:'待機中', walk:'移動中', ticket:'受付で発券中', register:'レジで接客中', restock:'商品を補充中',
   cook:'厨房で調理中', serve:'料理を提供中', feed:'水槽で給餌中', test:'水質を確認中', observe:'生体を観察中', change:'水換え中'
 };
 const staffFacilityName=e=>equipmentName(e)+' '+locationLabel(e);
+const staffTabs={basic:'基本',assignment:'配属',employment:'雇用'};
 function staffPanel(person){
   const choices=game.items.filter(e=>eligibleStaffFacility(person,e));
-  const options=choices.map(e=>'<option value="'+esc(e.id)+'"'+(person.assignmentId===e.id?' selected':'')+'>'+esc(staffFacilityName(e))+'</option>').join('');
+  const options=choices.map(e=>{
+    const assigned=game.staff.find(other=>other!==person && other.assignmentId===e.id);
+    const label=staffFacilityName(e)+(assigned?' · '+assigned.name+'が担当':'');
+    return '<option value="'+esc(e.id)+'"'+(assigned?' disabled':'')+(person.assignmentId===e.id?' selected':'')+'>'+esc(label)+'</option>';
+  }).join('');
   const salary=isCreator(game)?0:person.salary??STAFF_SALARIES[person.role]??200000;
-  return title(esc(person.name),'<div class="staff-profile"><canvas id="staff-portrait" width="40" height="52" aria-hidden="true"></canvas>'+
-    '<div>'+row('職種',esc(person.role))+row('現在の業務','<span id="staff-task"></span>')+'</div></div>'+
-    row('担当施設','<span id="staff-target"></span>')+
-    '<label class="staff-assignment">配置先を選ぶ<select id="staff-assignment"><option value="">自動配置</option>'+options+'</select></label>'+
-    (person.role==='飼育員'?'<p class="note">自動配置では飼育状態に応じて巡回するよ。担当を固定すると、その水槽を受け持つよ。</p>':'')+
-    '<details class="staff-contract"><summary>雇用情報</summary>'+row('月給',yen(salary))+
-    '<button type="button" class="btn danger" data-operation="release" data-value="'+esc(person.id)+'">雇用を終了する</button></details>');
+  const panels={
+    basic:row('担当施設','<span id="staff-target"></span>')+
+      row('配置方法','<span id="staff-method"></span>')+row('月給',yen(salary)),
+    assignment:'<label class="staff-assignment">配置先を選ぶ<select id="staff-assignment"><option value="">自動配置</option>'+options+'</select></label>'+
+      (!choices.length?'<p class="note">この職種を配置できる施設がまだないよ。</p>':
+        person.role==='飼育員'?'<p class="note">自動配置では飼育状態に応じて巡回するよ。担当を固定すると、その水槽を受け持つよ。</p>':''),
+    employment:row('月給',yen(salary))+'<button type="button" class="btn danger" data-operation="release" data-value="'+esc(person.id)+'">雇用を終了する</button>'
+  };
+  const tabs=Object.entries(staffTabs).map(([key,label])=>
+    '<button type="button" role="tab" id="staff-tab-'+key+'" aria-controls="staff-info-'+key+'" data-staff-tab="'+key+
+    '" aria-selected="'+(key===staffTab)+'" tabindex="'+(key===staffTab?'0':'-1')+'">'+label+'</button>'
+  ).join('');
+  const sheets=Object.entries(panels).map(([key,body])=>
+    '<section role="tabpanel" class="staff-tab-content" id="staff-info-'+key+'" aria-labelledby="staff-tab-'+key+'"'+(key===staffTab?'':' hidden')+'>'+body+'</section>'
+  ).join('');
+  return title(esc(person.name),
+    '<div class="staff-sheet"><div class="staff-identity"><div class="staff-portrait-frame"><canvas id="staff-portrait" width="40" height="52" aria-hidden="true"></canvas></div>'+
+    '<div class="staff-profile-lines"><strong>'+esc(person.role)+'</strong><span>現在の仕事</span><b id="staff-task"></b></div></div>'+
+    '<div class="staff-record"><div class="staff-tabs" role="tablist" aria-label="職員の情報">'+tabs+'</div>'+sheets+'</div></div>');
+}
+function selectStaffTab(key){
+  if(page!=='staff-person' || !Object.hasOwn(staffTabs,key))return;
+  staffTab=key;
+  for(const button of $('panel').querySelectorAll('[data-staff-tab]')){
+    const open=button.dataset.staffTab===key;
+    button.setAttribute('aria-selected',String(open));
+    button.tabIndex=open?0:-1;
+    $(button.getAttribute('aria-controls')).hidden=!open;
+    if(open)button.focus({preventScroll:true});
+  }
 }
 function refreshStaffPanel(){
   const person=game.staff.find(s=>s.id===staffId);
   if(!person){dismissPanel();return;}
   const action=person.work?.action||'idle';
   const target=item(person.assignmentId)||item(person.work?.facilityId)||staffAssignment(game,person);
+  // Keep the same controls while the actor moves, including an open assignment picker.
   $('staff-task').textContent=workLabels[action]||workLabels.idle;
   $('staff-target').textContent=target?staffFacilityName(target):'担当待ち';
+  $('staff-method').textContent=person.assignmentId?'担当固定':'自動配置';
   const portrait=$('staff-portrait');
   const g=portrait.getContext('2d');
   const frame=staffPose(person,game)?.frame||0;
@@ -354,7 +399,7 @@ function exitWalk(restorePlan=true){
   navState();storeGame();
 }
 function navState(){
-  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff','staff-person':'staff',finance:'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
+  const active=walking?'walk':view.draft?'build':({build:'build',expand:'build',sell:'build',animals:'animals',fish:'animals',supplier:'animals',purchase:'animals',facilities:'facilities',staff:'staff','commerce-staff':'staff','staff-person':'staff',finance:'finance','management-tools':'finance','management-bank':'finance','management-books':'finance',advisor:'finance',notices:'finance',maps:'finance',restart:'finance',opening:'finance',noStaff:'finance',fares:'finance',detail:'facilities',skip:'finance'})[page];
   const customName=playableSlot(slot) && game.aquariumName;
   const headerName=customName || '潮音水族館';
   $('venue-title').textContent=headerName;
@@ -443,10 +488,13 @@ function catalog(){
   const intro=guide?'<div id="catalog-guide"'+(buildCategory==='all'?'':' hidden')+'>'+guide+'</div>':'';
   return tabs+filter+intro+'<div class="tiles" id="catalog-tiles">'+catalogTiles()+'</div>';
 }
-const commerceTabs={sales:'営業',settings:'価格・在庫',equipment:'設備'};
-function commerceTabsBar(){
-  return '<div class="commercial-tabs" role="group" aria-label="施設の詳細">'+Object.entries(commerceTabs).map(([key,label])=>
-    '<button type="button" class="btn" data-commerce-tab="'+key+'" aria-pressed="'+(commerceTab===key)+'">'+label+'</button>').join('')+'</div>';
+const commerceTabs={sales:'営業成績',settings:'価格・在庫',equipment:'設備・配置'};
+const tankTabs={care:'飼育状況',fish:'生体移動',journal:'水温・記録',equipment:'設備・配置'};
+function detailTabs(labels,current,action){
+  const tabs=Object.entries(labels).map(([key,label])=>action==='commerce'
+    ? '<button type="button" class="btn" data-commerce-tab="'+key+'" aria-pressed="'+(current===key)+'">'+label+'</button>'
+    : btn(action,label,'','data-value="'+key+'" aria-pressed="'+(current===key)+'"')).join('');
+  return '<div class="detail-switches" role="group" aria-label="施設の表示">'+tabs+'</div>';
 }
 function commerceFigures(e,status){
   const {today,month}=getFacilitySales(game,e.id);
@@ -506,33 +554,41 @@ function applyCommerceChange(error,message){
   if(error){toast(error);return;}
   syncStaffWork(game);storeGame();setHud();refreshCommercePanel();toast(message);
 }
-function detail(e){
+function facilityMetrics(e){
   const c=CATALOG[e.type];
-  const heading=esc(equipmentName(e)+locationLabel(e));
-  const back=careReturn?'animals':detailFromFacilities?'facilities':'';
-  let s='<div class="item-preview">'+thumb(e.type,e,'panel-img')+'</div>';
-  if(!isCreator(game) && Object.hasOwn(PRODUCTS,e.type)){
-    s+=commerceTabsBar();
-    if(commerceTab!=='equipment')return title(heading,s+commercePanel(e),back);
-  }
-  if(c.capacity){
-    s+='<div class="care-buttons tank-tabs">'+['care','equipment'].map((key,i)=>btn('tank-tab',['飼育状況','設備・配置'][i],'','data-value="'+key+'" aria-pressed="'+(tankTab===key)+'"')).join('')+'</div>';
-    if(tankTab==='care'){
-      const summary=tankCare(game,e);
-      s+='<section class="tank-care"><div id="care-status">'+tankStatusUI(game,e,summary)+'</div>'
-        +tankControlsUI(e,summary)+'<div class="care-buttons">'+btn('fish','生体の移動・水の種類')+btn('care-supplies','飼料在庫')+'</div></section>';
-      return title(heading,s,back);
-    }
-    const area=tankContents(game.items,e,capacity);
-    if(isJoint(e.type))s+=row('接続水域',area.members.length+' 区画');
-    s+=row('展示生体',area.fish.length+' 匹')+row('飼育可能容量',area.capacity+' 匹')
-      +row('水質タイプ',waterName(e.water))+row('水質',area.quality+'％');
-  }
-  s+=row('耐久度',Math.round(e.durability??100)+'％')+row('設備レベル','Lv.'+e.level)+row('月間維持費',yen(isCreator(game)?0:c.upkeep));
-  s+='<div class="actions">'+(c.capacity?btn('fish','生体管理','primary'):'')+btn('upgrade','設備強化')+btn('move','移設')+btn('turn','向き変更')+(e.type==='wallTile' && e.edge?btn('fit-wall','水槽を後付け'):'')
+  const metric=(label,value)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
+  return '<dl class="care-metrics facility-metrics">'+metric('耐久度','<span data-durability>'+Math.round(e.durability??100)+'％</span>')
+    +metric('設備レベル','Lv.'+e.level)+metric('月間維持費',yen(isCreator(game)?0:c.upkeep))+'</dl>';
+}
+function facilityActions(e){
+  return '<div class="detail-actions">'+btn('upgrade','設備強化')+btn('move','移設')+btn('turn','向き変更')
+    +(e.type==='wallTile' && e.edge?btn('fit-wall','水槽を後付け'):'')
     +(e.type==='wallTank'?btn('detach-wall','水槽だけ外す'):'')
     +btn('remove',e.type==='wallTank'?'壁ごと撤去':'撤去・ストック','danger')+'</div>';
-  return title(heading,s,back);
+}
+function detail(e){
+  const c=CATALOG[e.type],commercial=!isCreator(game) && Object.hasOwn(PRODUCTS,e.type);
+  const tab=commercial?commerceTab:c.capacity?tankTab:'equipment';
+  const tabs=commercial?detailTabs(commerceTabs,tab,'commerce'):detailTabs(tankTabs,tab,'tank-tab');
+  const back=careReturn?'animals':detailFromFacilities?'facilities':'';
+  const heading='<span class="detail-heading">'+thumb(e.type,e,'detail-thumb')+'<span>'+esc(equipmentName(e))
+    +' <small>'+esc(locationLabel(e))+'</small></span></span>';
+  const returnButton=back?btn(back,back==='facilities'?'施設一覧へ':careList.expanded?'個体へ':'生体管理へ','detail-return'):'';
+  const toolbar='<div class="detail-toolbar">'+returnButton+((c.capacity||commercial)?tabs:'')+'</div>';
+  let body;
+  if(tab==='equipment'){
+    body=facilityMetrics(e)+facilityActions(e);
+  }else if(commercial){
+    body=commercePanel(e);
+  }else if(c.capacity){
+    if(tab==='fish')body=tankFishContents(e);
+    else if(tab==='journal')body=tankControlsUI(e,tankCare(game,e));
+    else{
+      body='<section class="tank-care"><div id="care-status">'+tankStatusUI(game,e,tankCare(game,e))+'</div>'
+        +'<div class="care-buttons">'+btn('care-supplies','飼料在庫')+'</div></section>';
+    }
+  }
+  return title(heading,body,'',returnButton||c.capacity||commercial?toolbar:'');
 }
 function facilitiesPanel(){
   if(!game.items.length)return title('施設一覧','<p class="note">設置済みの設備はまだないよ。</p>'+btn('build','建築素材を選ぶ','primary'));
@@ -605,7 +661,15 @@ function exhibitPicker(){
   return row(esc(fishName(displaySpecies)),'予備 '+held+' 匹')+(displayAnimalId?row('展示する個体',esc(displayAnimalId)):quantityControl(displayQuantity,held))
     +'<div id="fish-quote">'+exhibitChoices()+'</div>'+btn('tank-catalog','水槽を建てる');
 }
+function backToAnimalList(){
+  const id=careList.expanded;
+  careList.expanded=null;careList.detailTab='status';renderPanel();
+  const body=$('panel').querySelector('.panel-body');
+  body.scrollTop=careList.listScroll;
+  if(id)body.querySelector('[data-action="care-animal"][data-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+}
 function animals(){
+  if(animalTab==='care' && careList.expanded)return '<section id="care-list">'+careListUI(game,careList)+'</section>';
   const tabs=['care','move','feed'].map((key,i)=>btn('animal-tab',['飼育状況','移動・仕入れ','飼料'][i],'','data-value="'+key+'" aria-pressed="'+(animalTab===key)+'"')).join('');
   const switcher='<div class="care-buttons animal-tabs" role="group" aria-label="生体管理の表示">'+tabs+'</div>';
   const supplier=btn('supplier',isCreator(game)?'生体を追加':'仕入れ業者から購入','primary');
@@ -644,7 +708,7 @@ function updateFishQuantity(control){
   else displayQuantity=control.valueAsNumber;
   $('fish-quote').innerHTML=page==='purchase'?purchaseQuote():exhibitChoices();
 }
-function fishPanel(e){
+function tankFishContents(e){
   const area=tankContents(game.items,e,capacity);
   const list=(a,dir)=>[...speciesCounts(a)].map(([k,n])=>{
     const free=area.capacity-area.fish.length;
@@ -655,12 +719,14 @@ function fishPanel(e){
       +btn('transfer','1匹'+dest,'',attrs+(movable?'':' disabled'))
       +(movable>1?btn('transfer',movable+'匹'+dest,'',attrs+' data-quantity="'+movable+'"'):'')+'</span></div>';
   }).join('')||'<p class="note">生体はいません。</p>';
-  const name=exhibitName(e,area);
   const nextWater=e.water==='淡水'?'海水':'淡水';
   const water=row('現在の水質',waterName(e.water))+btn('tank-water',nextWater+'に切替','', 'data-water="'+nextWater+'" '+(area.fish.length?'disabled':''))
     +(area.fish.length?'<p class="note">水質を変えるには展示中の生体を予備水槽へ移してね。</p>':'')
     +(isJoint(e.type)?'<p class="note">この区画の水質を変更するよ。同じ水質で接する区画はつながるよ。</p>':'');
-  return title(esc(name)+'の生体',water+'<div class="section-title">展示中 · '+area.fish.length+' / '+area.capacity+'</div>'+list(area.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in'),'detail');
+  return '<div class="detail-fish">'+water+'<div class="section-title">展示中 · '+area.fish.length+' / '+area.capacity+'</div>'+list(area.fish,'out')+'<div class="section-title">予備水槽</div>'+list(game.reserve,'in')+'</div>';
+} 
+function fishPanel(e){
+  return title(esc(exhibitName(e,tankContents(game.items,e,capacity)))+'の生体',tankFishContents(e),'detail');
 }
 function nameForm(){
   return '<form id="name-form" class="setup-form"><label for="aquarium-name">水族館の名前</label>'
@@ -705,6 +771,7 @@ function refreshNotifications(now){
   const management=!!slot && !isCreator(game);
   const enabled=management || !!(slot && isCreator(game) && game.creatorSettings.careDeterioration);
   const warnings=enabled?systemWarnings(game):[];
+  currentWarnings=warnings;
   const shortcut=$('notice-shortcut'), count=$('notice-count');
   shortcut.disabled=!enabled;
   const critical=warnings.filter(w=>w.severity==='critical').length;
@@ -768,42 +835,46 @@ function facilityReport(summary, id, current){
   return '<details id="'+id+'"'+open+'><summary class="btn">施設別の成績（'+summary.facilities.length+'施設）</summary>'+entries+'</details>';
 }
 function monthReport(r,detailsId){
+  const entry=(label,value,format=yen)=>Number.isFinite(value)?row(label,format(value)):'';
+  const period=Number.isInteger(r.year)&&Number.isInteger(r.month)?r.year+'年 '+r.month+'月の決算':'月次決算';
+  let s='<h3 class="section-title">'+period+'</h3>'+entry('売上',r.revenue);
   const c=r.commerce;
-  let s='<div class="section-title">'+r.year+'年 '+r.month+'月の決算</div>'+row('売上',yen(r.revenue))
-    +row('入場料収入',yen(c?c.admissionRevenue:r.revenue))+row('商業施設売上',yen(c?.revenue??0))
-    +row('商品原価',yen(c?.cost??0))+row('商業粗利益',signedYen(c?c.revenue-c.cost:0))
-    +(c?facilityReport(c,detailsId,false):'')
-    +row('飼料購入費',yen(r.feedCost??0))+row('費用合計',yen(r.expenses))+row('月間利益',signedYen(r.profit));
-  if(r.fixedPayment)s+=row('翌月1日払いの維持費',yen(r.fixedPayment.upkeep))+row('翌月1日払いの給与',yen(r.fixedPayment.payroll));
-  if(r.loanPayment?.total)s+=row('返済元本',yen(r.loanPayment.principal))+row('支払利息',yen(r.loanPayment.interest));
-  s+=row('精算後の残高',yen(r.cash));
-  return s;
+  if(c){
+    s+=entry('入場料収入',c.admissionRevenue)+entry('商業施設売上',c.revenue)
+      +entry('商品原価',c.cost)+entry('商業粗利益',c.revenue-c.cost,signedYen)
+      +facilityReport(c,detailsId,false);
+  }
+  s+=entry('飼料購入費',r.feedCost)+entry('費用合計',r.expenses)+entry('確定利益',r.profit,signedYen)
+    +entry('翌月1日払いの維持費',r.fixedPayment?.upkeep)+entry('翌月1日払いの給与',r.fixedPayment?.payroll);
+  if(r.loanPayment?.total)s+=entry('返済元本',r.loanPayment.principal)+entry('支払利息',r.loanPayment.interest);
+  return s+entry('精算後の現金残高',r.cash);
 }
-function finances(){
-  const management=row('経営難易度',game.difficulty==='strict'?'厳しめ':'普通')+'<div class="actions">'+btn('notices','経営通知')
-    +(game.advisor?.joined?btn('advisor','シュウに相談する（無料）'):game.advisor?.choicePending?btn('legacy-advisor','シュウの加入を選ぶ'):'')+'</div>';
+function managementSnapshot(){
+  return {...statusDashboard(game),name:game.aquariumName||'潮音水族館',warnings:currentWarnings};
+}
+function managementTools(){
+  const controls=[];
   if(game.setupStage!=='ready'){
-    return management+row('現金残高',yen(game.cash))+'<div class="actions">'+btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';
+    controls.push(btn('setup',game.setupStage==='name'?'館名を決める':'入場ドアを設置','primary'));
+  }else{
+    if(preparing() || openingReadiness(game))controls.push(btn('opening',preparing()?'営業開始の確認':'営業条件を確認','primary'));
+    controls.push(btn('fares','入場料を設定'),btn('management-bank','銀行融資'),
+      btn('management-books','売上・決算の明細'),btn('skip','指定日まで進める','',preparing()?'disabled':''));
   }
-  const commerce=monthlyCommerce(game), bill=nextSettlement(game);
-  let s=management+row('現金残高',yen(game.cash))+'<div class="section-title">当月の経営成績</div>'
-    +row('当月売上',yen(game.revenue))+row('入場料収入',yen(commerce.admissionRevenue))+row('商業施設売上',yen(commerce.revenue))
-    +row('商品原価',yen(commerce.cost))+row('商業粗利益',signedYen(commerce.revenue-commerce.cost))
-    +facilityReport(commerce,'current-commerce-report',true)
-    +row('飼料購入費',yen(monthlyFeedCost(game)))+row('当月費用（原価・飼料費など）',yen(game.expenses))+row('当月利益（精算前）',signedYen(game.profit))
-    +row('未払固定費を引いた利益',signedYen(game.profit-bill.accrued));
-  const score=visitorSatisfaction(game);
-  s+=row('営業時間','09:00 – 18:00')+row('来館者満足度',score===null?'—':score+' / 100')
-    +row('大人 / 子供の入場料',yen(game.admission??1200)+' / '+yen(game.childAdmission??600))+firstExhibitGuide();
-  if(!game.bankrupt){
-    s+='<div class="section-title">'+bill.month+'月1日の支払見込</div>'
-      +row('合計',yen(bill.total))+row('設備維持費',yen(bill.upkeep))+row('給与',yen(bill.payroll))+row('融資返済（元本・利息）',yen(bill.loan))
-      +row('今日までの未払い維持費・給与',yen(bill.accrued))
-      +'<p class="note">維持費と給与は毎日18時の設備・人員で日割り計算するよ。見込額は今の設備・人員・借入が続く場合の金額だよ。</p>';
-  }
-  if(game.monthlyReport)s+=monthReport(game.monthlyReport,'last-commerce-report');
-  if(game.lastEvent)s+='<p class="note">'+esc(game.lastEvent.message)+'</p>';
-  s+='<div class="actions">'+(game.setupStage==='ready' && preparing()?btn('opening','営業開始の確認','primary'):game.hasOpened && openingReadiness(game)?btn('opening','営業条件を確認','primary'):'')+btn('fares','入場料を設定')+btn('skip','指定日まで進める','',preparing()?'disabled':'')+btn('save','保存')+btn('load','セーブを読み込む')+btn('maps','セーブ選択')+'</div>';return s+financeControls(game);
+  controls.push(btn('notices','経営通知'));
+  if(game.advisor?.joined)controls.push(btn('advisor','シュウに相談する'));
+  else if(game.advisor?.choicePending)controls.push(btn('legacy-advisor','シュウの加入を選ぶ'));
+  return '<div class="management-tool-grid">'+controls.join('')+'</div>'
+    +'<div class="management-file-tools">'+btn('save','保存')+btn('load','読み込み')+btn('maps','セーブ選択')+'</div>'
+    +row('経営難易度',game.difficulty==='strict'?'厳しめ':'普通')+firstExhibitGuide();
+}
+function managementBooks(){
+  const sales=monthlyCommerce(game);
+  return '<h3 class="section-title">当月の売上明細</h3>'+row('入場料収入',yen(sales.admissionRevenue))
+    +row('商業施設売上',yen(sales.revenue))+row('商品原価',yen(sales.cost))
+    +row('商業粗利益',signedYen(sales.revenue-sales.cost))+facilityReport(sales,'current-commerce-report',true)
+    +(game.monthlyReport?monthReport(game.monthlyReport,'last-commerce-report'):'<p class="note">最初の月次決算は翌月1日に確定するよ。</p>')
+    +(game.lastEvent?'<p class="note">'+esc(game.lastEvent.message)+'</p>':'');
 }
 function modeChoices(){
   const option=(name,icon,description)=>{
@@ -875,6 +946,18 @@ function renderPanel(){
   if(!['detail','fish','upgrade','commerce-staff','staff-person'].includes(page))detailFromFacilities=false;
   p.dataset.page=page;p.hidden=!page;navState();
   $('draftbar').querySelector('[data-action=door-styles]')?.setAttribute('aria-expanded',String(page==='door-styles'));
+  let dashboard=$('management-dashboard');
+  if(page==='finance' && !isCreator(game)){
+    if(dashboard){updateStatusDashboard(dashboard,managementSnapshot());return;}
+    dashboard=document.createElement('div');dashboard.id='management-dashboard';
+    p.replaceChildren(dashboard);p.scrollTop=0;
+    mountStatusDashboard(dashboard,managementSnapshot(),dashboardTab);
+    return;
+  }
+  if(dashboard){
+    dashboardTab=dashboard.dataset.activeTab || 'overview';
+    unmountStatusDashboard(dashboard);
+  }
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('ニューゲーム',modeChoices());
@@ -912,7 +995,8 @@ function renderPanel(){
     html=title('飼育の重大警告', '<p class="staff-warning">'+esc(name)+'で生体の健康が危険な状態になったため、時間を停止したよ。</p>'
       +btn('care-tank','状態と対処方法を確認','primary','data-tank="'+esc(target)+'"'));
   }
-  else if(page==='animals')html=title('生体管理',animals());
+  else if(page==='animals')html=animalTab==='care' && careList.expanded
+    ? title('個体詳細',animals()) : title('生体管理',animals());
   else if(page==='bought' && game.reserve.includes(displaySpecies))html=title('魚を迎えたよ','<p class="note">'+esc(fishName(displaySpecies))+' '+lastOrderQuantity+'匹が予備水槽に入ったよ。</p>'
     +'<div class="actions">'+(tanks().length?btn('choose-display','展示先を選ぶ','primary', 'data-fish="'+esc(displaySpecies)+'"'):btn('tank-catalog','水槽を建てる','primary'))
     +btn('supplier',isCreator(game)?'続けて生体を追加':'続けて仕入れる')+'</div>','animals');
@@ -923,7 +1007,10 @@ function renderPanel(){
   else if(page==='commerce-staff' && selected())html=title('スタッフ',staffControls(game),'detail');
   else if(page==='staff')html=title('スタッフ',staffControls(game));
   else if(page==='staff-person' && game.staff.some(s=>s.id===staffId))html=staffPanel(game.staff.find(s=>s.id===staffId));
-  else if(page==='finance')html=isCreator(game)?title('制作設定',creatorPanel()):title('経営',finances());
+  else if(page==='finance')html=title('制作設定',creatorPanel());
+  else if(page==='management-tools')html=title('経営操作',managementTools(),'finance');
+  else if(page==='management-bank')html=title('銀行融資','<section id="finance-ledger">'+financeControls(game)+'</section>','management-tools');
+  else if(page==='management-books')html=title('売上・決算の明細','<section id="finance-ledger">'+managementBooks()+'</section>','management-tools');
   else if(page==='maps')html=title('セーブデータを選ぶ',mapChoices());
   else if(page==='restart'){
     const saved=inspectSlot(pendingSlot);
@@ -1205,6 +1292,7 @@ function doAction(action,b){
       }break;
     }
     case 'notices':case 'advisor':
+      if(action==='notices')noticeBack=['finance','management-tools'].includes(page)?page:'';
       if(!slot || (action==='advisor' && !game.advisor?.joined) || (isCreator(game) && !game.creatorSettings.careDeterioration))break;
       if(walking)exitWalk();
       setPage(action);break;
@@ -1233,10 +1321,19 @@ function doAction(action,b){
     case 'animal-tab':
       if(page==='animals' && ['care','move','feed'].includes(b.dataset.value)){animalTab=b.dataset.value;renderPanel();}break;
     case 'tank-tab':
-      if(page==='detail' && ['care','equipment'].includes(b.dataset.value)){tankTab=b.dataset.value;renderPanel();}break;
+      if(page==='detail' && Object.hasOwn(tankTabs,b.dataset.value)){tankTab=b.dataset.value;renderPanel();}break;
+    case 'care-list-back':if(page==='animals' && careList.expanded)backToAnimalList();break;
+    case 'care-record-tab':
+      if(page==='animals' && careList.expanded && ['status','care','move'].includes(b.dataset.value)){
+        careList.detailTab=b.dataset.value;refreshCareDisplay();
+      }break;
     case 'care-kind':case 'care-level':case 'care-page':case 'care-animal':
       if(page!=='animals' || animalTab!=='care')break;
-      if(action==='care-animal')careList.expanded=careList.expanded===b.dataset.id?null:b.dataset.id;
+      if(action==='care-animal'){
+        careList.listScroll=$('panel').querySelector('.panel-body').scrollTop;
+        careList.expanded=b.dataset.id;careList.detailTab='status';renderPanel();
+        $('panel').querySelector('[data-action="care-record-tab"][aria-pressed="true"]')?.focus({preventScroll:true});break;
+      }
       else if(action==='care-page')careList.page=Math.max(0,Number(b.dataset.value)||0);
       else{
         if(action==='care-kind')careList.kind=b.dataset.value;else careList.level=Number(b.dataset.value);
@@ -1292,7 +1389,10 @@ function doAction(action,b){
       const id=b.dataset.tank;
       const error=transfer(game,id,displaySpecies,'in',displayQuantity,b.dataset.water,displayAnimalId||undefined);
       if(error){toast(error);renderPanel();break;}
-      storeGame();view.selectedId=id;page='fish';renderPanel();toast(fishName(displaySpecies)+' '+displayQuantity+'匹を展示したよ');break;
+      storeGame();
+      if(displayAnimalId && displayAnimalId===careList.expanded){animalTab='care';setPage('animals');}
+      else{view.selectedId=id;page='fish';renderPanel();}
+      toast(fishName(displaySpecies)+' '+displayQuantity+'匹を展示したよ');break;
     }
     case 'tank-catalog':buildCategory='tanks';
       // fall through to the same ready/entrance checks as the construction menu
@@ -1329,7 +1429,7 @@ function doAction(action,b){
       break;
     }
     case 'fish':if(e){page='fish';renderPanel();}break;
-    case 'tank-water':if(e && page==='fish'){const err=setTankWater(game,e.id,b.dataset.water);if(err)toast(err);else{storeGame();toast(b.dataset.water+'に切り替えたよ');}renderPanel();}break;
+    case 'tank-water':if(e && (page==='fish'||page==='detail' && tankTab==='fish')){const err=setTankWater(game,e.id,b.dataset.water);if(err)toast(err);else{storeGame();toast(b.dataset.water+'に切り替えたよ');}renderPanel();}break;
     case 'transfer':if(e){const err=transfer(game,e.id,b.dataset.fish,b.dataset.dir,Number(b.dataset.quantity||1));if(err)toast(err);else storeGame();renderPanel();}break;
     case 'upgrade':if(e){page='upgrade';renderPanel();}break;
     case 'do-upgrade':if(e){const err=upgrade(game,e.id);if(err)toast(err);else{storeGame();toast('設備レベルが上がったよ');}page='detail';renderPanel();setHud();}break;
@@ -1378,6 +1478,8 @@ function doAction(action,b){
     case 'restart-sample':if(slot==='sample')startNewMap('sample');break;
     case 'do-restart':if(page==='restart')startNewMap(pendingSlot);break;
     case 'finance':setPage('finance');break;
+    case 'management-tools':case 'management-bank':case 'management-books':
+      if(!isCreator(game))setPage(action);break;
     case 'skip':if(preparing())break;if(game.bankrupt){toast('この経営は終了しました');break;}setPage('skip');break;
     case 'walk':enterWalk();break;
     case 'walk-settings':
@@ -1400,6 +1502,7 @@ document.addEventListener('click',ev=>{
   if(page==='detail' && Object.hasOwn(commerceTabs,b.dataset.commerceTab)){
     commerceTab=b.dataset.commerceTab;renderPanel();return;
   }
+  if(b.dataset.staffTab){selectStaffTab(b.dataset.staffTab);return;}
   if(b.dataset.staff){showStaff(b.dataset.staff);return;}
   if(b.dataset.operation){
     const message=handleOperation(game,b);
@@ -1455,7 +1558,10 @@ document.addEventListener('change',ev=>{
   }
   if(control.id==='staff-assignment' && page==='staff-person'){
     const result=setStaffAssignment(game,staffId,control.value||null);
-    if(result){toast(result);renderPanel();return;}
+    if(result){
+      toast(result);control.value=game.staff.find(person=>person.id===staffId)?.assignmentId||'';
+      return;
+    }
     syncStaffWork(game);storeGame();refreshStaffPanel();return;
   }
   if(control.id!=='build-category' || page!=='build' || buildTab!=='catalog' ||
@@ -1525,6 +1631,13 @@ document.addEventListener('submit',ev=>{
   skipTarget=t;game.speed=1;closePanel();toast('指定日へ進行中 · 停止ボタンで中断できるよ');lastFrame=null;setHud();
 });
 document.addEventListener('keydown',ev=>{
+  if(page==='staff-person' && ev.target.matches('[data-staff-tab]')){
+    const keys=Object.keys(staffTabs), at=keys.indexOf(staffTab);
+    const directions={ArrowLeft:(at+keys.length-1)%keys.length,ArrowRight:(at+1)%keys.length,Home:0,End:keys.length-1};
+    if(Object.hasOwn(directions,ev.key)){
+      ev.preventDefault();selectStaffTab(keys[directions[ev.key]]);return;
+    }
+  }
   if(!$('closure-screen').hidden)return;
   if(ev.key==='Escape' && walking && (page==='walk-settings'||page==='staff-person')){
     ev.preventDefault();ev.stopPropagation();dismissPanel();return;
@@ -1541,13 +1654,18 @@ window.addEventListener('pagehide',()=>{storeGame();});
 let liveCareSection=null,liveCareHTML='';
 function refreshCareDisplay(){
   const tank=selected();
-  if(page==='detail' && tank && $('care-status')){
-    const summary=tankCare(game,tank);
-    const open=$('care-status').querySelector('.care-reasons')?.open;
-    $('care-status').innerHTML=tankStatusUI(game,tank,summary);
-    const reasons=$('care-status').querySelector('.care-reasons');
-    if(open && reasons)reasons.open=true;
-    $('care-work-log').innerHTML=tankWorkLogUI(tank,summary);
+  if(page==='detail' && tank && ($('care-status') || $('care-work-log'))){
+    const summary=tankCare(game,tank),status=$('care-status'),log=$('care-work-log');
+    if(status){
+      const previous=status.querySelector('.care-reasons');
+      const open=previous?.open,focused=previous?.contains(document.activeElement);
+      status.innerHTML=tankStatusUI(game,tank,summary);
+      const reasons=status.querySelector('.care-reasons');
+      if(open && reasons)reasons.open=true;
+      if(focused)reasons?.querySelector('summary')?.focus({preventScroll:true});
+    }
+    // Keep the temperature input, focus and any unsubmitted number in place.
+    if(log)log.innerHTML=tankWorkLogUI(tank,summary);
   }
   if(page==='animals' && animalTab!=='move'){
     const section=animalTab==='feed'?$('care-supplies'):$('care-list');
@@ -1557,14 +1675,31 @@ function refreshCareDisplay(){
     if(section===liveCareSection && html===liveCareHTML)return;
     const focused=section.contains(document.activeElement)?document.activeElement:null;
     const key=focused?['action','id','value','tank'].filter(k=>focused.dataset[k]!=null).map(k=>'[data-'+k+'="'+CSS.escape(focused.dataset[k])+'"]').join(''):null;
-    const reasonsFor=section.querySelector('.care-result[aria-expanded="true"]')?.dataset.id;
+    const reasonsFor=section.querySelector('[data-record]')?.dataset.record;
     const open=section.querySelector('.care-reasons')?.open;
     section.innerHTML=html;liveCareSection=section;liveCareHTML=html;
     const reasons=section.querySelector('.care-reasons');
     if(open && reasons && reasonsFor===careList.expanded)reasons.open=true;
     if(key)section.querySelector(key)?.focus({preventScroll:true});
+    else if(focused?.tagName==='SUMMARY')reasons?.querySelector('summary')?.focus({preventScroll:true});
   }
 }
+function refreshFinanceLedger(){
+  const ledger=$('finance-ledger');
+  if(!ledger)return;
+  const html=page==='management-bank'?financeControls(game):managementBooks();
+  if(ledgerMarkup.get(ledger)===html)return;
+  const focus=ledger.contains(document.activeElement)?document.activeElement:null;
+  const detailId=focus?.closest('details')?.id;
+  const {select,operation,value}=focus?.dataset||{};
+  const body=ledger.closest('.panel-body'),top=body.scrollTop;
+  ledger.innerHTML=html;ledgerMarkup.set(ledger,html);
+  const button=select?ledger.querySelector('[data-select="'+CSS.escape(select)+'"]')
+    :operation?ledger.querySelector('[data-operation="'+CSS.escape(operation)+'"][data-value="'+CSS.escape(value)+'"]')
+    :detailId?$(detailId)?.querySelector('summary'):null;
+  button?.focus({preventScroll:true});body.scrollTop=top;
+}
+const ledgerMarkup=new WeakMap();
 function frame(now){
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
   if(slot && !backgrounded && !game.bankrupt && (game.hasOpened || isCreator(game))){
@@ -1582,27 +1717,25 @@ function frame(now){
     if(now-lastSave>=12000){storeGame();lastSave=now;}
   }
   if(!$('closure-screen').hidden){requestAnimationFrame(frame);return;}
-  if(walking)walk.draw(now);else scene.draw(now);
+  if(walking)walk.draw(now);else if(page!=='finance' || isCreator(game))scene.draw(now);
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
   if(now-lastNoticeCheck>=600){refreshNotifications(now);lastNoticeCheck=now;}
-  if(page==='finance' && !isCreator(game) && now-lastPanelCheck>=1600){
-    const p=$('panel').querySelector('.panel-body'), top=p?.scrollTop||0;
-    const summary=p?.querySelector('details[id] > summary:focus')?.parentElement.id;
-    if(summary || !p?.contains(document.activeElement)){
-      renderPanel();
-      if(summary)document.getElementById(summary)?.querySelector('summary')?.focus({preventScroll:true});
-      const body=$('panel').querySelector('.panel-body');
-      if(body)body.scrollTop=top;
-    }
+  if(page==='finance' && !isCreator(game) && now-lastPanelCheck>=400){
+    updateStatusDashboard($('management-dashboard'),managementSnapshot());
     lastPanelCheck=now;
+  }
+  if((page==='management-bank'||page==='management-books') && now-lastPanelCheck>=800){
+    refreshFinanceLedger();lastPanelCheck=now;
   }
   if(page==='staff-person' && now-lastPanelCheck>=250){
     refreshStaffPanel();lastPanelCheck=now;
   }
   if(page==='detail' && now-lastPanelCheck>=700){
+    const durability=$('panel').querySelector('[data-durability]');
+    if(durability && selected())durability.textContent=Math.round(selected().durability??100)+'％';
     refreshCommercePanel();lastPanelCheck=now;
   }
-  if((page==='animals' || (page==='detail' && $('care-status'))) && lastCareMinute!==game.minute && now-lastCareCheck>=750){
+  if((page==='animals' || (page==='detail' && ($('care-status')||$('care-work-log')))) && lastCareMinute!==game.minute && now-lastCareCheck>=750){
     lastCareMinute=game.minute;lastCareCheck=now;refreshCareDisplay();
   }
   if(page==='purchase' && game.cash!==quotedBalance && $('fish-quote')){

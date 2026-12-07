@@ -101,7 +101,7 @@ export function financeControls(state) {
   const debt = debtOf(state);
   const payment = nextLoanPayment(state);
   const locked = !canOperate(state);
-  let body = '<div class="section-title">銀行融資</div>' + row('借入残高', money(debt)) +
+  let body = row('借入残高', money(debt)) +
     row('追加で借りられる額', money(LOAN_LIMIT - debt)) + row('翌月1日の返済額', money(payment.total));
   if (debt) body += row('うち利息', money(payment.interest));
   body += '<p class="note">試作金利は年3％。翌月1日に元本を最大10万円と、残高に応じた利息を支払う。</p>';

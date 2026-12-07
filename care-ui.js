@@ -42,9 +42,9 @@ export function tankStatusUI(state, tank, s) {
     + '<div class="care-line"><span>最終給餌</span><strong>' + careDate(s.lastFed) + '</strong></div>' + advice(s.causes);
 }
 export function tankControlsUI(tank, s) {
-  return '<details class="care-settings"><summary>水温設定・設備と作業記録</summary>'
+  return '<section class="detail-journal">'
     + '<form id="care-temperature-form" class="care-temperature"><label>目標水温（℃）<input type="number" inputmode="numeric" name="temperature" min="' + CARE_BALANCE.minTemperature + '" max="' + CARE_BALANCE.maxTemperature + '" step="1" required value="' + esc(s.targetTemperature) + '"></label><button class="btn" type="submit">適用</button></form>'
-    + '<div id="care-work-log">' + tankWorkLogUI(tank,s) + '</div></details>';
+    + '<div id="care-work-log">' + tankWorkLogUI(tank,s) + '</div></section>';
 }
 export function tankWorkLogUI(tank, s) {
   return '<dl class="care-metrics">' + metric('濾過性能',pct(s.filtration)) + metric(s.members.length > 1 ? '区画耐久度' : '設備耐久度',pct(tank.durability ?? 100))
@@ -52,24 +52,49 @@ export function tankWorkLogUI(tank, s) {
     + metric('最終健康確認',careDate(s.lastCheck)) + '</dl>';
 }
 
-function animalRow(animal, status, tank, expanded) {
-  const name = SPECIES[animal.species].name;
-  const place = tank ? tankName(tank) : '予備水槽';
-  const label = '<span><b>' + esc(name) + '</b><small>' + esc(animal.id) + ' · ' + esc(place) + '</small></span>';
-  const head = '<button class="care-result" type="button" data-action="care-animal" data-id="' + esc(animal.id) + '" aria-expanded="' + expanded + '">' + label + badge(status.level) + '</button>';
-  if (!expanded) return head;
-  const profile = CARE_PROFILES[animal.species];
-  return head + '<div class="care-record"><dl class="care-metrics">' + metric('体長',animal.lengthCm + ' cm')
-    + metric('空腹度',pct(animal.hunger)) + metric('健康度',pct(animal.health)) + metric('ストレス',pct(animal.stress))
-    + metric('適温',profile.temperature.join('–') + ' ℃') + metric('飼料',FEEDS[profile.diet].name) + '</dl>' + advice(status.causes)
-    + '<div class="care-buttons">' + (tank ? button('care-tank','水槽の飼育状況','data-tank="' + esc(tank.id) + '"')
-    + button('care-reserve','この個体を予備へ','data-id="' + esc(animal.id) + '"') :
-    button('choose-display','この個体の展示先を選ぶ','data-fish="' + esc(animal.species) + '" data-id="' + esc(animal.id) + '"')) + '</div></div>';
+function animalRow(animal,status,tank){
+  const place=tank?tankName(tank):'予備水槽';
+  return '<button class="care-result" type="button" data-action="care-animal" data-id="'+esc(animal.id)+'"><span><b>'
+    +esc(SPECIES[animal.species].name)+'</b><small>'+esc(animal.id)+' · '+esc(place)+'</small></span>'+badge(status.level)+'</button>';
+}
+const recordTabs={status:'状態',care:'飼育条件',move:'移動'};
+function individualRecord(state,animal,tank,summary,tab){
+  const status=animalCareStatus(state,animal,summary),profile=CARE_PROFILES[animal.species];
+  const location=tank?tankName(tank):'予備水槽';
+  const tabs=Object.entries(recordTabs).map(([value,label])=>button('care-record-tab',label,
+    'data-value="'+value+'" aria-pressed="'+(value===tab)+'"')).join('');
+  const head='<div class="individual-heading">'+button('care-list-back','一覧へ戻る')+'<div><strong>'+esc(SPECIES[animal.species].name)+'</strong><small>'
+    +esc(animal.id)+' · '+esc(location)+'</small></div>'+badge(status.level)+'</div>';
+  let content='';
+  if(tab==='care'){
+    content='<dl class="care-metrics">'+metric('水の種類',SPECIES[animal.species].water)
+      +metric('適温',profile.temperature.join('–')+' ℃')+metric('飼料',FEEDS[profile.diet].name)+'</dl>'
+      +(tank?'<div class="care-line"><span>現在の水温</span><strong>'+summary.temperature.toFixed(1)+' ℃</strong></div>'
+        +button('care-tank','水槽の飼育状況','data-tank="'+esc(tank.id)+'"'):
+        '<p class="note">予備水槽では健康状態が保たれるよ。</p>');
+  }else if(tab==='move'){
+    content='<div class="care-line"><span>現在の飼育場所</span><strong>'+esc(location)+'</strong></div>'
+      +(tank?button('care-reserve','この個体を予備水槽へ','data-id="'+esc(animal.id)+'"')
+        :button('choose-display','この個体の展示先を選ぶ','data-fish="'+esc(animal.species)+'" data-id="'+esc(animal.id)+'"'));
+  }else{
+    content='<dl class="care-metrics">'+metric('健康度',pct(animal.health))+metric('空腹度',pct(animal.hunger))
+      +metric('ストレス',pct(animal.stress))+metric('体長',animal.lengthCm+' cm')+'</dl>'+advice(status.causes);
+  }
+  return '<article class="individual-record" data-record="'+esc(animal.id)+'">'+head
+    +'<div class="detail-switches" role="group" aria-label="個体の表示">'+tabs+'</div>'+content+'</article>';
 }
 export function careListUI(state, opts) {
   const summaries = tankCareSummaries(state);
   const byTank = new Map();
   for (const s of summaries) for (const t of s.members) byTank.set(t.id,{tank:t,summary:s});
+  // A changing severity filter or sort order must never replace the record
+  // being inspected with the next animal from that row.
+  if(opts.expanded){
+    const animal=ensureAnimalRecords(state).find(a=>a.id===opts.expanded);
+    if(!animal)return button('care-list-back','一覧へ戻る')+'<p class="note">この個体は見つかりません。</p>';
+    const found=byTank.get(animal.locationId);
+    return individualRecord(state,animal,found?.tank,found?.summary,opts.detailTab||'status');
+  }
   const useTanks = opts.kind === 'tanks';
   let entries;
   if (useTanks) {
@@ -93,7 +118,7 @@ export function careListUI(state, opts) {
   const filters = '<div class="care-filters" role="group" aria-label="飼育状態">' + select('care-level',-1,'すべて',opts.level < 0)
     + CARE_LEVELS.map((label,i) => select('care-level',i,label + ' ' + counts[i],opts.level === i)).join('') + '</div>';
   const results = matching.slice(page * pageSize,(page + 1) * pageSize).map(entry => {
-    if (!useTanks) return animalRow(entry.animal,entry.status,entry.tank,opts.expanded === entry.animal.id);
+    if (!useTanks) return animalRow(entry.animal,entry.status,entry.tank);
     const s = entry.summary;
     return '<button class="care-result" type="button" data-action="care-tank" data-tank="' + esc(s.id) + '"><span><b>' + esc(groupName(s)) + '</b><small>水質 ' + pct(s.quality) + ' · ' + s.count + ' / ' + s.capacity + ' 匹</small></span>' + badge(s.level) + '</button>';
   }).join('');

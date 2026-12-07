@@ -1,0 +1,91 @@
+#panel[data-page="detail"],
+#panel[data-page="fish"],
+#panel[data-page="animals"]:has(.individual-record) {
+  width:min(540px,76cqw);
+  bottom:auto;
+  max-height:calc(100% - 2 * var(--stage-inset));
+  overflow:hidden;
+}
+.detail-heading {
+  display:flex;
+  gap:8px;
+  align-items:center;
+}
+.detail-heading .detail-thumb {
+  width:44px;
+  height:35px;
+  flex:none;
+  margin:0;
+}
+.detail-heading small,
+.individual-heading small {
+  color:var(--mist);
+  font-size:12px;
+  font-weight:normal;
+}
+.detail-toolbar {
+  display:flex;
+  gap:6px;
+  align-items:stretch;
+  flex:none;
+  padding:5px 10px;
+  background:#142e43;
+  border-bottom:1px solid #526f7f;
+}
+.detail-switches {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
+  gap:4px;
+  min-width:0;
+  flex:1;
+}
+.detail-switches .btn,
+.detail-toolbar .detail-return,
+.individual-heading .btn {
+  min-height:35px;
+  padding:4px 6px;
+  font-size:13px;
+  line-height:1.25;
+}
+.detail-switches .btn[aria-pressed="true"] {
+  color:#fff2c4;
+  border-color:#d9b76e;
+  background:#315467;
+  box-shadow:inset 0 -2px #d5ad68;
+}
+.detail-actions {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:5px;
+  margin-top:9px;
+}
+.detail-actions .btn { min-height:36px; }
+.detail-journal .care-temperature { margin-bottom:8px; }
+.detail-fish .row { flex-wrap:wrap; gap:4px 8px; }
+.individual-record { display:grid; align-content:start; gap:8px; }
+.individual-heading {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.individual-heading > div { min-width:0; flex:1; }
+.individual-heading strong { color:var(--gold); }
+.individual-heading small { display:block; overflow-wrap:anywhere; }
+.individual-record .care-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
+#panel[data-page="detail"] .care-metrics > div,
+.individual-record .care-metrics > div {
+  border:1px solid #496a78;
+  padding:5px 7px;
+}
+@container aquarium-game (max-width:620px) {
+  #panel[data-page="detail"],#panel[data-page="fish"],#panel[data-page="animals"]:has(.individual-record) {
+    width:min(480px,94cqw);
+  }
+}
+@container aquarium-game (max-height:300px) {
+  .detail-heading .detail-thumb { height:27px; width:37px; }
+  .detail-toolbar { padding:3px 8px; }
+  .detail-switches .btn,.detail-toolbar .detail-return,.individual-heading .btn { min-height:31px; }
+  .individual-record { gap:5px; }
+}

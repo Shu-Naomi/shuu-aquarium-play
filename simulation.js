@@ -13,6 +13,7 @@ import { initializeCare, advanceCare, shiftCareClock, exhibitCareBonus } from '.
 import { CARE_BALANCE } from './care-balance.js';
 import { careCriticalEvent } from './care-alerts.js';
 import { closeFeedMonth } from './care-supplies.js';
+import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './status-data.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -157,6 +158,7 @@ export function timeRate(mode = 'management') {
 }
 
 function initialize(state) {
+  initializeStatusHistory(state);
   initializeCare(state);
   state.clockFraction ??= 0;
   state.admission ??= 1200;
@@ -457,20 +459,27 @@ function payAtReception(state, v) {
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
 
+// These factors belong to the existing arrival simulation. The status panel reads the same result.
+export function visitorDemand(state) {
+  const fishFactor = exhibits(state).some(tank => tank.fish.length) ? 1 : .35;
+  const receptionFactor = state.staff.some(s => s.role === '受付係') ? 1 : .65;
+  const current = visitorSatisfaction(state), previous = state.monthlyReport?.satisfaction;
+  const reviews = current ?? previous ?? REPUTATION.fullDemandScore;
+  const reviewSource = current != null ? 'current' : previous != null ? 'previous' : 'baseline';
+  const reputation = Math.min(1, Math.max(REPUTATION.minimumDemand,
+    1 + (reviews - REPUTATION.fullDemandScore) * REPUTATION.demandPerPoint));
+  const fishReceptionFactor = fishFactor * receptionFactor;
+  const appeal = fishReceptionFactor * reputation;
+  return {fishFactor, receptionFactor, reputation, fishReceptionFactor, reviewSource,
+    adultDemand:appeal * Math.min(1, 1200 / Math.max(1, state.admission ?? 1200)),
+    childDemand:appeal * Math.min(1, 600 / Math.max(1, state.childAdmission ?? 600))};
+}
+
 function tryArrival(state) {
   const slot = Math.floor((state.minute - OPEN) / 16);
   const skin = (slot * 3) % 8, child = skin === 2 || skin === 6;
-  const fare = child ? state.childAdmission : state.admission;
-  const exhibitsFish = exhibits(state).some(tank => tank.fish.length);
-  // Unstaffed guests can pay for themselves. A bare hall and slower reception
-  // draw fewer visitors; each visitor group also responds to its own ticket price.
-  const staffed = state.staff.some(s => s.role === '受付係');
-  const reviews = visitorSatisfaction(state) ?? state.monthlyReport?.satisfaction ?? REPUTATION.fullDemandScore;
-  const reputation = Math.min(1, Math.max(REPUTATION.minimumDemand,
-    1 + (reviews - REPUTATION.fullDemandScore) * REPUTATION.demandPerPoint));
-  const appeal = (exhibitsFish ? 1 : .35) * (staffed ? 1 : .65) * reputation;
-  const reference = child ? 600 : 1200;
-  const probability = appeal * Math.min(1, reference / Math.max(1, fare));
+  const demand = visitorDemand(state);
+  const probability = child ? demand.childDemand : demand.adultDemand;
   const roll = ((slot * 37 + 11) % 101 + .5) / 101;
   if (roll < probability) admit(state, skin);
 }
@@ -649,6 +658,7 @@ function closeMonth(state) {
     payroll: state.monthPayroll, feedCost: closeFeedMonth(state), fixedPayment, loanPayment,
     debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
+  closeStatusMonth(state);
   delete state.commercialLedger;
   state.pendingUpkeep = state.pendingPayroll = 0;
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
@@ -684,7 +694,10 @@ function tick(state) {
   const minuteOfDay = state.minute % DAY;
   const creator = isCreator(state);
   let report = '';
-  if (!creator && minuteOfDay === 0 && dateParts(state.minute).day === 1) report = closeMonth(state);
+  if (!creator && minuteOfDay === 0) {
+    closeStatusDay(state);
+    if (dateParts(state.minute).day === 1) report = closeMonth(state);
+  }
   if (state.bankrupt) return report;
   let emergency = '';
   if (state.minute >= state.careClock.lastMinute + CARE_BALANCE.stepMinutes) {

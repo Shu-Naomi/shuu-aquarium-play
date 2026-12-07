@@ -781,3 +781,12 @@ button:active:not(:disabled) { filter:brightness(.94); }
 .care-feed { border-bottom:1px solid #496476; }
 .care-feed .btn { white-space:nowrap; }
 .care-pages { justify-content:center; }
+
+#panel:is([data-page="management-tools"],[data-page="management-bank"],[data-page="management-books"]) {
+  width:min(530px,86cqw);
+}
+.management-tool-grid,.management-file-tools {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;
+}
+.management-file-tools { margin:10px 0 5px;padding-top:8px;border-top:1px solid #567078; }
+.management-tool-grid .btn,.management-file-tools .btn { margin:0; }

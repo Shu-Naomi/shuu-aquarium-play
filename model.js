@@ -11,6 +11,7 @@ import { tankContents, transferFish } from './joint-livestock.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
 import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
+import { initializeStatusHistory, validStatusHistory } from './status-data.js';
 import { restoreRosterSettings } from './staff-assignments.js';
 
 export const W = 16;
@@ -412,7 +413,9 @@ export function createGame(mode = 'management', { difficulty = 'normal', advisor
     bindDifficulty(state, difficulty);
     state.advisor = initialAdvisor(advisorEnabled);
   }
-  return bindMode(state, mode);
+  bindMode(state, mode);
+  initializeStatusHistory(state, true);
+  return state;
 }
 
 export function nameAquarium(state, input) {
@@ -423,6 +426,7 @@ export function nameAquarium(state, input) {
   }
   state.aquariumName = name;
   state.cash = isCreator(state) ? 0 : STARTING_CAPITAL;
+  initializeStatusHistory(state, true);
   state.setupStage = 'entrance';
   return '';
 }
@@ -435,6 +439,7 @@ export function createSampleGame() {
   state.setupStage = 'ready';
   state.hasOpened = true;
   state.cash = 325000;
+  initializeStatusHistory(state, true);
   state.reserve = ['tetra', 'clown', 'tang', 'jelly'];
   state.speed = 1;
   state.staff = [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }];
@@ -843,7 +848,7 @@ function validSave(state, slot) {
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state);
+  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state);
 }
 
 function decodeSave(raw, slot) {
@@ -897,6 +902,7 @@ function decodeSave(raw, slot) {
     state.creatorSettings.careDeterioration = false;
   }
   if (!validSave(state, slot)) return null;
+  initializeStatusHistory(state);
   ensureAnimalRecords(state);
   restoreRosterSettings(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
