@@ -7,6 +7,21 @@ const tabs = {overview:'総合', finance:'財務', visitors:'集客', rating:'�
 const number = new Intl.NumberFormat('ja-JP');
 const finite = Number.isFinite;
 
+// Decide the compact layout from the open page. A hidden panel can still contain
+// the old dashboard while it is being unmounted or after browser history restoration.
+export function syncDashboardLayout(shell, panel, page, creator) {
+  let dashboard = '';
+  if (!creator) {
+    if (page === 'finance') dashboard = 'management';
+    else if (['staff', 'staff-person', 'commerce-staff'].includes(page)) dashboard = 'personnel';
+  }
+  panel.dataset.page = page;
+  panel.hidden = !page;
+  if (dashboard) shell.dataset.dashboard = dashboard;
+  else delete shell.dataset.dashboard;
+  return dashboard;
+}
+
 function formatValue(value, type) {
   if (!finite(value)) return '—';
   if (type === 'money') return (value < 0 ? '−¥' : '¥') + number.format(Math.abs(Math.round(value)));

@@ -10,6 +10,27 @@ const root = document.documentElement;
 const mobileLandscape = wantsMobileLandscape(navigator);
 root.dataset.aquariumDisplay = mobileLandscape ? 'mobile' : 'desktop';
 
+// Android can resize only its visual viewport when browser controls or an IME
+// appear. Keep the stage's far edges on screen, including after a saved tab resumes.
+const visible = window.visualViewport;
+if (mobileLandscape && visible) {
+  function capEdge(property, size, offset, layoutSize) {
+    const edge = Math.floor(offset + size);
+    const clipped = Math.abs(visible.scale - 1) < .001 && size > 0 && edge > 0 && edge < layoutSize - 1;
+    const value = clipped ? edge + 'px' : '';
+    if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+  }
+  function syncVisibleArea() {
+    capEdge('--visible-right', visible.width, visible.offsetLeft, window.innerWidth);
+    capEdge('--visible-bottom', visible.height, visible.offsetTop, window.innerHeight);
+  }
+  for (const event of ['resize', 'scroll']) visible.addEventListener(event, syncVisibleArea);
+  for (const event of ['resize', 'orientationchange', 'pageshow']) window.addEventListener(event, syncVisibleArea);
+  document.addEventListener('fullscreenchange', syncVisibleArea);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncVisibleArea(); });
+  syncVisibleArea();
+}
+
 const toggle = document.getElementById('fullscreen-toggle');
 const label = toggle.querySelector('.fullscreen-label');
 const message = document.getElementById('display-message');

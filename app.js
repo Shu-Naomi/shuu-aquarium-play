@@ -18,7 +18,7 @@ import { growthSnapshot, markGrowthEndingViewed } from './venue-growth.js';
 import { rankingSnapshot, takeVenueHonor } from './venue-ranking.js';
 import { showVenueHonor, clearVenueHonor, primeRankSound, rankSoundEnabled, toggleRankSound, endingMarkup, drawEnding } from './venue-honors.js';
 import { statusDashboard } from './status-data.js';
-import { mountStatusDashboard, updateStatusDashboard, unmountStatusDashboard } from './status-dashboard.js';
+import { syncDashboardLayout, mountStatusDashboard, updateStatusDashboard, unmountStatusDashboard } from './status-dashboard.js';
 import { DEFAULT_LOOK_SETTINGS, loadLookSettings, normalizeLookSettings, saveLookSettings } from './walk-settings.js';
 import { planPurchases, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
 import { isJoint, orientJointDraft } from './joint-tanks.js';
@@ -88,7 +88,7 @@ let batchProblem = '', batchCheckMinute = -1;
 let paintStroke=null, manualJointRotation=false, suspendedDraft=null;
 let orderQuantity = 1, displayQuantity = 1, lastOrderQuantity = 1, quotedBalance;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
-let dashboardTab='overview', noticeBack='', currentWarnings=[];
+let dashboardTab='overview', dashboardHost=null, noticeBack='', currentWarnings=[];
 let lookSettings = loadLookSettings();
 let lookSettingsSaved = true;
 let buildCategory = 'all';
@@ -975,7 +975,6 @@ function openPersonnelCase(id){
   personnelState.caseId=id;personnelState.caseOption=null;personnelState.confirm='';
   setPage('staff');
 }
-function personnelOpen(){return !isCreator(game) && ['staff','staff-person','commerce-staff'].includes(page);}
 function showPersonnelPanel(p){
   if(personnelView){personnelView.update(true);return;}
   const host=document.createElement('div');host.id='personnel-dashboard';p.replaceChildren(host);
@@ -996,24 +995,25 @@ function showPersonnelPanel(p){
 }
 function renderPanel(){
   const p=$('panel');
-  if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body').scrollTop;
+  if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body')?.scrollTop ?? facilityScroll;
   if(!['detail','fish','upgrade','commerce-staff','staff-person'].includes(page))detailFromFacilities=false;
-  p.dataset.page=page;p.hidden=!page;navState();
+  const dashboard=syncDashboardLayout($('aquarium'),p,page,isCreator(game));
+  navState();
   $('draftbar').querySelector('[data-action=door-styles]')?.setAttribute('aria-expanded',String(page==='door-styles'));
-  if(personnelView&&!personnelOpen()){personnelView.destroy();personnelView=null;}
-  let dashboard=$('management-dashboard');
-  if(page==='finance' && !isCreator(game)){
-    if(dashboard){updateStatusDashboard(dashboard,managementSnapshot());return;}
-    dashboard=document.createElement('div');dashboard.id='management-dashboard';
-    p.replaceChildren(dashboard);p.scrollTop=0;
-    mountStatusDashboard(dashboard,managementSnapshot(),dashboardTab);
+  if(personnelView && dashboard!=='personnel'){personnelView.destroy();personnelView=null;}
+  if(dashboardHost && (dashboard!=='management' || dashboardHost.parentNode!==p)){
+    dashboardTab=dashboardHost.dataset.activeTab || 'overview';
+    unmountStatusDashboard(dashboardHost);
+    dashboardHost=null;
+  }
+  if(dashboard==='management'){
+    if(dashboardHost){updateStatusDashboard(dashboardHost,managementSnapshot());return;}
+    dashboardHost=document.createElement('div');dashboardHost.id='management-dashboard';
+    p.replaceChildren(dashboardHost);p.scrollTop=0;
+    mountStatusDashboard(dashboardHost,managementSnapshot(),dashboardTab);
     return;
   }
-  if(dashboard){
-    dashboardTab=dashboard.dataset.activeTab || 'overview';
-    unmountStatusDashboard(dashboard);
-  }
-  if(personnelOpen()){showPersonnelPanel(p);return;}
+  if(dashboard==='personnel'){showPersonnelPanel(p);return;}
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('ニューゲーム',modeChoices());
@@ -1260,7 +1260,7 @@ function renderDraft(){
   const d=view.draft,b=$('draftbar');
   b.hidden=!d;
   const firstGate=game.setupStage==='entrance' && d?.type==='door';
-  $('aquarium').classList.toggle('placing-entrance',firstGate);
+  b.toggleAttribute('data-first-entrance',Boolean(firstGate));
   if(!d){b.replaceChildren();return;}
   if(isRepeatTool(d)){
     const drafts=view.batchDrafts,count=drafts.length;
@@ -1726,6 +1726,9 @@ document.addEventListener('visibilitychange',()=>{
   if(backgrounded){skipTarget=null;storeGame();}
 });
 window.addEventListener('pagehide',()=>{storeGame();});
+window.addEventListener('pageshow',event=>{
+  if(event.persisted){syncDashboardLayout($('aquarium'),$('panel'),page,isCreator(game));navState();}
+});
 let liveCareSection=null,liveCareHTML='';
 function refreshCareDisplay(){
   const tank=selected();
@@ -1802,7 +1805,7 @@ function frame(now){
     }
   }
   if(page==='finance' && !isCreator(game) && now-lastPanelCheck>=400){
-    updateStatusDashboard($('management-dashboard'),managementSnapshot());
+    updateStatusDashboard(dashboardHost,managementSnapshot());
     lastPanelCheck=now;
   }
   if((page==='management-bank'||page==='management-books') && now-lastPanelCheck>=800){

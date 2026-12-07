@@ -41,20 +41,25 @@ button:disabled { opacity:.48; cursor:default; }
 /* Breakpoints use the upright window on desktop and the logical stage on mobile. */
 #landscape-stage {
   --aquarium-quarter-turn:0;
+  --window-width:100vw; --window-height:100vh;
+  --stage-width:min(var(--window-width),var(--visible-right,var(--window-width)));
+  --stage-height:min(var(--window-height),var(--visible-bottom,var(--window-height)));
   --safe-top:env(safe-area-inset-top); --safe-right:env(safe-area-inset-right);
   --safe-bottom:env(safe-area-inset-bottom); --safe-left:env(safe-area-inset-left);
-  position:absolute; top:0; left:0; width:100vw; height:100vh;
-  width:100dvw; height:100dvh; transform-origin:top left;
+  position:absolute; top:0; left:0; width:var(--stage-width); height:var(--stage-height);
+  transform-origin:top left;
   container:aquarium-game / size;
+}
+@supports (height:100dvh) {
+  #landscape-stage { --window-width:100dvw; --window-height:100dvh; }
 }
 @media (orientation:portrait) {
   :root[data-aquarium-display="mobile"] #landscape-stage {
     --aquarium-quarter-turn:1;
     --safe-top:env(safe-area-inset-right); --safe-right:env(safe-area-inset-bottom);
     --safe-bottom:env(safe-area-inset-left); --safe-left:env(safe-area-inset-top);
-    width:100vh; height:100vw; width:100dvh; height:100dvw;
-    transform:translateX(100vw) rotate(90deg);
-    transform:translateX(100dvw) rotate(90deg);
+    width:var(--stage-height); height:var(--stage-width);
+    transform:translateX(var(--stage-width)) rotate(90deg);
   }
 }
 /* Browser fullscreen notices occupy the physical bottom edge, even when the
@@ -68,14 +73,12 @@ button:disabled { opacity:.48; cursor:default; }
   :root[data-aquarium-display="mobile"][data-fullscreen-entry] #landscape-stage {
     /* On a landscape tablet the exit notice can reach one fifth of the viewport. */
     --entry-depth:max(clamp(80px,28vmin,112px),21vh);
-    height:calc(100vh - var(--entry-space));
-    height:calc(100dvh - var(--entry-space));
+    height:calc(var(--stage-height) - var(--entry-space));
   }
 }
 @media (orientation:portrait) {
   :root[data-aquarium-display="mobile"][data-fullscreen-entry] #landscape-stage {
-    width:calc(100vh - var(--entry-space));
-    width:calc(100dvh - var(--entry-space));
+    width:calc(var(--stage-height) - var(--entry-space));
   }
 }
 #aquarium {
@@ -320,7 +323,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #draftbar.choose-gate { grid-template-columns:auto minmax(0,1fr) auto; }
 #draftbar .draft-buttons .btn { min-height:42px; min-width:44px; }
 #draftbar .draft-buttons .primary { padding-inline:clamp(10px,1.4cqw,20px); white-space:nowrap; }
-#aquarium.placing-entrance #dock { display:none; }
+#draftbar[data-first-entrance]:not([hidden]) ~ #dock { display:none; }
 #draftbar .gate-style {
   display:flex; align-items:center; gap:5px; padding:2px 6px;
   text-align:left; font-size:11px; color:var(--mist);
@@ -427,6 +430,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
   #dock button .sprite { width:31px; }
 }
 @container aquarium-game (max-height:480px) {
+  #aquarium[data-dashboard] > #dock { display:none; }
   #aquarium { --stage-inset:6px; --panel-width:clamp(245px,33cqw,305px); }
   #hud { min-height:43px; height:clamp(43px,13cqh,57px); }
   .identity .sprite { max-width:43px; } .identity-type strong { font-size:clamp(13px,1.85cqw,18px); }

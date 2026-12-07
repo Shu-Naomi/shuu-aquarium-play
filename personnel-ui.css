@@ -1,4 +1,4 @@
-#panel:has(#personnel-dashboard) { inset:var(--stage-inset); width:auto; max-width:none; max-height:none; overflow:hidden; border-color:#ad966e; background:#112d43; }
+#aquarium[data-dashboard="personnel"] #panel { inset:var(--stage-inset); width:auto; max-width:none; max-height:none; overflow:hidden; border-color:#ad966e; background:#112d43; }
 #personnel-dashboard { --pr-ink:#f0f5ed; --pr-dim:#b8cdd1; --pr-aqua:#95dee2; --pr-gold:#f1cf89; --pr-edge:#476b7c;
   display:grid; grid-template-rows:auto auto minmax(0,1fr); flex:1; min-height:0; min-width:0; color:var(--pr-ink); background:linear-gradient(110deg,#123149,#10283e);
   font-variant-numeric:tabular-nums; font-size:15px; line-height:1.4; }
@@ -74,11 +74,10 @@
 .pr-events { margin:5px 0; padding-left:1.5em; }
 .pr-events time { color:var(--pr-aqua); }
 @container aquarium-game (max-height:480px) {
-  #aquarium:has(#personnel-dashboard) #dock { display:none; }
-  #aquarium:has(#personnel-dashboard) #hud { min-height:39px; padding-block:2px 4px; flex-wrap:nowrap; }
-  #aquarium:has(#personnel-dashboard) #hud .stat {display:none;}
-  #aquarium:has(#personnel-dashboard) #hud .pace {margin-left:auto;}
-  #panel:has(#personnel-dashboard) { inset:3px 5px 5px; }
+  #aquarium[data-dashboard="personnel"] #hud { min-height:39px; padding-block:2px 4px; flex-wrap:nowrap; }
+  #aquarium[data-dashboard="personnel"] #hud .stat {display:none;}
+  #aquarium[data-dashboard="personnel"] #hud .pace {margin-left:auto;}
+  #aquarium[data-dashboard="personnel"] #panel { inset:3px 5px 5px; }
   .pr-header { padding:2px 9px; }
   .pr-header h2 { font-size:18px; }
   .pr-tab { min-height:30px; }

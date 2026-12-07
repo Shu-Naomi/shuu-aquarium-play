@@ -1,5 +1,5 @@
 /* The management ledger occupies the hall area and keeps the clock controls available. */
-#panel[data-page="finance"]:has(#management-dashboard) {
+#aquarium[data-dashboard="management"] #panel {
   inset:var(--stage-inset); width:auto; max-width:none; overflow:hidden;
   border-color:#ad966e; border-radius:7px; background:#102d43;
 }
@@ -112,12 +112,11 @@
 
 @container aquarium-game (max-height:480px) {
   /* Keep the clock and speed buttons accessible during a long session in the ledger. */
-  #aquarium:has(#management-dashboard) #dock { display:none; }
-  #aquarium:has(#management-dashboard) #hud { min-height:39px; padding-block:2px 4px; flex-wrap:nowrap; }
-  #aquarium:has(#management-dashboard) #hud .stat { display:none; }
-  #aquarium:has(#management-dashboard) #hud .pace { margin-left:auto; }
-  #aquarium:has(#management-dashboard) #hud .calendar { display:flex; gap:6px; align-items:center; }
-  #panel[data-page="finance"]:has(#management-dashboard) { inset:3px 5px 5px; }
+  #aquarium[data-dashboard="management"] #hud { min-height:39px; padding-block:2px 4px; flex-wrap:nowrap; }
+  #aquarium[data-dashboard="management"] #hud .stat { display:none; }
+  #aquarium[data-dashboard="management"] #hud .pace { margin-left:auto; }
+  #aquarium[data-dashboard="management"] #hud .calendar { display:flex; gap:6px; align-items:center; }
+  #aquarium[data-dashboard="management"] #panel { inset:3px 5px 5px; }
   .sd-header { padding:3px 10px; }
   .sd-title>.sprite { width:26px; }
   .sd-header-actions button { min-height:32px; }
