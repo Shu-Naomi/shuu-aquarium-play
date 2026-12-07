@@ -56,7 +56,10 @@
       <aside id="panel" aria-label="操作パネル"></aside>
       <div id="walk-layer" hidden>
         <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面。職員をタップすると業務を確認できます"></canvas>
-        <button type="button" class="walk-return" data-action="exit-walk" id="return-label">経営に戻る</button>
+        <div class="walk-toolbar">
+          <button type="button" data-action="walk-settings" id="walk-settings-toggle" aria-controls="panel" aria-expanded="false">視点設定</button>
+          <button type="button" class="walk-return" data-action="exit-walk" id="return-label">経営に戻る</button>
+        </div>
       </div>
       <div id="display-message" role="status" aria-live="polite" hidden></div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>

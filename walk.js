@@ -178,7 +178,130 @@ function createPad(host) {
   return {pad,knob};
 }
 
-export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>false}) {
+export function createWalkInput(canvas, pad, knob, {getLookSettings, isBlocked, onLook, onTap, onExit}) {
+  const keys=new Set(), stick={x:0,y:0};
+  const movementKeys=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+  const tapSlop=5;
+  let events=null, padId=null, look=null;
+
+  function capture(element,id) {
+    // The browser can cancel a contact while its target is being hidden.
+    // Only install an owner for a pointer that can still deliver its end.
+    try {element.setPointerCapture(id);return true;}
+    catch (error) {
+      if(error.name==='NotFoundError' || error.name==='InvalidStateError')return false;
+      throw error;
+    }
+  }
+  function setStick(x, y) {
+    stick.x=x;stick.y=y;
+    knob.style.left=(50+x*27)+'%';knob.style.top=(50+y*27)+'%';
+  }
+  function movePad(ev) {
+    if(ev.pointerId!==padId)return;
+    if(isBlocked()){reset();return;}
+    ev.preventDefault();
+    const point=pointerInElement(pad,ev);
+    const x=(2*point.x/Math.max(1,pad.offsetWidth)-1)/.75;
+    const y=(2*point.y/Math.max(1,pad.offsetHeight)-1)/.75;
+    const distance=Math.hypot(x,y);
+    // Keep a thumb resting near the centre still. The remainder of the
+    // fixed pad spans walk speed continuously, including on a diagonal.
+    const travel=Math.min(1,Math.max(0,(distance-.11)/.89));
+    const scale=distance?travel/distance:0;
+    setStick(x*scale,y*scale);
+  }
+  function endPad(ev) {
+    if(ev.pointerId!==padId)return;
+    const id=padId;padId=null;
+    setStick(0,0);releasePointer(pad,id);
+  }
+  function downPad(ev) {
+    if(ev.button!==0 || padId!==null || look?.id===ev.pointerId || isBlocked())return;
+    if(!capture(pad,ev.pointerId))return;
+    padId=ev.pointerId;
+    if(look)look.canTap=false;
+    movePad(ev);
+  }
+  function downLook(ev) {
+    if(ev.button!==0 || look || ev.pointerId===padId || isBlocked())return;
+    if(!capture(canvas,ev.pointerId))return;
+    ev.preventDefault();
+    const point=pointerInElement(canvas,ev);
+    look={id:ev.pointerId,origin:point,last:point,time:ev.timeStamp,dragging:false,canTap:padId===null};
+  }
+  function moveLook(ev) {
+    if(ev.pointerId!==look?.id)return;
+    if(isBlocked()){reset();return;}
+    ev.preventDefault();
+    const point=pointerInElement(canvas,ev);
+    let dx=point.x-look.last.x,dy=point.y-look.last.y;
+    if(!look.dragging) {
+      const d=Math.hypot(dx,dy);
+      if(d<=tapSlop)return;
+      // Cross the tap boundary continuously instead of rotating by all the
+      // accumulated thumb jitter on the first drag event.
+      dx*=1-tapSlop/d;dy*=1-tapSlop/d;
+      look.dragging=true;
+    }
+    const elapsed=Math.max(0,Math.min(80,ev.timeStamp-look.time));
+    look.last=point;look.time=ev.timeStamp;
+    const settings=getLookSettings?.();
+    const gain=Number.isFinite(settings?.sensitivity)?Math.max(.5,Math.min(2,settings.sensitivity)):1;
+    const width=Math.max(1,canvas.clientWidth),height=Math.max(1,canvas.clientHeight);
+    const yaw=4.68*dx/Math.max(200,width)*gain;
+    const slope=.72*dy/height*gain*(settings?.invertY?1:-1);
+    // Rebase on every sample. Cap an anomalous jump immediately, leaving no
+    // pending rotation that could play out after the finger is released.
+    const limit=.31+.006*elapsed;
+    const over=Math.max(1,Math.hypot(yaw,slope)/limit);
+    const focalHeights=width/(2*Math.tan(FOV/2)*height);
+    onLook(yaw/over,slope*focalHeights/over,-.95*focalHeights,.78*focalHeights);
+  }
+  function endLook(ev) {
+    if(ev.pointerId!==look?.id)return;
+    const gesture=look;look=null;
+    releasePointer(canvas,ev.pointerId);
+    // A release is never a look sample: a browser may report unrelated
+    // client coordinates when it cancels capture or finishes a touch.
+    if(ev.type!=='pointerup' || gesture.dragging || !gesture.canTap || padId!==null || isBlocked())return;
+    const point=pointerInElement(canvas,ev);
+    if(Math.hypot(gesture.origin.x-point.x,gesture.origin.y-point.y)<=tapSlop)onTap?.(point);
+  }
+  function keyDown(ev) {
+    if(isBlocked() || ev.defaultPrevented)return;
+    if(ev.code==='Escape'){ev.preventDefault();if(!ev.repeat)onExit?.();return;}
+    if(movementKeys.includes(ev.code)){ev.preventDefault();if(!ev.repeat)keys.add(ev.code);}
+  }
+  function reset() {
+    const lookId=look?.id??null, stickId=padId;
+    look=null;padId=null;keys.clear();setStick(0,0);
+    releasePointer(canvas,lookId);releasePointer(pad,stickId);
+  }
+  function start() {
+    if(events)return;
+    events=new AbortController();
+    const options={signal:events.signal};
+    for(const [element,down,move,end] of [[pad,downPad,movePad,endPad],[canvas,downLook,moveLook,endLook]]){
+      element.addEventListener('pointerdown',down,options);
+      element.addEventListener('pointermove',move,options);
+      for(const type of ['pointerup','pointercancel','lostpointercapture'])element.addEventListener(type,end,options);
+    }
+    canvas.addEventListener('touchend',ev=>ev.preventDefault(),{...options,passive:false});
+    window.addEventListener('keydown',keyDown,options);
+    window.addEventListener('keyup',ev=>keys.delete(ev.code),options);
+    window.addEventListener('blur',reset,options);
+    window.addEventListener('pagehide',reset,options);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();},options);
+    onViewportChange(reset,options);
+  }
+  function stop() {
+    events?.abort();events=null;reset();
+  }
+  return {keys,stick,start,stop,reset};
+}
+
+export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isStaffPanelOpen=()=>false}) {
   let g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
   const sprites={plant:fixtureSprite('plant'),lamp:fixtureSprite('lamp')};
@@ -205,9 +328,15 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     };
     picture.src=new URL('./assets/'+kind+'.webp',import.meta.url).href;
   }
-  const keys=new Set(), stick={x:0,y:0};
   const {pad,knob}=createPad(canvas.parentElement);
-  let active=false,last=0,pitch=0,lookId=null,padId=null,lookX=0,lookY=0;
+  let active=false,last=0,pitch=0;
+  const input=createWalkInput(canvas,pad,knob,{getLookSettings,isBlocked:isStaffPanelOpen,onExit,onTap:pickStaff,
+    onLook(yaw,delta,downLimit,upLimit){
+      const player=getState().player;
+      player.angle=(player.angle+yaw)%TAU;
+      pitch=Math.max(downLimit,Math.min(upLimit,pitch+delta));
+    }});
+  const {keys,stick}=input;
   let cam,dirX,dirY,rightX,rightY,focal,horizon,w,h,sec;
   const eye=EYE;
   const camera=(x,y)=>({x:(x-cam.x)*rightX+(y-cam.y)*rightY,z:(x-cam.x)*dirX+(y-cam.y)*dirY});
@@ -671,58 +800,8 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
         if(g.getImageData(0,0,1,1).data[3]>128)break;
       }
     }finally{probe.restore();g=previous;}
-    if(person)onStaff?.(person.id);
+    if(person){input.reset();onStaff?.(person.id);}
   }
-  function setStick(ev){
-    const point=pointerInElement(pad,ev),rad=pad.offsetWidth*.5;
-    let x=(point.x-rad)/(rad*.75),y=(point.y-pad.offsetHeight*.5)/(rad*.75);
-    const d=Math.max(1,Math.hypot(x,y));x/=d;y/=d;stick.x=x;stick.y=y;
-    knob.style.left=(50+x*27)+'%';knob.style.top=(50+y*27)+'%';
-  }
-  function downPad(ev){if(padId!==null||isStaffPanelOpen())return;ev.preventDefault();padId=ev.pointerId;pad.setPointerCapture(padId);setStick(ev);}
-  function movePad(ev){if(padId===ev.pointerId){ev.preventDefault();setStick(ev);}}
-  function upPad(ev){if(ev.pointerId!==padId)return;padId=null;stick.x=stick.y=0;knob.style.left=knob.style.top='50%';}
-  let lookStart=null;
-  function downLook(ev){
-    if(!active||lookId!==null||isStaffPanelOpen()||ev.button!==0)return;
-    ev.preventDefault();lookId=ev.pointerId;
-    const point=pointerInElement(canvas,ev);lookStart=point;lookX=point.x;lookY=point.y;
-    canvas.setPointerCapture(lookId);
-  }
-  function moveLook(ev){
-    if(!active||ev.pointerId!==lookId)return;
-    const point=pointerInElement(canvas,ev);
-    if(lookStart && Math.hypot(lookStart.x-point.x,lookStart.y-point.y)>5)lookStart=null;
-    const gain=1.95/Math.max(200,canvas.clientWidth);
-    const p=getState().player;p.angle=(p.angle+(point.x-lookX)*gain*2.4)%TAU;
-    // In a wide viewport the floor at the visitor's feet is more than one
-    // screen height below eye level. Scale the look range with the projection.
-    const layoutHeight=Math.max(1,canvas.clientHeight);
-    const focalHeights=canvas.clientWidth/(2*Math.tan(FOV/2)*layoutHeight);
-    const drag=(point.y-lookY)/layoutHeight;
-    pitch=Math.max(-.95*focalHeights,Math.min(.26,pitch+drag*.72*focalHeights));
-    lookX=point.x;lookY=point.y;ev.preventDefault();
-  }
-  function upLook(ev){
-    if(ev.pointerId!==lookId)return;
-    const start=lookStart;lookId=null;lookStart=null;
-    if(ev.type!=='pointerup'||!start||padId!==null||isStaffPanelOpen())return;
-    const end=pointerInElement(canvas,ev);
-    if(Math.hypot(start.x-end.x,start.y-end.y)<=5)pickStaff(end);
-  }
-  function keyDown(ev){
-    const allowed=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-    if(isStaffPanelOpen())return;
-    if(ev.code==='Escape'&&active){ev.preventDefault();onExit?.();return;}
-    if(active&&allowed.includes(ev.code)){ev.preventDefault();keys.add(ev.code);}
-  }
-  function keyUp(ev){keys.delete(ev.code);}
-  function resetInput(){
-    releasePointer(pad,padId);releasePointer(canvas,lookId);
-    padId=lookId=null;lookStart=null;keys.clear();stick.x=stick.y=0;
-    knob.style.left=knob.style.top='50%';
-  }
-  let events=null;
   function enter(){
     if(active)return;active=true;last=lastPaint=0;
     const state=getState();
@@ -734,20 +813,11 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     }
     if(!Number.isFinite(state.player.angle))state.player.angle=-Math.PI*.5;
     canvas.style.touchAction='none';canvas.style.imageRendering='pixelated';
-    pad.style.display='block';events=new AbortController();const o={signal:events.signal};
-    pad.addEventListener('pointerdown',downPad,o);pad.addEventListener('pointermove',movePad,o);
-    pad.addEventListener('pointerup',upPad,o);pad.addEventListener('pointercancel',upPad,o);
-    pad.addEventListener('lostpointercapture',upPad,o);
-    canvas.addEventListener('pointerdown',downLook,o);canvas.addEventListener('pointermove',moveLook,o);
-    canvas.addEventListener('touchend',ev=>ev.preventDefault(),{...o,passive:false});
-    canvas.addEventListener('pointerup',upLook,o);canvas.addEventListener('pointercancel',upLook,o);
-    canvas.addEventListener('lostpointercapture',upLook,o);
-    window.addEventListener('keydown',keyDown,o);window.addEventListener('keyup',keyUp,o);window.addEventListener('blur',resetInput,o);
-    onViewportChange(resetInput,o);
+    pad.style.display='block';input.start();
     draw(performance.now());
   }
   function leave(){
-    if(!active)return;active=false;events?.abort();events=null;resetInput();pad.style.display='none';
+    if(!active)return;active=false;input.stop();pad.style.display='none';
   }
-  return {enter,leave,draw};
+  return {enter,leave,draw,resetInput:input.reset};
 }

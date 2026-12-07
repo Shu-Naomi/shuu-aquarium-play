@@ -13,6 +13,7 @@ import { staffPose } from './staff-display.js';
 import { createScene, equipmentView, equipmentAsset } from './scene.js';
 import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
+import { DEFAULT_LOOK_SETTINGS, loadLookSettings, normalizeLookSettings, saveLookSettings } from './walk-settings.js';
 import { planPurchases, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
 import { isJoint, orientJointDraft } from './joint-tanks.js';
 import { isEdgeType, edgeKey, wallSideAt } from './edge-walls.js';
@@ -76,6 +77,8 @@ let batchProblem = '', batchCheckMinute = -1;
 let paintStroke=null, manualJointRotation=false, suspendedDraft=null;
 let orderQuantity = 1, displayQuantity = 1, lastOrderQuantity = 1, quotedBalance;
 let page = '', buildTab = 'catalog', stockId = null, offerSpecies = '', displaySpecies = '', expansionLevel = null, visitorNote = null, walking = false, skipTarget = null;
+let lookSettings = loadLookSettings();
+let lookSettingsSaved = true;
 let buildCategory = 'all';
 const facilityCategories={all:'すべて',tanks:'水槽',shops:'店舗',interior:'内装・設備'};
 let facilityCategory='all', facilityScroll=0, detailFromFacilities=false;
@@ -216,6 +219,12 @@ function startNewMap(name){
 function closePanel(){page=slot?'':'modes';view.selectedId=null;visitorNote=null;renderPanel();}
 function dismissPanel(){
   const previous=page;
+  if(previous==='walk-settings'){
+    walk.resetInput();
+    closePanel();
+    $('walk-settings-toggle').focus({preventScroll:true});
+    return;
+  }
   if(previous==='staff-person'){
     if(staffReturnPage){page=staffReturnPage;renderPanel();return;}
     closePanel();return;
@@ -330,14 +339,17 @@ const scene=createScene($('world'),{
   onVisitor:showVisitor,onStaff:showStaff,
   onZoom:z=>{view.zoom=Math.min(1.8,Math.max(.7,z));}
 });
-const walk=createWalk($('walk-canvas'),{getState:()=>game,onStaff:showStaff,isStaffPanelOpen:()=>page==='staff-person',onExit:()=>exitWalk()});
+const walk=createWalk($('walk-canvas'),{
+  getState:()=>game, getLookSettings:()=>lookSettings, onStaff:showStaff,
+  isStaffPanelOpen:()=>page==='staff-person'||page==='walk-settings', onExit:()=>exitWalk()
+});
 function enterWalk(){
   if(!slot || walking || (!isCreator(game) && game.setupStage!=='ready'))return;suspendDraft();closePanel();skipTarget=null;walking=true;$('walk-layer').hidden=false;
   document.body.classList.add('is-walking');walk.enter();navState();
 }
 function exitWalk(restorePlan=true){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');
-  if(page==='staff-person')closePanel();
+  if(page==='staff-person'||page==='walk-settings')closePanel();
   if(!(restorePlan && resumeDraft()) && game.setupStage!=='ready')resumeSetup();
   navState();storeGame();
 }
@@ -364,6 +376,7 @@ function navState(){
   $('finance-label').textContent=creator?'制作設定':'経営';
   document.querySelector('.toolbar [data-action=save]').disabled=!slot;
   $('return-label').textContent=creator?'制作画面に戻る':'経営に戻る';
+  $('walk-settings-toggle').setAttribute('aria-expanded',String(page==='walk-settings'));
   const missingAccess=!creator && game.hasOpened && !game.bankrupt && !!openingReadiness(game);
   const prompt=$('start-building');
   prompt.hidden=!slot || (!setup && !preparing() && !missingAccess) || !!(page || view.draft || walking);
@@ -833,6 +846,29 @@ function dayForm(){
   const next=dateParts((Math.floor(game.minute/1440)+1)*1440);
   return '<form id="skip-form"><div class="day-fields">'+[['年','year',next.year,1,9999],['月','month',next.month,1,12],['日','day',next.day,1,31]].map(([label,k,val,min,max])=>'<label><input type="number" name="'+k+'" value="'+val+'" min="'+min+'" max="'+max+'" required inputmode="numeric">'+label+'</label>').join('')+'</div><p class="note">指定日の午前9時まで進める。重大なトラブルが起きたら、その時点で停止。</p><button class="btn primary" type="submit">スキップ開始</button></form>';
 }
+function walkSettingsPanel() {
+  return title('散策の視点設定',
+    '<div><label class="look-invert-row"><span>上下反転</span><input type="checkbox" id="look-invert" aria-describedby="look-direction"></label>'
+    +'<p class="look-description" id="look-direction"></p></div>'
+    +'<div><div class="look-sensitivity-row"><label for="look-sensitivity">視点感度</label><output id="look-sensitivity-value" for="look-sensitivity"></output></div>'
+    +'<input type="range" id="look-sensitivity" min="50" max="200" step="5"></div>'
+    +'<div class="look-footer">'+btn('default-look-settings','標準に戻す')
+    +'<span id="look-save-status" role="status"></span></div>');
+}
+function refreshLookControls() {
+  const percent=Math.round(lookSettings.sensitivity*100);
+  $('look-invert').checked=lookSettings.invertY;
+  $('look-direction').textContent=lookSettings.invertY?'上にスワイプすると下を向く':'上にスワイプすると上を向く';
+  $('look-sensitivity').value=String(percent);
+  $('look-sensitivity').setAttribute('aria-valuetext',percent+'%');
+  $('look-sensitivity-value').value=percent+'%';
+  $('look-save-status').textContent=lookSettingsSaved?'':'この端末に保存できなかったため、今回のプレイ中だけ反映するよ。';
+}
+function applyLookSettings(settings) {
+  lookSettings=normalizeLookSettings(settings);
+  lookSettingsSaved=saveLookSettings(lookSettings);
+  refreshLookControls();
+}
 function renderPanel(){
   const p=$('panel');
   if(p.dataset.page==='facilities' && page!=='facilities')facilityScroll=p.querySelector('.panel-body').scrollTop;
@@ -842,6 +878,7 @@ function renderPanel(){
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('ニューゲーム',modeChoices());
+  else if(page==='walk-settings' && walking)html=walkSettingsPanel();
   else if(page==='management-options')html=title('経営モードの設定',managementOptions());
   else if(page==='legacy-advisor' && game.advisor?.choicePending)html=title('シュウを迎える？',legacyAdvisorPanel());
   else if(page==='notices' && slot)html=title(isCreator(game)?'飼育通知':'経営通知',noticesPanel());
@@ -910,6 +947,7 @@ function renderPanel(){
   else {closePanel();return;}p.innerHTML=html;p.scrollTop=0;
   if(page==='facilities')p.querySelector('.panel-body').scrollTop=facilityScroll;
   if(page==='staff-person')refreshStaffPanel();
+  if(page==='walk-settings')refreshLookControls();
   if(page==='staff'||page==='commerce-staff'){
     const portraits=p.querySelectorAll('.staff-entry canvas');
     game.staff.forEach((person,i)=>portraits[i].getContext('2d').drawImage(staffSprite(person,'idle',0,'front'),0,0));
@@ -1342,6 +1380,16 @@ function doAction(action,b){
     case 'finance':setPage('finance');break;
     case 'skip':if(preparing())break;if(game.bankrupt){toast('この経営は終了しました');break;}setPage('skip');break;
     case 'walk':enterWalk();break;
+    case 'walk-settings':
+      if(walking){
+        walk.resetInput();
+        setPage('walk-settings');
+        $('look-invert').focus({preventScroll:true});
+      }
+      break;
+    case 'default-look-settings':
+      if(page==='walk-settings')applyLookSettings(DEFAULT_LOOK_SETTINGS);
+      break;
     case 'exit-walk':exitWalk();break;
   }
 }
@@ -1395,9 +1443,16 @@ document.addEventListener('click',ev=>{
   if(b.dataset.fishTank){const obj=item(b.dataset.fishTank);if(obj){page='fish';view.selectedId=obj.id;renderPanel();}return;}
   if(b.dataset.action)doAction(b.dataset.action,b);
 });
-document.addEventListener('input',ev=>{if(ev.target.id==='fish-quantity')updateFishQuantity(ev.target);});
+document.addEventListener('input',ev=>{
+  if(page==='walk-settings' && ev.target.id==='look-sensitivity'){
+    applyLookSettings({...lookSettings,sensitivity:ev.target.valueAsNumber/100});
+  }else if(ev.target.id==='fish-quantity')updateFishQuantity(ev.target);
+});
 document.addEventListener('change',ev=>{
   const control=ev.target;
+  if(page==='walk-settings' && control.id==='look-invert'){
+    applyLookSettings({...lookSettings,invertY:control.checked});return;
+  }
   if(control.id==='staff-assignment' && page==='staff-person'){
     const result=setStaffAssignment(game,staffId,control.value||null);
     if(result){toast(result);renderPanel();return;}
@@ -1471,10 +1526,10 @@ document.addEventListener('submit',ev=>{
 });
 document.addEventListener('keydown',ev=>{
   if(!$('closure-screen').hidden)return;
-  if(ev.target.closest('input,select,textarea'))return;
-  if(ev.key==='Escape' && walking && page==='staff-person'){
+  if(ev.key==='Escape' && walking && (page==='walk-settings'||page==='staff-person')){
     ev.preventDefault();ev.stopPropagation();dismissPanel();return;
   }
+  if(ev.target.closest('input,select,textarea'))return;
   if(ev.key==='Escape'){if(page)dismissPanel();else if(walking)exitWalk();else if(view.draft){clearDraft();navState();}else closePanel();}
   if(ev.key==='r'||ev.key==='R')rotateDraft();
 });
