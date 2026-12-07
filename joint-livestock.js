@@ -77,7 +77,10 @@ export function transferFish(items, tank, reserve, species, direction, quantity,
     if (index === quantity) break;
   }
   const route = layouts.get(items)?.get(tank);
-  if (route) route.seconds = NaN;
+  if (route) {
+    route.seconds = NaN;
+    if (route.walk) route.walk.seconds = NaN;
+  }
   return '';
 }
 
@@ -191,10 +194,105 @@ function drawPositions(route, seconds) {
   route.seconds = seconds;
 }
 
-export function jointSwimmers(items, tank, seconds) {
+// The overhead display keeps its established two-port animation. For the
+// walking camera, sample the same connected route in *world* coordinates.
+// Rounding both offset lanes through turns also gives a real U-turn at a
+// closed end, where merely reversing the sign would spin the fish in place.
+function makeWalkRoute(route) {
+  const count=route.sections.length, margin=route.ring?0:.24;
+  const span=count-2*margin, period=route.ring?span:span*2;
+  const n=Math.max(20,Math.ceil(period*20)), points=new Float32Array(n*2);
+  const byCell=new Map(),byTank=new Map();
+  for(const {part} of route.owners){
+    byCell.set(part.x+','+part.y,part);
+    byTank.set(part,[]);
+  }
+  function center(distance) {
+    const progress=(distance%period+period)%period;
+    const along=margin+(progress<=span?progress:period-progress);
+    const i=Math.min(count-1,Math.floor(along));
+    const segment=route.sections[i],p=swimPoint(segment,along-i);
+    return {x:segment.part.x+p.x,y:segment.part.y+p.y};
+  }
+  const turns=route.ring?[]:[0,span];
+  for(let i=0;i<count;i++){
+    const {from,to}=route.sections[i];
+    if(from!==undefined&&from===to)turns.push(i+.5-margin);
+  }
+  const radius=.095,turnLength=radius*Math.PI/2;
+  const caps=turns.map(at=>{
+    const p=center(at),before=center(at-.002);
+    const vx=p.x-before.x,vy=p.y-before.y,len=Math.hypot(vx,vy)||1;
+    return {at,p,dx:vx/len,dy:vy/len};
+  });
+  for(let i=0;i<n;i++){
+    const d=i*period/n,p=center(d),next=center(d+.003);
+    const dx=next.x-p.x,dy=next.y-p.y,mag=Math.hypot(dx,dy)||1;
+    points[i*2]=p.x-radius*dy/mag;
+    points[i*2+1]=p.y+radius*dx/mag;
+  }
+  for(const cap of caps){
+    const start=Math.ceil((cap.at-turnLength)*n/period),end=Math.floor((cap.at+turnLength)*n/period);
+    for(let k=start;k<=end;k++){
+      // An actual half-circle joins the incoming and outgoing lanes and
+      // keeps their velocities tangent through the slowest part of a turn.
+      const i=(k+n)%n,angle=(k*period/n-cap.at)/radius;
+      const forward=radius*Math.cos(angle)-turnLength,side=-radius*Math.sin(angle);
+      points[i*2]=cap.p.x+cap.dx*forward-cap.dy*side;
+      points[i*2+1]=cap.p.y+cap.dy*forward+cap.dx*side;
+    }
+  }
+  const raw=points.slice(),axes=new Float32Array(n*2);
+  for(let i=0;i<n;++i){
+    for(let channel=0;channel<2;++channel){
+      let sum=0;
+      for(let j=-2;j<=2;j++)sum+=raw[2*((i+j+n)%n)+channel]*(3-Math.abs(j));
+      points[2*i+channel]=sum/9;
+      axes[2*i+channel]=raw[2*((i+2)%n)+channel]-raw[2*((i-2+n)%n)+channel];
+    }
+  }
+  return {points,axes,n,period,margin,byCell,byTank,seconds:NaN};
+}
+
+function walkingPositions(route,seconds,clock) {
+  const walk=route.walk, {points,axes,n,period}=walk;
+  for(const fish of walk.byTank.values())fish.length=0;
+  for(const {part:owner,start} of route.owners){
+    const serial=parseInt(owner.id?.split('-').pop(),10)||0;
+    const sameSpecies=new Map();
+    for(let i=0;i<owner.fish.length;i++){
+      const species=owner.fish[i],speciesIndex=sameSpecies.get(species)||0;
+      sameSpecies.set(species,speciesIndex+1);
+      const seed=(serial*131+i*379)%997,sign=(seed&1)?-1:1;
+      const gait=clock(species,seed,seconds);
+      const distance=start+(i+.5)/owner.fish.length-walk.margin+sign*gait.distance;
+      const step=((distance%period+period)%period)*n/period,k=Math.floor(step);
+      const a=2*((k+n-1)%n),b=2*(k%n),c=2*((k+1)%n),d=2*((k+2)%n);
+      const t=step-k,u=1-t;
+      const wa=u*u*u/6,wb=(4-6*t*t+3*t*t*t)/6,wc=(1+3*t+3*t*t-3*t*t*t)/6,wd=t*t*t/6;
+      const tx=wa*axes[a]+wb*axes[b]+wc*axes[c]+wd*axes[d];
+      const ty=wa*axes[a+1]+wb*axes[b+1]+wc*axes[c+1]+wd*axes[d+1];
+      const norm=Math.hypot(tx,ty)||1,dx=tx/norm,dy=ty/norm;
+      const lane=.024*Math.sin(seed*.77)+.009*Math.sin(seconds*.85+seed);
+      const x=wa*points[a]+wb*points[b]+wc*points[c]+wd*points[d]-dy*lane;
+      const y=wa*points[a+1]+wb*points[b+1]+wc*points[c+1]+wd*points[d+1]+dx*lane;
+      const part=walk.byCell.get(Math.floor(x)+','+Math.floor(y));
+      if(part)walk.byTank.get(part).push({species,seed,ownerId:owner.id,ownerIndex:i,speciesIndex,
+        x:x-part.x,y:y-part.y,dx:dx*sign,dy:dy*sign,speed:gait.speed,activity:gait.activity,phase:gait.phase});
+    }
+  }
+  walk.seconds=seconds;
+}
+
+export function jointSwimmers(items, tank, seconds, walkClock) {
   if (!isJoint(tank.type)) return [];
   const route = swimRoute(items, tank);
   if (!route) return [];
+  if (walkClock) {
+    route.walk??=makeWalkRoute(route);
+    if(route.walk.seconds!==seconds)walkingPositions(route,seconds,walkClock);
+    return route.walk.byTank.get(tank);
+  }
   if (route.seconds !== seconds) drawPositions(route, seconds);
   return route.byTank.get(tank);
 }

@@ -134,6 +134,28 @@ function nearestOpen(state) {
 function bounds(e) {
   return isEdgeWall(e)?edgeBounds(e):{x:e.x,y:e.y,...rotatedSize(e)};
 }
+
+// Support of a world-space tank box against each camera plane. Keep a one-pixel
+// margin for rounded pane edges and the plinth. Even long, edge-on tanks may
+// cross the view when their centres and frontmost corners are outside it.
+export function exhibitFrustum(cam, dirX, dirY, focal, width, height, horizon) {
+  const side = (width * .5 + 1) / focal;
+  const above = (horizon + 1) / focal;
+  const below = (height + 1 - horizon) / focal;
+  const leftX = Math.abs(-dirY + side * dirX), leftY = Math.abs(dirX + side * dirY);
+  const rightX = Math.abs(dirY + side * dirX), rightY = Math.abs(-dirX + side * dirY);
+  return (box, top) => {
+    const hw = box.w * .5, hh = box.h * .5;
+    const dx = box.x + hw - cam.x, dy = box.y + hh - cam.y;
+    const depth = dx * dirX + dy * dirY, across = dy * dirX - dx * dirY;
+    const reach = Math.abs(dirX) * hw + Math.abs(dirY) * hh;
+    return depth + reach >= NEAR &&
+      across + side * depth + leftX * hw + leftY * hh >= 0 &&
+      -across + side * depth + rightX * hw + rightY * hh >= 0 &&
+      EYE + above * depth + Math.abs(above) * reach >= 0 &&
+      top - EYE + below * depth + Math.abs(below) * reach >= 0;
+  };
+}
 // A long shelf's nearest corner may be closer than the clerk even when the
 // whole shelf stands beyond the clerk. Compare the floor planes which actually
 // separate the bodies, using the walking camera's side of each plane.
@@ -448,12 +470,12 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     }
     if(!inside)face(near);
   }
-  function drawBlock(e,items,group){
+  function drawBlock(e,state,group){
     const type=e.type, cat=CATALOG[type];
     if(!cat)return;
     let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
     if(WATER.has(type)||isJoint(type)||type==='wallTank'){
-      drawWalkExhibit(e,items,{x,y,w:bw,h:bh},z,{g,cam,camera,sx,sy,near:NEAR,panel,focal,sec,rightX,rightY,eye,w,h});return;
+      drawWalkExhibit(e,state.items,{x,y,w:bw,h:bh},z,{g,cam,camera,sx,sy,near:NEAR,panel,focal,sec,rightX,rightY,eye,w,h},state);return;
     }
     if(MODULAR.has(type)){drawFixture(e,group);return;}
     if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
@@ -531,13 +553,16 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     return rect;
   }
   let backdrop=null,lastPaint=0,mapFloor=null,lastState=null,lastVersion=null;
+  let floorView=null;
   let shore=null;
   const grass = meadowTexture();
   const mosaic = 1, pathAcross = 2, pathAlong = 3, firstFinish = 4;
   const finishPixels = floorFinishes.flatMap(type=>[0,1,2,3].map(turn=>
     floorTexture(type,turn).getContext('2d').getImageData(0,0,48,48).data));
   function roomPlanes(state,land,outdoors) {
-    if(!backdrop || backdrop.width!==w || backdrop.height!==h){backdrop=g.createImageData(w,h);shore=new Int16Array(w);}
+    if(!backdrop || backdrop.width!==w || backdrop.height!==h){
+      backdrop=g.createImageData(w,h);shore=new Int16Array(w);floorView=null;
+    }
     if(lastState!==state || lastVersion!==state.layoutVersion){
       mapFloor=new Uint8Array(land.w*land.h);
       for(const item of state.items){
@@ -546,8 +571,16 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
         mapFloor[item.y*land.w+item.x]=finish>=0?firstFinish+finish*4+(item.rot&3)
           :item.type==='path'?(item.rot%2?pathAlong:pathAcross):mosaic;
       }
-      lastState=state;lastVersion=state.layoutVersion;
+      lastState=state;lastVersion=state.layoutVersion;floorView=null;
     }
+    // Watching fish at rest changes the water and animals every frame; the
+    // projection of the floor, sky and ceiling stays identical.
+    if(floorView && floorView.x===cam.x && floorView.y===cam.y &&
+      floorView.angle===cam.angle && floorView.horizon===horizon && floorView.outdoors===outdoors){
+      g.putImageData(backdrop,0,0);
+      return;
+    }
+    floorView={x:cam.x,y:cam.y,angle:cam.angle,horizon,outdoors};
     if(outdoors)for(let x=0;x<w;x++){
       const bearing=cam.angle+Math.atan((x-w*.5)/focal);
       shore[x]=Math.round(horizon-h*(.053+.017*Math.sin(bearing*12)+.008*Math.cos(bearing*23)+.005*Math.sin(bearing*39)));
@@ -723,11 +756,16 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     if(dog?.frame)drawWalkShuShadow(dog.shu,dog.frame,dog.light,paintGroundShadow,dog.pawOnFloor);
     if(!outdoors)backgroundWalls(land);
     const objects=[];
+    const visibleExhibit=exhibitFrustum(cam,dirX,dirY,focal,w,h,horizon);
     for(const e of state.items){
       if(!CATALOG[e.type]||CATALOG[e.type].layer==='floor')continue;
-      const b=bounds(e), x=b.x+b.w*.5,y=b.y+b.h*.5;
-      const pt=camera(x,y),r=Math.hypot(b.w,b.h)*.5;
-      if(pt.z+r<NEAR || Math.abs(pt.x)>Math.max(0,pt.z)*Math.tan(FOV*.5)+r*2)continue;
+      const b=bounds(e);
+      if(CATALOG[e.type].capacity) {
+        if(!visibleExhibit(b,CATALOG[e.type].height))continue;
+      }else{
+        const pt=camera(b.x+b.w*.5,b.y+b.h*.5),r=Math.hypot(b.w,b.h)*.5;
+        if(pt.z+r<NEAR || Math.abs(pt.x)>Math.max(0,pt.z)*Math.tan(FOV*.5)+r*2)continue;
+      }
       const add=(b,group)=>{
         const nearX=Math.max(b.x,Math.min(cam.x,b.x+b.w)),nearY=Math.max(b.y,Math.min(cam.y,b.y+b.h));
         objects.push({dist:Math.hypot(nearX-cam.x,nearY-cam.y),entity:e,group,box:b});
@@ -751,7 +789,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
     drawAmbientLight(g,state,0,0,w,h);
   }
   function drawObject(o,state){
-      if(o.entity){drawBlock(o.entity,state.items,o.group);return;}
+      if(o.entity){drawBlock(o.entity,state,o.group);return;}
       if(o.shu){
         const {frame,shu,rect}=o;
         if(frame){

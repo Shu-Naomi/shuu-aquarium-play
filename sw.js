@@ -1,5 +1,6 @@
 import { APP_VERSION, BUILD_ID } from './version.js';
 import { shuSheetPaths } from './shu-sheets.js';
+import { fishSheetPaths } from './fish-sheets.js';
 
 const scope = new URL(self.registration.scope);
 const cachePrefix = 'shuu-aquarium-game:pages:' + scope.pathname + ':';
@@ -22,6 +23,7 @@ const shell = [
   'animal-records.js', 'animal-care.js', 'care-balance.js', 'care-supplies.js', 'care-alerts.js', 'care-ui.js',
   'advisor.js', 'shu.js', 'shu-art.js', 'building-art.js', 'edge-walls.js', 'build-batch.js', 'joint-tanks.js', 'joint-art.js', 'joint-livestock.js',
   'walk-shu.js', 'walk-shu-light.js', 'shu-footprints.js', 'shu-sheets.js', ...shuSheetPaths,
+  'fish-sprite.js', 'fish-swim.js', 'fish-forms.js', 'fish-sheet-layout.js', 'fish-sheets.js', ...fishSheetPaths,
   'manifest.webmanifest', 'assets/ui-pixels.png', 'assets/icon-192.png', 'assets/icon-512.png',
   'assets/closure-anemonefish.png', 'assets/closure-tang.png', 'assets/closure-angelfish.png', 'assets/walk-reef.png',
   ...graphics.map(name => 'assets/' + name + '.webp')

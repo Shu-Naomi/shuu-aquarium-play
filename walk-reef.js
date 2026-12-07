@@ -5,6 +5,11 @@ const frames = [
   [390, 32, 115, 62], [551, 16, 50, 78], [660, 52, 87, 42],
   [805, 58, 53, 36]
 ];
+export function reefAspect(index) {
+  const frame=frames[index];
+  return frame[2]/frame[3];
+}
+
 let atlas;
 const sprites = [];
 

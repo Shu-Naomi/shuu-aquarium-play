@@ -1,15 +1,19 @@
 // One volume per exhibit. Glass, substrate, plants and livestock are projected
 // from the same floor coordinates whenever the visitor moves around the tank.
-import { fishFrame } from './life-art.js';
-import { jointEndSide, jointMask, jointOutline, isJoint } from './joint-tanks.js';
+import { fishDepthMask, swimSprite } from './fish-sprite.js';
+import { exhibitSwimmers, jointSwimClock, jointSwimPose } from './fish-swim.js';
+import { animalsAt } from './animal-records.js';
+import { jointEndSide, jointLinks, jointMask, jointOutline, isJoint } from './joint-tanks.js';
 import { jointSwimmers } from './joint-livestock.js';
 import { distantReef, tankBackdrop, tankGravel, tankPlinth, tankScenery, tankSurface } from './walk-tank-art.js';
-import { reefCluster } from './walk-reef.js';
+import { reefAspect, reefCluster } from './walk-reef.js';
 import { wallFaceTexture } from './building-art.js';
 
 const TAU = Math.PI * 2;
 const glassWall = {type:'wallTank',fish:[]};
 const exhibitShapes = new WeakMap();
+const fishBySpecies = new WeakMap();
+const jointPoses = new WeakMap();
 
 function randomFor(item) {
   let seed = 2166136261;
@@ -89,6 +93,11 @@ function makeExhibit(e,b,mask,height) {
     }
     i++;
   }
+  for(const prop of scenery){
+    const aspect=prop.index===undefined?1:reefAspect(prop.index);
+    prop.solidWidth=Math.min(prop.width,prop.height*aspect);
+    prop.pointed=prop.index===4 || prop.index===undefined;
+  }
   return {x,y,w,h,points,faces,scenery,aerators,shafts,glassBottom,glassTop,wall,joint,round,marine};
 }
 
@@ -100,23 +109,112 @@ function exhibitFor(e,b,mask,z) {
   exhibitShapes.set(e,{key,shape});return shape;
 }
 
-// The same upright sprite is used from opposite panes. Turning toward the
-// observer foreshortens its width; a jelly pulses and drifts nearly vertically.
-function swimmers(e,s,t) {
-  const vertical=s.h>s.w;
-  return (e.fish||[]).map((entry,i)=>{
-    const species=typeof entry==='string'?entry:entry.species, jelly=species==='jelly';
-    const speed=jelly?.19:species==='shark'?.24:.36+(i%5)*.023;
-    const a=t*speed+i*2.399+.32;
-    const u=.5+(jelly?.12:.31)*Math.sin(a);
-    const v=.5+(jelly?.12:.27)*Math.cos(a+i*.7);
-    let dx=(jelly?.12:.31)*Math.cos(a), dy=-(jelly?.12:.27)*Math.sin(a+i*.7);
-    if(vertical)[dx,dy]=[dy,dx];
-    dx*=s.w;dy*=s.h;
-    const norm=Math.hypot(dx,dy)||1;
-    return {species,x:s.x+s.w*(vertical?v:u),y:s.y+s.h*(vertical?u:v),seed:i,
-      dx:dx/norm,dy:dy/norm,depth:.28+((i*11+7)%19)*.025+Math.sin(a*1.3)*(jelly?.13:.105)};
-  });
+// View the model in the fish's own axes. Body pitch changes both which side of
+// the fins is visible and the screen angle of its spine. The camera uses an
+// off-axis perspective projection when looking down or towards a pane corner.
+export function fishViewAxes(fish,cam,eye,rightX,rightY,p) {
+  const dx=cam.x-fish.x, dy=cam.y-fish.y, dz=eye-fish.z;
+  const dist=Math.hypot(dx,dy,dz)||1, vx=dx/dist, vy=dy/dist, vz=dz/dist;
+  const horizontal=Math.hypot(fish.dx,fish.dy);
+  const hx=horizontal>1e-6?fish.dx/horizontal:1, hy=horizontal>1e-6?fish.dy/horizontal:0;
+  // A jelly's bell stays above its oral arms even while it pulses upwards.
+  const pitch=fish.species==='jelly'?0:Math.atan2(fish.dz,horizontal);
+  const tilt=Math.sin(pitch), level=Math.cos(pitch);
+  const forward=hx*vx+hy*vy, side=hx*vy-hy*vx;
+  const nose=level*forward+tilt*vz, dorsal=level*vz-tilt*forward;
+  const bearing=Math.atan2(side,nose), elevation=Math.atan2(dorsal,Math.hypot(side,nose));
+
+  // Tangents to the atlas plane in world space. R = sight × dorsal, D = sight × R.
+  const ux=-tilt*hx, uy=-tilt*hy;
+  let rx=vy*level-vz*uy, ry=vz*ux-vx*level, rz=vx*uy-vy*ux;
+  const norm=Math.hypot(rx,ry,rz);
+  if (norm>1e-6) {rx/=norm;ry/=norm;rz/=norm;}
+  else {rx=rightX;ry=rightY;rz=0;}
+  const downX=vy*rz-vz*ry, downY=vz*rx-vx*rz, downZ=vx*ry-vy*rx;
+  const rDepth=rx*rightY-ry*rightX, dDepth=downX*rightY-downY*rightX;
+  const lateral=p.x/p.z, vertical=dz/p.z;
+  return {bearing,elevation,
+    a:rx*rightX+ry*rightY-lateral*rDepth, b:-rz-vertical*rDepth,
+    c:downX*rightX+downY*rightY-lateral*dDepth, d:-downZ-vertical*dDepth};
+}
+
+function jointAnimal(state,entry) {
+  if(!state?.animals)return;
+  // Transfers rebuild the location index. Its record arrays key the species
+  // index, even when a fish is swimming two segments away from its home.
+  const records=animalsAt(state,entry.ownerId);
+  let bySpecies=fishBySpecies.get(records);
+  if(!bySpecies){
+    bySpecies=new Map();
+    for(const animal of records){
+      const list=bySpecies.get(animal.species);
+      if(list)list.push(animal);else bySpecies.set(animal.species,[animal]);
+    }
+    fishBySpecies.set(records,bySpecies);
+  }
+  return bySpecies.get(entry.species)?.[entry.speciesIndex];
+}
+
+function exhibitFish(e,items,s,sec,state) {
+  // animalsAt uses the existing location index. The old inventory is sufficient
+  // for preview scenes without individual records; drawing never creates them.
+  if(!s.joint){
+    const records=state?.animals?animalsAt(state,e.id):[];
+    return exhibitSwimmers(e,s,sec,records);
+  }
+  const fish=[];
+  // A tail may still be in the previous pane after the fish's centre has
+  // crossed the open port. Draw the same pose through both pane clips.
+  const segments=[e];
+  for(const {other} of jointLinks(items,e))if(other)segments.push(other);
+  for(const part of segments){
+    for(const entry of jointSwimmers(items,part,sec,jointSwimClock)){
+      const x=part.x+entry.x, y=part.y+entry.y;
+      const gap=Math.hypot(Math.max(s.x-x,0,x-s.x-s.w),Math.max(s.y-y,0,y-s.y-s.h));
+      let pose=jointPoses.get(entry);
+      if(!pose){
+        pose=jointSwimPose({...entry,x,y},s,sec,jointAnimal(state,entry));
+        jointPoses.set(entry,pose);
+      }
+      if(part===e || gap<pose.length*.57)fish.push(pose);
+    }
+  }
+  return fish;
+}
+
+function fishLayer(fish,s,view) {
+  const {cam,camera,sx,sy,eye,rightX,rightY,focal,w,h,near}=view;
+  const p=camera(fish.x,fish.y);
+  if(p.z<=near)return null;
+  const x=sx(p),y=sy(p,fish.z),pixels=fish.length*focal/p.z;
+  if(pixels<1)return null;
+  const margin=pixels*(1+(Math.abs(p.x)+Math.abs(eye-fish.z))/p.z);
+  if(x+margin<0||x-margin>w||y+margin<0||y-margin>h)return null;
+  const axes=fishViewAxes(fish,cam,eye,rightX,rightY,p);
+  const frame=swimSprite(fish.species,axes.bearing,axes.elevation,fish.phase*TAU);
+  if(!frame)return null;
+  const waterLevel=(fish.z-s.glassBottom)/(s.glassTop-s.glassBottom);
+  return {fish:fish.species,frame,axes,p,x,y,pixels,waterLevel};
+}
+
+function paintFish(g,obj) {
+  const {frame,axes,x,y,pixels,waterLevel}=obj;
+  const width=frame.unitsWide*pixels, height=frame.unitsHigh*pixels;
+  g.save();
+  g.transform(axes.a,axes.b,axes.c,axes.d,Math.round(x),Math.round(y));
+  if(frame.flip)g.scale(-1,1);
+  const left=-width*.5,top=-height*.5;
+  g.drawImage(frame.image,frame.sx,frame.sy,frame.sw,frame.sh,left,top,width,height);
+  const immersion=Math.max(0,Math.min(1,(.81-waterLevel)/.68));
+  const coverage=Math.max(0,Math.min(1,(width*height-128)/144));
+  const shade=.15*immersion*coverage;
+  const mask=shade>.012?fishDepthMask(obj.fish):null;
+  if(mask){
+    // Each pre-baked texel covers a 4x4 block entirely inside the fish.
+    g.globalAlpha*=shade;
+    g.drawImage(mask,frame.sx/4,frame.sy/4,frame.sw/4,frame.sh/4,left,top,width,height);
+  }
+  g.restore();
 }
 
 function clipNear(vertices,near) {
@@ -139,8 +237,8 @@ function addPath(path,points) {
   path.closePath();
 }
 
-export function drawWalkExhibit(e,items,bounds,height,view) {
-  const {g,cam,camera,sx,sy,near,panel,focal,sec,rightX,rightY,eye,w:screenW,h:screenH}=view;
+export function drawWalkExhibit(e,items,bounds,height,view,state) {
+  const {g,cam,camera,sx,sy,near,panel,focal,sec,eye,w:screenW,h:screenH}=view;
   const mask=isJoint(e.type)?jointMask(items,e):0, s=exhibitFor(e,bounds,mask,height);
   const low=s.glassBottom,high=s.glassTop,depth=high-low;
   const project=(vertices)=>clipNear(vertices,near).map(p=>[sx(p),sy(p,p.alt)]);
@@ -224,31 +322,26 @@ export function drawWalkExhibit(e,items,bounds,height,view) {
     addPath(shadow,horizontal(Array.from({length:10},(_,n)=>[rock.x+rx*Math.cos(n*TAU/10),rock.y+ry*Math.sin(n*TAU/10)]),low+.018));
     g.fillStyle=s.marine?'rgba(12,71,96,.32)':'rgba(38,70,53,.37)';g.fill(shadow);
   }
-  // Fixed overhead lamps cast broken shafts through the water as it ripples.
+  const layers=[];
+  // Give each light shaft a place in the water alongside the plants and fish.
   for(const light of s.shafts){
     const spread=depth*(.045+.009*Math.sin(sec*.8+light.drift*8)), dx=Math.min(s.w*.1,depth*.12), dy=Math.min(s.h*.12,depth*.075);
     for(let i=0;i<2;i++){
       const x=light.x+light.width*i*.55,y=light.y;
       const beam=new Path2D();addPath(beam,project([point([x,y],high),point([x+light.width*(i?.22:1),y],high),
         point([x+dx+spread*(i?.35:1),y+dy],low+.024),point([x+dx-spread,y+dy],low+.024)]));
-      g.fillStyle=i?'rgba(180,250,230,.08)':'rgba(113,226,218,.085)';g.fill(beam);
+      layers.push({p:camera(x+dx*.5,y+dy*.5),beam,colour:i?'rgba(180,250,230,.08)':'rgba(113,226,218,.085)'});
     }
   }
-  const layers=[];
   for(const prop of s.scenery){
     const detail=prop.index===undefined?null:reefCluster(prop.index);
     const width=detail?Math.min(prop.width,prop.height*detail.width/detail.height):prop.width;
     const height=detail?width*detail.height/detail.width:prop.height;
     layers.push({...prop,width,height,p:camera(prop.x,prop.y),sprite:detail||prop.sprite});
   }
-  const fish=s.joint?jointSwimmers(items,e,sec).map(f=>({...f,x:e.x+f.x,y:e.y+f.y})):swimmers(e,s,sec);
-  for(const f of fish){
-    const sprite=fishFrame(f.species,(Math.floor(sec*(f.species==='jelly'?4:7))+f.seed)%8);
-    const length=(s.wall?.54:s.joint?.56:Math.min(1.65,.54+Math.max(s.w,s.h)*.21))*sprite.length;
-    const orientation=f.dx*rightX+f.dy*rightY, jelly=f.species==='jelly';
-    const breadth=length*(jelly?1:.33+.67*Math.abs(orientation));
-    const ht=length*sprite.image.height/sprite.image.width;
-    layers.push({p:camera(f.x,f.y),sprite:sprite.image,z:low+depth*f.depth-ht*.5,height:ht,width:breadth,flip:!jelly&&orientation<0});
+  for(const fish of exhibitFish(e,items,s,sec,state)){
+    const layer=fishLayer(fish,s,view);
+    if(layer)layers.push(layer);
   }
   for(const stream of s.aerators){
     for(let i=0;i<stream.count;i++){
@@ -259,6 +352,8 @@ export function drawWalkExhibit(e,items,bounds,height,view) {
   }
   layers.sort((a,b)=>b.p.z-a.p.z);
   for(const obj of layers){
+    if(obj.beam){g.fillStyle=obj.colour;g.fill(obj.beam);continue;}
+    if(obj.fish){paintFish(g,obj);continue;}
     if(obj.p.z<near)continue;
     const x=sx(obj.p),y=sy(obj.p,obj.z),scale=focal/obj.p.z;
     if(obj.bubble){
@@ -267,7 +362,7 @@ export function drawWalkExhibit(e,items,bounds,height,view) {
     }
     const width=Math.max(1,Math.round(obj.width*scale)),h=Math.max(1,Math.round(obj.height*scale));
     if(x+width*.5<0||x-width*.5>screenW||y<0||y-h>screenH)continue;
-    g.save();g.translate(Math.round(x),Math.round(y));if(obj.flip)g.scale(-1,1);g.drawImage(obj.sprite,-Math.round(width/2),-h,width,h);g.restore();
+    g.save();g.translate(Math.round(x),Math.round(y));g.drawImage(obj.sprite,-Math.round(width/2),-h,width,h);g.restore();
   }
   if(eye>high&&!s.wall)plane(high-.014,shimmer,.48);
   g.restore();
