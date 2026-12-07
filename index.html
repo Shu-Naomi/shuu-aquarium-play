@@ -46,7 +46,11 @@
     <section id="draftbar" aria-label="建築操作" hidden></section>
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備、職員、来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
-      <div class="map-plaque"><button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button><a id="app-version" aria-label="ゲームバージョン"></a></div>
+      <div class="map-plaque">
+        <button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button>
+        <button id="dock-position" type="button" data-action="dock-position" aria-controls="dock" hidden>メニューを上へ</button>
+        <a id="app-version" aria-label="ゲームバージョン"></a>
+      </div>
       <button id="start-building" type="button" class="btn primary" data-action="setup" hidden>館名を決める</button>
       <button id="advisor-note" type="button" data-action="advisor" aria-controls="panel" hidden></button>
       <div class="map-tools toolbar" aria-label="表示と保存">

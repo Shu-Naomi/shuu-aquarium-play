@@ -10,32 +10,62 @@ const root = document.documentElement;
 const mobileLandscape = wantsMobileLandscape(navigator);
 root.dataset.aquariumDisplay = mobileLandscape ? 'mobile' : 'desktop';
 
-// Android can resize only its visual viewport when browser controls or an IME
-// appear. Keep the stage's far edges on screen, including after a saved tab resumes.
+// The installed Android window can be shorter than 100dvh even when both JS
+// viewport APIs agree. Keep layout measurements in physical window axes;
+// the stage's portrait rule swaps them exactly once.
+const standaloneMode = window.matchMedia('(display-mode: standalone)');
+const fullscreenMode = window.matchMedia('(display-mode: fullscreen)');
 const visible = window.visualViewport;
-if (mobileLandscape && visible) {
-  function capEdge(property, size, offset, layoutSize) {
-    const edge = Math.floor(offset + size);
-    const clipped = Math.abs(visible.scale - 1) < .001 && size > 0 && edge > 0 && edge < layoutSize - 1;
-    const value = clipped ? edge + 'px' : '';
-    if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+if (mobileLandscape) {
+  let lastLayoutWidth, lastLayoutHeight;
+  let right, bottom;
+  // Android can report the full physical display for every viewport while
+  // reserving space for its system bars. Use the available screen only when
+  // the opposite axis agrees in CSS pixels, in the same orientation.
+  function installedScreenBounds(width, height) {
+    if (window.top !== window || !appWindow()) return [width, height];
+    const {width: sw, height: sh, availWidth: aw, availHeight: ah} = screen;
+    if (!(aw > 0 && aw <= sw && ah > 0 && ah <= sh) ||
+        (width > height) !== (sw > sh) || (width > height) !== (aw > ah)) return [width, height];
+    const sameWidth = Math.abs(width - sw) <= 1 || Math.abs(width - aw) <= 1;
+    const sameHeight = Math.abs(height - sh) <= 1 || Math.abs(height - ah) <= 1;
+    return [sameHeight ? Math.min(width, aw) : width, sameWidth ? Math.min(height, ah) : height];
   }
   function syncVisibleArea() {
-    capEdge('--visible-right', visible.width, visible.offsetLeft, window.innerWidth);
-    capEdge('--visible-bottom', visible.height, visible.offsetTop, window.innerHeight);
+    const width = Math.min(root.clientWidth || Infinity, window.innerWidth || Infinity);
+    const height = Math.min(root.clientHeight || Infinity, window.innerHeight || Infinity);
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return;
+    if (width !== lastLayoutWidth || height !== lastLayoutHeight) {
+      right = width;
+      bottom = height;
+      lastLayoutWidth = width;
+      lastLayoutHeight = height;
+    }
+    // Some hosts report a non-unit scale at full width. During a real pinch
+    // retain the last layout bounds so magnification and panning stay intact.
+    if (visible?.width > 0 && visible.height > 0 &&
+        (Math.abs(visible.scale - 1) < .001 || Math.abs(visible.width - width) <= 1)) {
+      right = Math.min(width, visible.offsetLeft + visible.width);
+      bottom = Math.min(height, visible.offsetTop + visible.height);
+    }
+    const [screenWidth, screenHeight] = installedScreenBounds(width, height);
+    for (const [property, edge] of [['--visible-right', Math.min(right, screenWidth)], ['--visible-bottom', Math.min(bottom, screenHeight)]]) {
+      const value = Math.floor(edge) + 'px';
+      if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+    }
   }
-  for (const event of ['resize', 'scroll']) visible.addEventListener(event, syncVisibleArea);
+  for (const event of ['resize', 'scroll']) visible?.addEventListener(event, syncVisibleArea);
+  for (const mode of [standaloneMode, fullscreenMode]) mode.addEventListener('change', syncVisibleArea);
   for (const event of ['resize', 'orientationchange', 'pageshow']) window.addEventListener(event, syncVisibleArea);
   document.addEventListener('fullscreenchange', syncVisibleArea);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncVisibleArea(); });
+  if (window.ResizeObserver) new window.ResizeObserver(syncVisibleArea).observe(root);
   syncVisibleArea();
 }
 
 const toggle = document.getElementById('fullscreen-toggle');
 const label = toggle.querySelector('.fullscreen-label');
 const message = document.getElementById('display-message');
-const standaloneMode = window.matchMedia('(display-mode: standalone)');
-const fullscreenMode = window.matchMedia('(display-mode: fullscreen)');
 const heldPointers = new Set();
 const entryClearanceMs = 7000;
 let noticeTimer, entryTimer;

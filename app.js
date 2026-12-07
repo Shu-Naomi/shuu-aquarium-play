@@ -49,6 +49,12 @@ const slotKey = (name, checkpoint='auto') => SLOT_PREFIX + name + ':' + checkpoi
 function savedValue(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
+const dockPositionKey = 'shuu-aquarium-game:display:dock-position';
+function setDockPosition(atTop) {
+  $('aquarium').dataset.dockPosition = atTop ? 'top' : 'bottom';
+  $('dock-position').textContent = atTop ? 'メニューを下へ' : 'メニューを上へ';
+}
+setDockPosition(savedValue(dockPositionKey) === 'top');
 function inspectCheckpoint(name, checkpoint='auto') {
   const keys=[slotKey(name,checkpoint)];
   if(name==='legacy')keys.push(checkpoint==='manual'?LEGACY_MANUAL:LEGACY_AUTO);
@@ -424,6 +430,7 @@ function navState(){
   const setup=game.setupStage!=='ready';
   const creator=isCreator(game);
   const neutralManagement=!!slot && !creator && !setup && !page && !walking && !view.draft;
+  $('dock-position').hidden=!slot || !!(page || walking || view.draft);
   $('advisor-note').hidden=!slot || !!(page || walking || view.draft) || !game.advisor?.adviceEnabled || performance.now()>=adviceUntil;
   view.idleView=neutralManagement && fadeObstructions;
   const fade=$('idle-view');
@@ -1522,6 +1529,12 @@ function doAction(action,b){
     case 'undo-build':
       if(isRepeatTool(view.draft)){view.batchDrafts.pop();showLastBatchDraft();}break;
     case 'idle-view':fadeObstructions=!fadeObstructions;navState();break;
+    case 'dock-position':{
+      const atTop = $('aquarium').dataset.dockPosition !== 'top';
+      setDockPosition(atTop);
+      try { localStorage.setItem(dockPositionKey, atTop ? 'top' : 'bottom'); } catch {}
+      break;
+    }
     case 'cancel':clearDraft();closePanel();break;
     case 'confirm':submitDraft();break;
     case 'camera-left':case 'camera-right':scene.rotateCamera(action==='camera-right'?1:-1);break;

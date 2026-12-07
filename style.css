@@ -53,6 +53,15 @@ button:disabled { opacity:.48; cursor:default; }
 @supports (height:100dvh) {
   #landscape-stage { --window-width:100dvw; --window-height:100dvh; }
 }
+/* Android's installed window includes OS bars. Use its small viewport as a
+   second bound if the dynamic viewport still reports the full display. */
+@media (display-mode:standalone), (display-mode:fullscreen) {
+  @supports (height:100svh) {
+    :root[data-aquarium-display="mobile"] #landscape-stage {
+      --window-width:min(100dvw,100svw); --window-height:min(100dvh,100svh);
+    }
+  }
+}
 @media (orientation:portrait) {
   :root[data-aquarium-display="mobile"] #landscape-stage {
     --aquarium-quarter-turn:1;
@@ -183,12 +192,17 @@ button:disabled { opacity:.48; cursor:default; }
   color:#ecf4e5; font-size:clamp(11px,.93cqw,14px); font-weight:720; letter-spacing:.1em;
 }
 .map-plaque { padding:0 .65em 0 0; gap:.6em; }
-#map-switch {
+body:not(.is-walking) #aquarium[data-dock-position="top"] {
+  grid-template-areas:"hud" "build" "dock" "world";
+  grid-template-rows:auto auto auto minmax(0,1fr);
+}
+#map-switch, #dock-position {
   pointer-events:auto; display:flex; align-items:center; gap:6px; min-height:32px; padding:3px 8px;
   border:0; border-right:1px solid #688795; border-radius:0; background:#14314caa; color:var(--pale);
   font:inherit; letter-spacing:inherit; box-shadow:none;
 }
 #map-switch span:last-child { color:var(--gold); }
+#dock-position { color:var(--gold); white-space:nowrap; }
 #start-building { position:absolute; left:var(--stage-inset); top:calc(var(--stage-inset) + 41px); min-height:36px; }
 .map-tools { position:absolute; bottom:var(--stage-inset); left:var(--stage-inset); display:flex; gap:4px; }
 .toolbar button {
