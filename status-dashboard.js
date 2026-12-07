@@ -1,6 +1,9 @@
 // Rendering only. The simulation supplies the same immutable snapshot to each tab.
+import { trendChartMarkup, updateTrendChart } from './trend-chart.js';
+import { mountVenueRanking, updateVenueRanking, unmountVenueRanking } from './ranking-view.js';
+import { dateParts } from './simulation.js';
 const dashboards = new WeakMap();
-const tabs = {overview:'総合', finance:'財務', visitors:'集客', rating:'評価'};
+const tabs = {overview:'総合', finance:'財務', visitors:'集客', rating:'評価', ranking:'全国ランキング'};
 const number = new Intl.NumberFormat('ja-JP');
 const finite = Number.isFinite;
 
@@ -9,7 +12,8 @@ function formatValue(value, type) {
   if (type === 'money') return (value < 0 ? '−¥' : '¥') + number.format(Math.abs(Math.round(value)));
   if (type === 'rate') return number.format(Math.round(value * 100)) + '%';
   if (type === 'factor') return '×' + value.toFixed(2);
-  const unit = {people:'人', reviews:'件', score:' / 100', animals:'匹', species:'種'}[type] || '';
+  if (type === 'minutes') return number.format(Math.round(value * 10) / 10) + '分';
+  const unit = {people:'人', reviews:'件', score:' / 100', points:'点', desks:'か所', exhibits:'展示', animals:'匹', species:'種'}[type] || '';
   return number.format(Math.round(value)) + unit;
 }
 
@@ -23,174 +27,217 @@ const metric = (key,label,icon,type,change) =>
   + '<strong data-number="'+key+'" data-format="'+type+'"></strong><small data-note="'+change+'"></small></section>';
 
 const row = (key,label,type) => '<div class="sd-row"><dt>'+label+'</dt><dd data-number="'+key+'" data-format="'+type+'"></dd></div>';
-const meter = (key,label,type) => '<div class="sd-meter"><div><span>'+label+'</span><b data-number="'+key+'" data-format="'+type+'"></b></div>'
-  + '<div class="sd-track" aria-hidden="true"><i data-meter="'+key+'"></i></div></div>';
+const axes = {overall:'総合評価', exhibition:'展示', care:'飼育環境', service:'接客', comfort:'快適性', management:'経営', satisfaction:'満足度'};
+const sections = {
+  overview:{growth:'館の成長', goals:'昇格条件', standing:'人気・知名度', operations:'運営の数字'},
+  visitors:{counts:'来館実績', demand:'集客要因'}
+};
+const warningButton = '<button type="button" class="sd-priority-warning" data-action="notices" hidden><b></b><span></span><i aria-hidden="true">›</i></button>';
 
-function historyChart(kind) {
-  const visits = kind === 'visitors';
-  return '<figure class="sd-chart" data-chart="'+kind+'"><div class="sd-chart-head"><h3>'
-    +(visits?'月間来館者数の推移':'月間売上の推移')+'</h3><select aria-label="グラフの表示月" data-period-select></select></div>'
-    +'<div class="sd-chart-readout"><b data-period-value></b><span data-period-caption></span></div>'
-    +'<div class="sd-chart-data"><div class="sd-scale" aria-hidden="true"></div><div class="sd-chart-field"></div>'
-    +'<div class="sd-month-labels" aria-hidden="true"></div></div><figcaption data-chart-comparison></figcaption></figure>';
+function sectionSelect(tab) {
+  return '<div class="sd-section-head"><select data-section aria-label="'+tabs[tab]+'の表示項目">'
+    +Object.entries(sections[tab]).map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('')
+    +'</select><button type="button" class="sd-place" data-show-ranking hidden></button></div>';
 }
 
-function tabMarkup(tab) {
-  if (tab === 'overview') {
-    return '<div class="sd-column"><div class="sd-metrics">'
+function rankSection() {
+  return '<div data-pane="growth"><div class="sd-rank-top"><div><span class="sd-stars" data-rank-stars></span>'
+    +'<h3 class="sd-rank-name" data-rank-name></h3></div><div class="sd-points"><span>評価ポイント</span>'
+    +'<strong data-number="overall" data-format="points"></strong></div></div>'
+    +'<button type="button" class="sd-next" data-go-section="goals"><span data-next-label></span><b data-next-pct></b><i aria-hidden="true">›</i>'
+    +'<span class="sd-track"><i data-rank-progress></i></span></button>'
+    +'<button class="sd-ending" type="button" data-action="venue-ending" hidden>五つ星の記念エンディングを見る</button>'
+    +'<div class="sd-social">'+['popularity','awareness'].map((key,i)=>'<button type="button" data-go-section="standing"><span>'
+      +['人気度','知名度'][i]+'</span><b data-number="'+key+'" data-format="points"></b><small data-growth-delta="'+key+'"></small></button>').join('')+'</div>'
+    +'</div><div data-pane="goals" hidden><label class="sd-goal-select">目標 <select data-goal-stage></select></label><h3 data-goal-heading></h3><ul class="sd-goals" data-goals></ul><p class="sd-ledger-note" data-goal-detail></p>'
+    +'<details><summary>これまでの昇格</summary><ol class="sd-achieved" data-achieved></ol></details></div>'
+    +'<div data-pane="standing" hidden>'+['popularity','awareness'].map((key,i)=>'<section class="sd-standing"><h3>'+['人気度','知名度'][i]
+      +'<b data-number="'+key+'" data-format="points"></b></h3><small data-growth-delta="'+key+'"></small><p data-growth-reason="'+key+'"></p></section>').join('')+'</div>';
+}
+
+function operationsSection() {
+  return '<div data-pane="operations" hidden><div class="sd-metrics">'
       +metric('cash','現金残高','icon-coins','money','cashChange')
       +metric('present','現在の館内人数','icon-people','people','admissions')
       +metric('profit','当月利益','icon-profit','money','profitBasis')
       +metric('satisfaction','来館者満足度','icon-fish','score','reviews')+'</div>'
       +'<div class="sd-collection"><i class="sprite icon-fish" aria-hidden="true"></i><span>展示中</span>'
       +'<b data-number="species" data-format="species"></b><span class="sd-separator" aria-hidden="true">／</span>'
-      +'<b data-number="animals" data-format="animals"></b></div>'
-      +'<button type="button" class="sd-priority-warning" data-action="notices" hidden><b></b><span></span><i aria-hidden="true">›</i></button></div>'+historyChart('sales');
+      +'<b data-number="animals" data-format="animals"></b></div></div>';
+}
+
+function tabMarkup(tab) {
+  if (tab === 'overview') {
+    return '<section class="sd-column sd-growth">'+rankSection()+operationsSection()+warningButton+'</section>'+trendChartMarkup('sales');
   }
   if (tab === 'finance') {
     return '<section class="sd-ledger"><h3>当月の収支</h3><dl>'
-      +row('revenue','売上','money')+row('expenses','計上済み費用','money')+row('bookedProfit','精算前利益','money')
-      +row('accrued','未払の設備維持費・給与','money')+row('profit','未払固定費を引いた利益','money')
+      +row('revenue','売上','money')+'</dl><p class="sd-same-day" data-note="salesCompare"></p><dl>'
+      +row('bookedProfit','精算前利益','money')
+      +row('profit','未払固定費を引いた利益','money')
       +'</dl><dl class="sd-previous">'+row('previousProfit','前月の確定利益','money')+'</dl>'
       +'<div class="sd-ledger-note" data-note="profitChange"></div>'
-      +'<details><summary>飼料費の内訳</summary><dl>'+row('feedCost','当月の飼料費','money')+'</dl></details></section>'
+      +'<details><summary>費用の内訳</summary><dl>'+row('expenses','計上済み費用','money')+row('feedCost','うち当月の飼料費','money')
+      +row('accrued','未払の設備維持費・給与','money')+'</dl></details></section>'
       +'<section class="sd-ledger"><h3>資金と次回の支払い</h3><dl>'
       +row('cash','現金残高','money')+row('settlement','次回支払見込','money')+row('payroll','うち給与','money')
       +row('available','支払後の現金見込','money')+row('loanBalance','借入残高','money')+'</dl>'
       +'<details><summary>支払見込の内訳</summary><dl>'+row('upkeep','設備維持費','money')+row('loanPrincipal','返済元本','money')+row('loanInterest','支払利息','money')+'</dl><p class="sd-ledger-note">現在の残高から、今の設備・人員・借入で翌月1日に支払う見込額を引いた金額。今後の売上や追加購入は含まない。</p></details></section>';
   }
   if (tab === 'visitors') {
-    return '<div class="sd-column"><div class="sd-metrics">'
+    return '<section class="sd-column sd-visitor-summary"><div data-pane="counts"><div class="sd-metrics">'
       +metric('today','今日の来館者','icon-calendar','people','dayChange')
-      +metric('month','今月の来館者','icon-people','people','monthChange')
+      +metric('month','今月の来館者','icon-people','people','monthCompare')
       +metric('dayRecord','1日の最多','icon-profit','people','dayRecord')
       +metric('monthRecord','月間の最多','icon-chart','people','monthRecord')+'</div>'
-      +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b></div></div>'+historyChart('visitors');
+      +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b></div></div>'
+      +'<div data-pane="demand" hidden><dl class="sd-demand-facts">'
+      +row('capacity','同時に滞在できる人数','people')+row('growthFactor','館の成長による集客倍率','factor')
+      +row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
+      +'<details><summary>倍率と入館の内訳</summary><dl>'+row('popularityFactor','人気度','factor')+row('awarenessFactor','知名度','factor')
+      +row('rankFactor','館のランク','factor')+row('stockedExhibits','見学できる展示','exhibits')+row('staffedDesks','担当者のいる受付','desks')
+      +row('adultDemand','大人の成約率','rate')+row('childDemand','子どもの成約率','rate')+'</dl></details></div></section>'+trendChartMarkup('visitors');
   }
-  return '<section class="sd-rating"><h3>来館者の評価</h3><div class="sd-score"><strong data-number="satisfaction" data-format="score"></strong>'
-    +'<span>今月の満足度</span></div><div class="sd-track" aria-hidden="true"><i data-meter="satisfaction"></i></div>'
-    +'<div class="sd-row sd-review-count"><span data-review-label></span><b data-number="reviews" data-format="reviews"></b></div>'
-    +'<div class="sd-row"><span>評判による来訪倍率</span><b data-number="reputation" data-format="factor"></b></div>'
-    +'<p class="sd-ledger-note" data-note="source"></p></section>'
-    +'<section class="sd-ledger sd-demand"><h3>展示の飼育環境</h3>'
-    +meter('waterQuality','展示水域の平均水質','score')+meter('exhibitHealth','展示個体の平均健康度','score')
-    +'<details><summary>来訪の見込み</summary>'
-    +meter('adultDemand','大人','rate')+meter('childDemand','子ども','rate')
-    +'<dl>'+row('fishFactor','展示魚による倍率','factor')+row('receptionFactor','受付職員による倍率','factor')+'</dl></details></section>';
+  if (tab === 'ranking') return '<div class="sd-ranking-host" data-venue-ranking></div>';
+  const buttons=Object.entries(axes).map(([key,label])=>'<button type="button" class="sd-axis" data-axis="'+key+'">'
+    +'<span data-axis-name>'+label+'</span><b data-axis-value></b><span class="sd-track"><i></i></span></button>').join('');
+  return '<section class="sd-ledger sd-all-axes"><h3>評価項目</h3><div class="sd-axis-grid">'+buttons+'</div></section>'
+    +'<section class="sd-ledger sd-axis-detail"><div class="sd-axis-head"><h3 data-axis-title></h3><strong data-axis-score></strong></div>'
+    +'<p class="sd-axis-change" data-axis-change></p><p class="sd-reason" data-axis-reason></p><p class="sd-evidence" data-axis-evidence></p>'
+    +'<details><summary>来館者の回答・展示の実測値</summary><dl>'
+    +'<div class="sd-row"><dt data-review-label></dt><dd data-number="reviews" data-format="reviews"></dd></div>'
+    +row('satisfaction','今月の来館者満足度','score')+row('reputation','評判による来訪倍率','factor')
+    +row('waterQuality','展示水域の平均水質','score')+row('exhibitHealth','展示個体の平均健康度','score')
+    +row('fishFactor','展示魚による倍率','factor')+row('receptionFactor','受付職員による倍率','factor')
+    +'</dl><p class="sd-ledger-note" data-note="source"></p></details></section>';
 }
 
-function chartSeries(snapshot, kind) {
-  const sales=kind==='sales', stat=sales?snapshot.finance:snapshot.visitors;
-  const field=sales?'revenue':'visitors';
-  const current=snapshot.date.year*12+snapshot.date.month-1;
-  const byMonth=new Map();
-  for(const entry of stat.history||[]) {
-    const id=entry.year*12+entry.month-1;
-    if(Number.isInteger(id)&&id<current)byMonth.set(id,entry[field]);
+function setSection(d, key) {
+  const options=sections[d.tab];
+  if(!options || !Object.hasOwn(options,key))return;
+  d.section[d.tab]=key;
+  d.host.querySelector('[data-section]').value=key;
+  for(const pane of d.body.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==key;
+  d.body.scrollTop=0;
+}
+
+function fillGoals(d, rank) {
+  const list=d.body.querySelector('[data-goals]');
+  const stages=rank?.stages || [], select=d.body.querySelector('[data-goal-stage]');
+  const options=JSON.stringify(stages.map(s=>s.name));
+  if(select.dataset.stages!==options){
+    select.replaceChildren(new Option('次の昇格先','next'),...stages.filter(s=>s.level>1)
+      .map(s=>new Option('★'+s.level+' '+s.name,String(s.level))));
+    select.dataset.stages=options;
   }
-  byMonth.set(current,sales?stat.revenue:stat.month);
-  return [...byMonth].sort((a,b)=>a[0]-b[0]).map(([id,value])=>({
-    id,year:Math.floor(id/12),month:id%12+1,value,open:id===current
+  const nextLabel=rank?.level===5?'達成した最終ランク':'次の昇格先';
+  if(select.options[0].textContent!==nextLabel)select.options[0].textContent=nextLabel;
+  if(select.value!==d.goalStage)select.value=d.goalStage;
+  const selected=d.goalStage==='next'?(rank?.nextLevel ?? rank?.level):Number(d.goalStage);
+  const stage=stages.find(s=>s.level===selected);
+  const goals=stage?.conditions ?? rank?.conditions ?? [];
+  d.body.querySelector('[data-goal-heading]').textContent=stage?'★'+stage.level+' '+stage.name+(stage.achieved?'（達成済み）':''):'昇格条件を集計中';
+  const achieved=rank?.achieved ?? [];
+  const signature=JSON.stringify([goals,achieved]);
+  if(list.dataset.values===signature)return;
+  list.dataset.values=signature;
+  list.replaceChildren(...goals.map(goal=>{
+    const li=document.createElement('li'), label=document.createElement('span'), value=document.createElement('b');
+    label.textContent=goal.label;
+    value.textContent=(goal.met?'✓ ':'')+formatValue(goal.value)+' / '+formatValue(goal.target)+(goal.unit || '');
+    li.classList.toggle('met',goal.met);
+    li.append(label,value);
+    return li;
   }));
+  d.body.querySelector('[data-goal-detail]').textContent=[...new Set(goals.map(c=>c.detail).filter(Boolean))].join('　');
+  const history=d.body.querySelector('[data-achieved]');
+  history.replaceChildren(...achieved.map(a=>{
+    const li=document.createElement('li');
+    const date=Number.isInteger(a.day)?dateParts(a.day*1440):null;
+    li.textContent='★'+a.level+' '+a.name+'　'+(date?date.year+'年'+date.month+'月'+date.day+'日':'到達日の記録なし');
+    return li;
+  }));
+  history.parentElement.hidden=achieved.length===0;
 }
 
-function chartWindow(d,months,picked) {
-  const first=months[0].id,last=months.at(-1).id;
-  if(d.period==null || d.chartEnd==null)d.chartEnd=last;
-  if(picked.id>d.chartEnd || picked.id<d.chartEnd-5){
-    d.chartEnd=Math.min(last,Math.max(first+5,picked.id+2));
-  }
-  const window=[];
-  for(let id=Math.max(first,d.chartEnd-5);id<=d.chartEnd;id++){
-    window.push(months.find(entry=>entry.id===id)||{
-      id,year:Math.floor(id/12),month:id%12+1,value:null,open:false
-    });
-  }
-  return window;
+function dailyChange(stat) {
+  return finite(stat?.delta)?(stat.comparisonLabel || '前日の締め比')+' '+changeText(stat.delta,'points'):'前日との比較なし';
 }
 
-function axisFormat(value, kind) {
-  if (value === 0) return '0';
-  if (value >= 1e8) return number.format(Math.round(value / 1e7) / 10) + '億';
-  if (value >= 1e4) return number.format(Math.round(value / 1e3) / 10) + '万';
-  return number.format(kind === 'visitors' ? Math.round(value) : value);
+function sameDay(comparison, key, type, withChange) {
+  const observation=comparison?.[key];
+  if(!finite(observation?.previous)){
+    return comparison?.status==='short-month'?'前月に同日なし':'前月同日の記録なし';
+  }
+  const baseline='前月'+comparison.date+'日締め '+formatValue(observation.previous,type);
+  return withChange && finite(observation.change)?baseline+'（現在との差 '+changeText(observation.change,type)+'）':baseline;
 }
 
-function plotChart(d, chart) {
-  const kind = chart.dataset.chart;
-  const months = chartSeries(d.snapshot,kind);
-  const ids = months.map(e=>e.id).join(',');
-  const select = chart.querySelector('select');
-  if (select.dataset.months !== ids) {
-    select.replaceChildren(...months.map(e => new Option(e.year+'年'+e.month+'月'+(e.open?'（当月）':''),String(e.id))));
-    select.dataset.months = ids;
-  }
-  const picked = months.find(e => e.id === d.period) || months.at(-1);
-  const data = chartWindow(d,months,picked), key=JSON.stringify(data);
-  select.value = String(picked.id);
-  const chosen = chart.querySelector('[data-period-value]');
-  chosen.textContent = formatValue(picked.value,kind==='sales'?'money':'people');
-  chart.querySelector('[data-period-caption]').textContent = !finite(picked.value)?'記録なし':picked.open?'当月の途中経過':'月末確定';
-  const diff = kind==='sales' ? d.snapshot.finance.revenueChange : d.snapshot.visitors.monthChange;
-  const record = kind==='sales' ? d.snapshot.finance.revenueNewRecord : d.snapshot.visitors.monthNewRecord;
-  const comparison=chart.querySelector('[data-chart-comparison]');
-  comparison.textContent=picked.open && record?'記録を更新':picked.open && finite(diff)?'前月の確定値比 '+changeText(diff,kind==='sales'?'money':'people'):'';
-  comparison.classList.toggle('sd-record',picked.open && record);
-  if (chart.dataset.series === key && chart.dataset.picked === String(picked.id)) return;
-  chart.dataset.series = key;
-  chart.dataset.picked = String(picked.id);
-  const maximum = Math.max(1,...data.map(e=>finite(e.value)?e.value:0));
-  // Use a real zero baseline and readable whole-unit ticks even for a single visitor.
-  const power = Math.pow(10,Math.floor(Math.log10(maximum)));
-  const cap = [1,2,4,5,8,10].map(n=>n*power).find(n=>n>=maximum) || maximum;
-  const ticks = cap > 1 ? [cap,Math.round(cap/2),0] : [1,0];
-  chart.querySelector('.sd-scale').innerHTML = ticks.map(v=>'<span style="top:'+(100-100*v/cap)+'%">'+axisFormat(v,kind)+'</span>').join('');
-  const coords = data.map((e,i)=>({x:100*(i+.5)/data.length, y:finite(e.value)?100-100*e.value/cap:null, e}));
-  const grid = ticks.map(v=>'<i class="sd-gridline" style="top:'+(100-100*v/cap)+'%"></i>').join('');
-  let drawing = '';
-  if (kind === 'sales') {
-    let line='',area='',run=[];
-    const finish = () => {
-      if (run.length>1) {
-        const start=run[0], end=run[run.length-1];
-        const points=run.map(p=>p.x+' '+p.y).join(' L ');
-        line+=' M '+points;
-        area+=' M '+start.x+' 100 L '+points+' L '+end.x+' 100 Z';
-      }
-      run=[];
-    };
-    for (const point of coords) {
-      if (point.y===null) finish();
-      else run.push(point);
+function fillGrowth(d) {
+  const {growth,ranking}=d.snapshot;
+  const body=d.body, place=d.host.querySelector('[data-show-ranking]');
+  if(place){
+    place.hidden=!finite(ranking?.place);
+    if(!place.hidden){
+      const change=ranking.change>0?' ↑'+ranking.change:ranking.change<0?' ↓'+Math.abs(ranking.change):'';
+      place.textContent='全国 '+ranking.place+'位'+change+' ›';
+      place.setAttribute('aria-label','全国ランキングを開く。現在'+ranking.place+'位。'
+        +(change?'前回から'+Math.abs(ranking.change)+'位'+(ranking.change>0?'上昇':'下降'):''));
     }
-    finish();
-    drawing='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
-      +'<path class="sd-area" d="'+area+'"/><path class="sd-line" vector-effect="non-scaling-stroke" d="'+line+'"/></svg>';
   }
-  const marks=coords.map(({x,y,e})=>{
-    if(y===null)return '';
-    if(kind==='sales'){
-      return '<i class="sd-dot'+(e.open?' pending':'')+(e.id===picked.id?' chosen':'')+'" style="left:'+x+'%;top:'+y+'%"></i>';
+  if(d.tab==='overview'){
+    const rank=growth?.rank, level=rank?.level, next=rank?.nextLevel;
+    const stars=body.querySelector('[data-rank-stars]');
+    stars.textContent=level?'★'.repeat(level)+'☆'.repeat(5-level):'';
+    stars.setAttribute('aria-label',level?'水族館ランク、星'+level:'ランク未集計');
+    body.querySelector('[data-rank-name]').textContent=rank?.name??'ランク未集計';
+    body.querySelector('.sd-next').hidden=level===5;
+    body.querySelector('[data-next-label]').textContent=next?'次は ★'+next+' '+rank.nextName:level===5?'最高ランク達成':'昇格条件を確認';
+    const fraction=rank?.progress;
+    body.querySelector('[data-next-pct]').textContent=finite(fraction)?formatValue(fraction,'rate'):'';
+    body.querySelector('[data-rank-progress]').style.width=(finite(fraction)?Math.min(100,Math.max(0,fraction*100)):0)+'%';
+    body.querySelector('[data-action="venue-ending"]').hidden=!growth?.ending?.unlocked;
+    for(const node of body.querySelectorAll('[data-growth-delta]')){
+      const stat=growth?.[node.dataset.growthDelta];
+      const compact=node.closest('.sd-social') && finite(stat?.delta);
+      node.textContent=compact?(node.dataset.growthDelta==='popularity'?'日次の前回比 ':'前日締め比 ')+changeText(stat.delta,'points'):dailyChange(stat);
     }
-    return '<i class="sd-bar'+(e.open?' pending':'')+(e.id===picked.id?' chosen':'')+'" style="left:'+x+'%;height:'+(100-y)+'%;width:'+Math.min(24,54/data.length)+'%"></i>';
-  }).join('');
-  const idsWithRecord=new Set(months.map(e=>e.id));
-  const hit=coords.filter(({e})=>idsWithRecord.has(e.id)).map(({e,x})=>'<span class="sd-hit" aria-hidden="true" data-period="'+e.id
-    +'" style="left:'+(x-50/data.length)+'%;width:'+(100/data.length)+'%"></span>').join('');
-  chart.querySelector('.sd-chart-field').innerHTML=grid+drawing+marks+hit;
-  chart.querySelector('.sd-month-labels').innerHTML=coords.map(({e,x})=>'<span class="'+(e.id===picked.id?'chosen':'')+'" style="left:'+x+'%">'+e.month+'月</span>').join('');
+    for(const node of body.querySelectorAll('[data-growth-reason]')){
+      const stat=growth?.[node.dataset.growthReason];
+      node.textContent=[stat?.reason,stat?.evidence].filter(Boolean).join('　') || '実測記録待ち';
+    }
+    fillGoals(d,rank);
+  }
+  if(d.tab!=='rating')return;
+  for(const btn of body.querySelectorAll('[data-axis]')){
+    const key=btn.dataset.axis, stat=growth?.scores?.[key];
+    btn.setAttribute('aria-pressed',String(key===d.axis));
+    btn.querySelector('[data-axis-name]').textContent=stat?.label ?? axes[key];
+    btn.querySelector('[data-axis-value]').textContent=finite(stat?.value)?formatValue(stat.value,'points'):'未測定';
+    btn.querySelector('.sd-track').classList.toggle('unmeasured',!finite(stat?.value));
+    btn.querySelector('.sd-track i').style.width=(finite(stat?.value)?stat.value:0)+'%';
+  }
+  const stat=growth?.scores?.[d.axis];
+  body.querySelector('[data-axis-title]').textContent=stat?.label ?? axes[d.axis];
+  body.querySelector('[data-axis-score]').textContent=finite(stat?.value)?formatValue(stat.value,'points'):'実測なし';
+  body.querySelector('[data-axis-change]').textContent=dailyChange(stat);
+  body.querySelector('[data-axis-reason]').textContent=stat?.reason || '実測記録を待っています。';
+  body.querySelector('[data-axis-evidence]').textContent=stat?.evidence || '';
 }
 
 function fillDashboard(d, animate) {
-  const {finance,visitors,rating,exhibits,date} = d.snapshot;
-  const values = {...finance,...visitors,...rating,...exhibits};
+  const {finance,visitors,rating,exhibits,date,growth,trends} = d.snapshot;
+  const values = {...finance,...visitors,...rating,...exhibits,
+    overall:growth?.scores?.overall?.value, popularity:growth?.popularity?.value, awareness:growth?.awareness?.value};
+  const comparison=trends?.comparison;
   const notes = {
     cashChange:finite(finance.cashChange)?'月初比 '+changeText(finance.cashChange,'money'):'月初残高の記録待ち',
     admissions:finite(visitors.today)?'今日の来館 '+formatValue(visitors.today,'people'):'今日の来館者は未集計',
     profitBasis:'未払固定費を控除',
     reviews:rating.reviews>0?(rating.reviewsExact===false?'記録分 ':'今月 ')+formatValue(rating.reviews,'reviews')+'の回答':'来館者の回答待ち',
-    dayChange:finite(visitors.dayChange)?'前日比 '+changeText(visitors.dayChange,'people'):'前日の記録待ち',
-    monthChange:finite(visitors.monthChange)?'前月比 '+changeText(visitors.monthChange,'people'):'前月の記録待ち',
+    dayChange:finite(visitors.yesterday)?'前日計 '+formatValue(visitors.yesterday,'people'):'前日の記録待ち',
+    monthCompare:sameDay(comparison,'visitors','people',false),
+    salesCompare:sameDay(comparison,'sales','money',true),visitorsCompare:sameDay(comparison,'visitors','people',true),
     dayRecord:visitors.todayRecord?'記録を更新':'記録上の最多', monthRecord:visitors.monthNewRecord?'記録を更新':'記録上の最多',
     profitChange:finite(finance.profitChange)?'前々月の確定利益比 '+changeText(finance.profitChange,'money'):'',
     source:({current:'今月の回答を反映',previous:'前回の月次決算を反映',baseline:'回答が届くまでは標準の倍率'})[rating.reviewSource] || ''
@@ -222,15 +269,9 @@ function fillDashboard(d, animate) {
     const key=node.dataset.note;
     if(node.textContent!==notes[key])node.textContent=notes[key] || '';
     node.classList.toggle('sd-record',(key==='dayRecord'&&visitors.todayRecord)||(key==='monthRecord'&&visitors.monthNewRecord));
-    const delta=key==='cashChange'||key==='profitChange'?finance[key]:['dayChange','monthChange'].includes(key)?visitors[key]:null;
+    const delta=key==='cashChange'||key==='profitChange'?finance[key]:null;
     node.classList.toggle('sd-up',finite(delta)&&delta>0);
     node.classList.toggle('sd-down',finite(delta)&&delta<0);
-  }
-  for(const node of d.body.querySelectorAll('[data-meter]')) {
-    const key=node.dataset.meter, value=values[key];
-    const width=finite(value)?Math.min(100,Math.max(0,['adultDemand','childDemand'].includes(key)?value*100:value)):0;
-    node.style.width=width+'%';
-    node.parentElement.classList.toggle('unmeasured',!finite(value));
   }
   const now=performance.now();
   for(const node of d.body.querySelectorAll('[data-number]')) {
@@ -246,7 +287,9 @@ function fillDashboard(d, animate) {
     node.classList.toggle('sd-long',formatValue(value,type).length>11);
   }
   const chart=d.body.querySelector('[data-chart]');
-  if(chart)plotChart(d, chart);
+  if(chart)updateTrendChart(chart,d.snapshot,d.trendState);
+  if(d.ranking)updateVenueRanking(d.ranking,d.snapshot);
+  fillGrowth(d);
   if(!d.frame && [...d.values.values()].some(v=>v.running))d.frame=requestAnimationFrame(t=>drawNumbers(d,t));
 }
 
@@ -269,15 +312,27 @@ export function setStatusDashboardTab(host, tab) {
   if(!d || !Object.hasOwn(tabs,tab))return;
   if(d.tab===tab)return;
   cancelAnimationFrame(d.frame); d.frame=0; d.values.clear();
-  d.tab=tab; d.period=null; d.chartEnd=null; host.dataset.activeTab=tab;
+  if(d.ranking){
+    d.rivalId=d.ranking.querySelector('select')?.value || d.rivalId;
+    unmountVenueRanking(d.ranking);
+  }
+  d.ranking=null;
+  d.tab=tab;
+  host.dataset.activeTab=tab;
   for(const btn of host.querySelectorAll('[data-status-tab]')) {
     const selected=btn.dataset.statusTab===tab;
     btn.setAttribute('aria-selected',String(selected));
     btn.tabIndex=selected?0:-1;
   }
   d.body.setAttribute('aria-labelledby',host.id+'-tab-'+tab);
+  d.host.querySelector('.sd-pane-tools').innerHTML=sections[tab]?sectionSelect(tab):'';
   d.body.innerHTML=tabMarkup(tab);
   d.body.scrollTop=0;
+  if(sections[tab])setSection(d,d.section[tab]);
+  if(tab==='ranking'){
+    d.ranking=d.body.querySelector('[data-venue-ranking]');
+    mountVenueRanking(d.ranking,d.snapshot,d.rivalId);
+  }
   fillDashboard(d,false);
 }
 
@@ -291,6 +346,7 @@ export function updateStatusDashboard(host, snapshot) {
 export function unmountStatusDashboard(host) {
   const d=dashboards.get(host);
   if(!d)return;
+  if(d.ranking)unmountVenueRanking(d.ranking);
   d.events.abort();
   cancelAnimationFrame(d.frame);
   dashboards.delete(host);
@@ -307,20 +363,33 @@ export function mountStatusDashboard(host, snapshot, tab='overview') {
   host.innerHTML='<header class="sd-header"><div class="sd-title"><i class="sprite icon-chart" aria-hidden="true"></i><h2>経営ステータス</h2><div class="sd-title-info"><span class="sd-venue"></span><time></time></div></div>'
     +'<div class="sd-header-actions"><button type="button" class="sd-alert" data-action="notices" hidden></button><button type="button" class="sd-manage" data-action="management-tools">経営操作</button>'
     +'<button type="button" class="sd-close" aria-label="経営ステータスを閉じる" data-action="close">×</button></div></header>'
-    +'<nav class="sd-tabs" role="tablist" aria-label="経営ステータス">'+tabButtons+'</nav>'
+    +'<div class="sd-navigation"><nav class="sd-tabs" role="tablist" aria-label="経営ステータス">'+tabButtons+'</nav><div class="sd-pane-tools"></div></div>'
     +'<div class="sd-tab-body" role="tabpanel" id="'+host.id+'-tab-content"></div>';
-  const d={host,snapshot,events,values:new Map(),frame:0,tab:null,period:null,
+  const d={host,snapshot,events,values:new Map(),frame:0,tab:null,trendState:{},section:{overview:'growth',visitors:'counts'},axis:'overall',goalStage:'next',ranking:null,rivalId:null,
     date:host.querySelector('time'),body:host.querySelector('.sd-tab-body'),motion:matchMedia('(prefers-reduced-motion: reduce)')};
   dashboards.set(host,d);
   host.addEventListener('click',event=>{
     const tabButton=event.target.closest('[data-status-tab]');
     if(tabButton){setStatusDashboardTab(host,tabButton.dataset.statusTab);return;}
-    const target=event.target.closest('[data-period]');
-    if(target){d.period=Number(target.dataset.period);plotChart(d,d.body.querySelector('[data-chart]'));}
+    const axis=event.target.closest('[data-axis]');
+    if(axis){d.axis=axis.dataset.axis;fillGrowth(d);return;}
+    const section=event.target.closest('[data-go-section]');
+    if(section){
+      if(section.dataset.goSection==='goals'){d.goalStage='next';fillGoals(d,d.snapshot.growth?.rank);}
+      setSection(d,section.dataset.goSection);
+      d.host.querySelector('[data-section]').focus({preventScroll:true});
+      return;
+    }
+    if(event.target.closest('[data-show-ranking]')){
+      setStatusDashboardTab(host,'ranking');
+      host.querySelector('[data-status-tab="ranking"]').focus({preventScroll:true});
+    }
   },{signal:events.signal});
   host.addEventListener('change',event=>{
-    if(event.target.hasAttribute('data-period-select')){
-      d.period=Number(event.target.value);plotChart(d,d.body.querySelector('[data-chart]'));
+    if(event.target.hasAttribute('data-section'))setSection(d,event.target.value);
+    if(event.target.hasAttribute('data-goal-stage')){
+      d.goalStage=event.target.value;
+      fillGoals(d,d.snapshot.growth?.rank);
     }
   },{signal:events.signal});
   host.addEventListener('keydown',event=>{

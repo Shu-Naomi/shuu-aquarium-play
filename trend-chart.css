@@ -1,0 +1,51 @@
+.sd-chart.trend-chart {
+  display:flex; flex-direction:column; justify-content:flex-start; gap:6px;
+}
+.trend-chart [hidden] { display:none !important; }
+.trend-chart .sd-chart-head { flex-wrap:wrap; gap:5px 8px; }
+.trend-modes { display:inline-flex; border:1px solid #527481; border-radius:4px; overflow:hidden; }
+.trend-modes button {
+  background:#16374b; color:var(--sd-muted); font:inherit; font-size:12px; min-height:29px;
+  padding:3px 7px; border:0; border-left:1px solid #476978; cursor:pointer; white-space:nowrap;
+}
+.trend-modes button:first-child { border:0; }
+.trend-modes button[aria-pressed=true] { background:#2b4b59; color:#ffe0a4; box-shadow:inset 0 -2px #d9ba7b; }
+.trend-modes button:focus-visible { outline:2px solid #a8e7e6; outline-offset:-3px; }
+.trend-pick { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:3px 9px; min-height:26px; }
+.trend-pick .sd-chart-readout { margin:0; }
+.trend-pick select {
+  appearance:none; -webkit-appearance:none; color-scheme:dark;
+  color:#edf3ec; padding-inline:7px 23px; background-color:#1a4057;
+  background-image:linear-gradient(45deg,transparent 50%,#bed2d3 50%),linear-gradient(135deg,#bed2d3 50%,transparent 50%);
+  background-size:4px 4px; background-position:calc(100% - 12px) 53%,calc(100% - 8px) 53%; background-repeat:no-repeat;
+}
+.trend-chart .sd-chart-data { flex:1; min-height:70px; }
+.trend-chart .sd-chart-field { border-bottom:1px solid #66818b; }
+.trend-chart .sd-chart-field .sd-bar { min-height:0; }
+.trend-chart .sd-chart-field .sd-bar[style*="height:0%"] { border-top:2px solid #8cafc8; }
+.trend-chart .sd-chart-field .sd-bar.pending { outline:1px solid #acbdcc; outline-offset:-1px; }
+.trend-chart .sd-month-labels .chosen { font-weight:bold; }
+.trend-chart.sd-chart figcaption { display:block; margin:0; line-height:1.4; text-wrap:pretty; }
+.trend-projection { flex:1; display:grid; align-content:center; gap:10px; }
+.trend-forecast-item { display:grid; grid-template-columns:1fr auto; align-items:center; gap:3px 5px; font-size:13px; }
+.trend-forecast-item b { color:var(--sd-water); }
+.trend-forecast-item.estimate b { color:var(--sd-gold); }
+.trend-track { grid-column:1 / -1; height:9px; background:#234155; border-radius:2px; overflow:hidden; }
+.trend-track i { display:block; height:100%; background:#6fbbc7; }
+.trend-forecast-item.estimate .trend-track i { background:repeating-linear-gradient(135deg,#e5c883 0 4px,#af956b 4px 7px); }
+.trend-track.unmeasured { background:transparent; border:1px dashed #536c76; box-sizing:border-box; }
+.trend-empty { flex:1; display:grid; align-content:center; margin:0; padding:10px 0; color:var(--sd-muted); font-size:13px; }
+@container aquarium-game (max-height:480px) {
+  .sd-chart.trend-chart { gap:4px; }
+  .trend-modes button { min-height:27px; }
+}
+@container aquarium-game (max-width:690px) and (max-height:380px) {
+  .sd-chart.trend-chart { align-self:start; gap:3px; }
+  .trend-chart .sd-chart-head {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; align-items:center;
+  }
+  .trend-chart .sd-chart-head h3 { font-size:13px; line-height:1.2; }
+  .trend-modes button { padding-inline:4px; }
+  .trend-chart .sd-chart-data { min-height:80px; }
+  .trend-projection { padding-block:3px; gap:8px; }
+}

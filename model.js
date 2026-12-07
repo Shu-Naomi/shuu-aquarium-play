@@ -3,7 +3,7 @@
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
 
 import { isJoint, jointAvailable } from './joint-tanks.js';
-import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings } from './modes.js';
+import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings, MAX_VISITORS } from './modes.js';
 import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
 import { mixedJointItems, validAnimalCareState } from './animal-care.js';
 import { animalsAt, ensureAnimalRecords, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
@@ -12,6 +12,8 @@ import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.
 import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
 import { initializeStatusHistory, validStatusHistory } from './status-data.js';
+import { initializeVenueGrowth, validVenueGrowth } from './venue-growth.js';
+import { validVenueRanking, validVenueHonors } from './venue-ranking.js';
 import { restoreRosterSettings } from './staff-assignments.js';
 
 export const W = 16;
@@ -371,6 +373,12 @@ export function visitorRoute(state, foot, destination) {
   return path;
 }
 
+// One flood fill answers all viewing-point and counter queries for this entrance.
+export function visitorReachability(state, foot) {
+  const grid = gridOf(state), reachable = search(grid, footNode(grid, foot));
+  return destination => reachable[tileNode(grid, destination)] >= 0;
+}
+
 function defaultItem(id, type, x, y, rot = 0, doorStyle) {
   const base = { id, type, x, y, rot, level: 1, durability: 100, purchasePrice: CATALOG[type].price, fish: [] };
   if (type === 'door') base.doorStyle = normalizeDoorStyle(doorStyle);
@@ -415,6 +423,7 @@ export function createGame(mode = 'management', { difficulty = 'normal', advisor
   }
   bindMode(state, mode);
   initializeStatusHistory(state, true);
+  initializeVenueGrowth(state, true);
   return state;
 }
 
@@ -427,6 +436,7 @@ export function nameAquarium(state, input) {
   state.aquariumName = name;
   state.cash = isCreator(state) ? 0 : STARTING_CAPITAL;
   initializeStatusHistory(state, true);
+  initializeVenueGrowth(state, true);
   state.setupStage = 'entrance';
   return '';
 }
@@ -440,6 +450,7 @@ export function createSampleGame() {
   state.hasOpened = true;
   state.cash = 325000;
   initializeStatusHistory(state, true);
+  initializeVenueGrowth(state, true);
   state.reserve = ['tetra', 'clown', 'tang', 'jelly'];
   state.speed = 1;
   state.staff = [{ id: 's-1', name: 'ミナ', role: '飼育員' }, { id: 's-2', name: 'アオ', role: '受付係' }];
@@ -815,7 +826,7 @@ function validSave(state, slot) {
   if (!Number.isInteger(state.landLevel) || !landStages(state)[state.landLevel] ||
       !['name', 'entrance', 'ready'].includes(state.setupStage) || typeof state.aquariumName !== 'string' ||
       !Array.isArray(state.items) || !Array.isArray(state.stock) || !Array.isArray(state.reserve) ||
-      !Array.isArray(state.visitors) || !Array.isArray(state.staff) || !state.player ||
+      !Array.isArray(state.visitors) || state.visitors.length > MAX_VISITORS || !Array.isArray(state.staff) || !state.player ||
       ![state.player.x, state.player.y, state.player.angle, state.cash, state.debt, state.profit,
         state.revenue, state.expenses, state.minute].every(Number.isFinite) ||
       !Number.isSafeInteger(state.nextId) || state.nextId < 1) return false;
@@ -848,7 +859,7 @@ function validSave(state, slot) {
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state);
+  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state);
 }
 
 function decodeSave(raw, slot) {
@@ -903,6 +914,7 @@ function decodeSave(raw, slot) {
   }
   if (!validSave(state, slot)) return null;
   initializeStatusHistory(state);
+  initializeVenueGrowth(state);
   ensureAnimalRecords(state);
   restoreRosterSettings(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);

@@ -2,12 +2,14 @@
 // Keep just enough to recover daily receipts, long-term records and the last twelve closeouts.
 import { exhibitionStatistics } from './animal-care.js';
 import { isCreator } from './modes.js';
-import { dateParts, nextSettlement, visitorDemand, visitorSatisfaction } from './simulation.js';
+import { dateMinute, dateParts, nextSettlement, visitorDemand, visitorSatisfaction } from './simulation.js';
 import { nextLoanPayment } from './operations.js';
 import { monthlyFeedCost } from './care-supplies.js';
 
 const DAY = 1440;
 const MONTHS_KEPT = 12;
+const DAYS_KEPT = 62;
+const FORECAST_MIN_DAYS = 3;
 const dayIndex = minute => Math.floor(minute / DAY);
 const monthIndex = date => (date.year - 1) * 12 + date.month - 1;
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -58,16 +60,59 @@ function newHistory(state, fresh) {
 export function initializeStatusHistory(state, fresh = false) {
   if (isCreator(state)) return;
   if (fresh || !state.statusHistory) state.statusHistory = newHistory(state, fresh);
+  const h = state.statusHistory;
+  if (h.trend === undefined) h.trend = initialTrend(state, h);
+}
+
+function initialTrend(state, h) {
+  const date = dateParts(state.minute);
+  const day = dayIndex(state.minute);
+  // The older ledger kept yesterday's actual attendance, but no daily sales breakdown.
+  const days = [];
+  if (day > 0 && h.day === day && count(h.yesterday)) {
+    const previous = date.day === 1 ? h.months.at(-1) : null;
+    const visitorsAtClose = date.day === 1
+      ? (previous && monthIndex(previous) + 1 === monthIndex(date) ? previous.visitors : null)
+      : (h.monthExact ? h.dayBase : null);
+    days.push({day:day-1, sales:null, visitors:h.yesterday, salesAtClose:null, visitorsAtClose});
+  }
+  const salesBase = date.day === 1 || state.revenue === 0 ? 0
+    : state.minute % DAY === 0 && count(state.revenue) ? state.revenue : null;
+  return {days, salesBase};
+}
+
+function validTrend(trend, day) {
+  if (!trend || !optional(trend.salesBase, count) || !Array.isArray(trend.days) || trend.days.length > DAYS_KEPT) return false;
+  let last = -1;
+  for (const row of trend.days) {
+    if (!row || !count(row.day) || row.day <= last || row.day >= day ||
+        ![row.sales,row.visitors,row.salesAtClose,row.visitorsAtClose].every(n => optional(n, count)) ||
+        (row.sales != null && row.salesAtClose != null && row.sales > row.salesAtClose) ||
+        (row.visitors != null && row.visitorsAtClose != null && row.visitors > row.visitorsAtClose)) return false;
+    last = row.day;
+  }
+  return true;
 }
 
 function dailyCount(history, day, paid) {
   return history.day === day && history.dayBase !== null && paid >= history.dayBase ? paid - history.dayBase : null;
 }
 
+function dailySales(h, day, base, total) {
+  return h.day === day && count(base) && count(total) && total >= base ? total - base : null;
+}
+
 // Called at midnight before the monthly books are cleared, even when the simulation fast-forwards.
 export function closeStatusDay(state) {
   const h = state.statusHistory, day = dayIndex(state.minute), paid = state.monthAdmissions;
+  if (day <= h.day) return;
   h.yesterday = dailyCount(h, day - 1, paid);
+  const trend = h.trend;
+  const sales = dailySales(h,day-1,trend.salesBase,state.revenue);
+  trend.days.push({day:day-1, sales, visitors:h.yesterday, salesAtClose:count(state.revenue) ? state.revenue : null,
+    visitorsAtClose:h.monthExact && count(paid) ? paid : null});
+  while (trend.days.length && trend.days[0].day < day - DAYS_KEPT) trend.days.shift();
+  trend.salesBase = count(state.revenue) ? state.revenue : null;
   h.dayPeak = highest(h.dayPeak, h.yesterday);
   h.day = day;
   h.dayBase = paid;
@@ -87,6 +132,7 @@ export function closeStatusMonth(state) {
   h.reviewsExact = true;
   h.openingCash = report.cash;
   h.dayBase = 0;
+  h.trend.salesBase = 0;
 }
 
 export function validStatusHistory(state) {
@@ -97,7 +143,8 @@ export function validStatusHistory(state) {
       ![h.dayBase,h.yesterday,h.dayPeak,h.monthPeak,h.revenuePeak].every(n => optional(n, count)) ||
       !optional(h.openingCash, money) || !optional(h.priorVisitors,count) ||
       typeof h.monthExact !== 'boolean' || typeof h.reviewsExact !== 'boolean' || typeof h.totalExact !== 'boolean' ||
-      h.totalExact && !h.monthExact || !Array.isArray(h.months) || h.months.length > MONTHS_KEPT) return false;
+      h.totalExact && !h.monthExact || !Array.isArray(h.months) || h.months.length > MONTHS_KEPT ||
+      (h.trend !== undefined && !validTrend(h.trend, h.day))) return false;
   let last = -1;
   const now = monthIndex(dateParts(state.minute));
   return h.months.every(row => {
@@ -109,6 +156,52 @@ export function validStatusHistory(state) {
     last = index;
     return true;
   });
+}
+
+function trendSnapshot(state, h, date, todayVisitors, monthVisitors) {
+  const trend = h.trend ?? initialTrend(state, h);
+  const today = dayIndex(state.minute);
+  const monthStart = today - date.day + 1;
+  const nextMonthStart = dayIndex(dateMinute(date.year + (date.month === 12 ? 1 : 0), date.month % 12 + 1, 1));
+  const monthDays = nextMonthStart - monthStart;
+  const byDay = new Map(trend.days.map(row => [row.day,row]));
+  const todaySales = dailySales(h,today,trend.salesBase,state.revenue);
+  const daily = [];
+  for (let day = Math.max(0, today - DAYS_KEPT + 1); day <= today; day++) {
+    const {year, month, day:calendarDay} = dateParts(day * DAY);
+    const record = byDay.get(day);
+    const open = day === today;
+    daily.push({day,year,month,date:calendarDay,open,
+      sales:open ? todaySales : record?.sales ?? null,
+      visitors:open ? todayVisitors : record?.visitors ?? null});
+  }
+  const monthly = h.months.map(row => ({year:row.year,month:row.month,sales:row.revenue,visitors:row.visitors}));
+  // Compare to the exact same calendar date. A shorter month has no substitute date.
+  const previousYear = date.year - (date.month === 1 ? 1 : 0);
+  const previousMonth = date.month === 1 ? 12 : date.month - 1;
+  const previousDay = dayIndex(dateMinute(previousYear, previousMonth, date.day));
+  const prior = byDay.get(previousDay);
+  // On the last day of that month, the monthly closeout itself is an exact end-of-day observation.
+  const closedMonth = previousDay + 1 === monthStart
+    ? monthly.find(row => row.year === previousYear && row.month === previousMonth) : null;
+  const comparison = {
+    year:previousYear,month:previousMonth,date:date.day,
+    status:previousYear === 0 ? 'no-prior-month' : !Number.isFinite(previousDay) ? 'short-month' : 'missing'
+  };
+  const forecast = {};
+  for (const [key, current] of [['sales',state.revenue],['visitors',monthVisitors]]) {
+    const previous = prior?.[key+'AtClose'] ?? closedMonth?.[key] ?? null;
+    comparison[key] = {current,previous,change:diff(current,previous)};
+    if (previous !== null) comparison.status = 'ok';
+    const complete = trend.days.filter(row => row.day >= monthStart && row.day < today && row[key] !== null);
+    const days = complete.length;
+    const closedTotal = complete.reduce((sum,row) => sum + row[key],0);
+    // Do not lower an estimate below already booked receipts or extrapolate an unknown monthly total.
+    const estimate = days >= FORECAST_MIN_DAYS && current !== null
+      ? Math.max(current, Math.round(closedTotal / days * monthDays)) : null;
+    forecast[key] = {actual:current,estimate,days,closedTotal};
+  }
+  return {today,dayOfMonth:date.day,monthDays,minForecastDays:FORECAST_MIN_DAYS,daily,monthly,forecast,comparison};
 }
 
 // A dashboard read never books a transaction. Cash change includes building and financing,
@@ -129,7 +222,7 @@ export function statusDashboard(state) {
   const { species, animals, exhibitHealth, waterQuality } = exhibitionStatistics(state);
   const history = h.months.map(row => ({...row}));
   return {
-    date, since:h.since, exhibits:{species, animals},
+    date, since:h.since, exhibits:{species, animals}, trends:trendSnapshot(state,h,date,today,month),
     finance:{
       cash:state.cash, available:state.cash - bill.total, cashChange:diff(state.cash,h.openingCash),
       revenue:state.revenue, expenses:state.expenses, bookedProfit:state.profit, profit:state.profit - bill.accrued,

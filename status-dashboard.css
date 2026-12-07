@@ -171,3 +171,155 @@
 }
 .sd-chart figcaption { margin-top:5px; color:var(--sd-muted); font-size:12px; }
 .sd-chart figcaption:empty { display:none; }
+
+.sd-ranking-host { grid-column:1 / -1; min-width:0; }
+.sd-growth,.sd-visitor-summary {
+  align-self:start; padding:clamp(9px,1.25cqw,18px); border:1px solid #496779;
+  background:linear-gradient(145deg,#173e52,#132e45); border-radius:5px;
+}
+.sd-growth [hidden],.sd-visitor-summary [hidden] { display:none !important; }
+.sd-section-head,.sd-rank-top,.sd-axis-head,.sd-standing h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.sd-section-head { margin-bottom:7px; }
+.sd-section-head select {
+  min-height:30px; min-width:0; max-width:60%; border-radius:4px; padding:2px 3px;
+  font:inherit; font-size:14px; font-weight:650; color:var(--sd-ink); border:1px solid #547481; background:#1d4155; cursor:pointer;
+}
+.sd-place { padding:4px 0 4px 5px; border:0; background:transparent; font-size:13px; color:var(--sd-water); cursor:pointer; }
+.sd-rank-top { align-items:end; padding:0 0 7px; }
+.sd-stars { display:block; color:#f1cf78; font-size:clamp(16px,2cqw,26px); letter-spacing:.08em; line-height:1.1; }
+.sd-rank-top .sd-rank-name { margin-top:3px; font-size:clamp(18px,2.35cqw,34px); color:#ffebc0; font-weight:760; line-height:1.15; }
+.sd-points { flex:none; padding-left:5px; text-align:right; }
+.sd-points span { display:block; color:#d2e1de; font-size:12px; }
+.sd-points strong { display:block; color:#edf1e1; font-size:clamp(20px,2.4cqw,37px); line-height:1.14; }
+.sd-next {
+  display:grid; grid-template-columns:1fr auto auto; align-items:baseline; column-gap:5px; row-gap:6px;
+  width:100%; border:0; border-block:1px solid #446171; background:transparent; color:var(--sd-muted);
+  padding:8px 0; text-align:left; cursor:pointer; font-size:13px;
+}
+.sd-next>b { color:var(--sd-gold); white-space:nowrap; font-size:14px; }
+.sd-next>i { color:var(--sd-gold); font-style:normal; }
+.sd-next .sd-track { grid-column:1/-1; }
+.sd-next .sd-track i { background:linear-gradient(90deg,#aa8b54,#edcb83); }
+.sd-social { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding-top:6px; }
+.sd-social button { display:grid; grid-template-columns:auto 1fr; align-items:baseline; justify-items:start; gap:0 5px; border:0; padding:2px 3px; background:transparent; text-align:left; color:var(--sd-muted); font:inherit; font-size:13px; cursor:pointer; }
+.sd-social button+button { padding-left:10px; border-left:1px solid #536e76; }
+.sd-social b { color:var(--sd-ink); font-size:clamp(17px,1.9cqw,25px); }
+.sd-social small { white-space:normal; grid-column:1/-1; line-height:1.25; color:var(--sd-muted); font-size:12px; }
+.sd-ending { width:100%; min-height:32px; margin-top:7px; padding:3px 8px; background:#4c4133; border:1px solid #b29a65; color:#f7e0a6; border-radius:3px; font-size:14px; }
+.sd-goals,.sd-achieved { list-style:none; padding:0; margin:5px 0; }
+.sd-goals li,.sd-achieved li { padding:4px 0; border-bottom:1px solid #425e70; font-size:13px; }
+.sd-goals li { display:flex; align-items:baseline; justify-content:space-between; gap:6px; }
+.sd-goals b { font-weight:600; text-align:right; }
+.sd-goals .met b { color:#a2dfb7; }
+.sd-standing { padding:5px 0; }
+.sd-standing+.sd-standing { border-top:1px solid #436273; }
+.sd-standing b { color:var(--sd-gold); font-size:17px; }
+.sd-standing p,.sd-reason,.sd-evidence { margin:5px 0; font-size:14px; line-height:1.45; }
+.sd-evidence,.sd-standing small,.sd-axis-change { color:var(--sd-muted); }
+.sd-growth summary,.sd-visitor-summary summary { color:var(--sd-water); padding:5px 0; font-size:13px; cursor:pointer; }
+.sd-growth .sd-metric,.sd-visitor-summary .sd-metric { padding:7px; }
+.sd-demand-facts,.sd-visitor-summary details dl { margin:4px 0; }
+.sd-visitor-summary .sd-demand-facts dd { font-size:clamp(16px,1.7cqw,23px); }
+.sd-axis-grid { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:6px; }
+.sd-axis {
+  display:grid; grid-template-columns:1fr auto; gap:4px; align-items:baseline;
+  padding:7px 8px; text-align:left; border:1px solid #466474; background:#1a3b4d; border-radius:3px; color:#d8e7e1; font:inherit; font-size:13px; cursor:pointer;
+}
+.sd-axis[aria-pressed=true] { border-color:#d3b472; background:#284855; color:#f3d69b; }
+.sd-axis b { font-size:16px; color:var(--sd-ink); }
+.sd-axis .sd-track { grid-column:1 / -1; width:100%; height:3px; }
+.sd-axis-detail .sd-axis-head { align-items:baseline; padding-bottom:3px; }
+.sd-axis-head h3 { font-size:clamp(18px,1.85cqw,27px); color:#ffe8b2; }
+.sd-axis-head strong { font-size:clamp(22px,2.7cqw,36px); color:#f9d493; }
+.sd-axis-change { font-size:13px; margin:0 0 8px; }
+.sd-evidence:empty { display:none; }
+.sd-axis-detail details { margin-top:8px; border-top:1px solid #426273; }
+@container aquarium-game (max-width:700px) {
+  .sd-growth,.sd-visitor-summary { padding:6px; }
+  .sd-section-head { gap:3px; margin-bottom:4px; }
+  .sd-section-head select { min-height:27px; font-size:13px; }
+  .sd-rank-top { padding-bottom:4px; }
+  .sd-rank-top .sd-rank-name { margin-top:2px; }
+  .sd-next { padding:5px 0; row-gap:4px; }
+  .sd-social { padding-top:3px; gap:3px; }
+  .sd-social button+button { padding-left:6px; }
+  .sd-axis-grid { gap:3px; }
+  .sd-axis { padding:4px; gap:2px; font-size:12px; }
+  .sd-axis b { font-size:14px; }
+  .sd-growth .sd-metric,.sd-visitor-summary .sd-metric { padding:4px; }
+  .sd-tabs button:last-child { padding-inline:7px; }
+  .sd-priority-warning { margin-top:2px; min-height:25px; }
+}
+.sd-same-day { margin:1px 0 3px; font-size:12px; color:var(--sd-muted); line-height:1.35; }
+.sd-goal-select { display:flex; align-items:center; gap:5px; margin:3px 0 7px; color:var(--sd-muted); font-size:13px; }
+.sd-goal-select select,.league-comparison select {
+  min-width:0; max-width:100%; min-height:29px; border:1px solid #5a7880; border-radius:4px;
+  padding:2px 4px; background:#1e4256; color:var(--sd-ink); font:inherit; font-size:13px;
+}
+.sd-goal-select select { max-width:calc(100% - 2.5em); }
+.sd-ranking-host { display:grid; align-items:stretch; grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr); gap:clamp(6px,1.4cqw,20px); }
+.league-card { min-width:0; padding:clamp(9px,1.5cqw,24px); border:1px solid #446674; border-radius:5px; background:#143348; }
+.league-card:first-child { background:linear-gradient(135deg,#254857 0,#17374c 58%,#132c42); border-color:#727565; }
+.league-card h3 { color:#f9e3ae; }
+.league-hero { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; margin:4px 0; }
+.league-hero strong { font-size:clamp(27px,4.5cqw,55px); font-weight:770; letter-spacing:-.03em; color:#f9d594; line-height:1.2; }
+.league-hero span { color:var(--sd-muted); font-size:14px; }
+.league-hero [data-sign=up] { color:#a2dfba; }
+.league-hero [data-sign=down] { color:#ffd0ae; }
+.league-best { font-size:14px; color:var(--sd-ink); }
+.league-period,.league-rules,.league-caption { margin:8px 0 0; font-size:13px; line-height:1.4; color:var(--sd-muted); }
+.league-period { padding-top:7px; border-top:1px solid #486775; }
+.league-comparison label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 7px; font-size:14px; font-weight:650; }
+.league-comparison select { max-width:100%; font-weight:500; }
+.league-comparison table { width:100%; margin-top:6px; border-collapse:collapse; table-layout:fixed; font-size:14px; overflow-wrap:anywhere; }
+.league-comparison th,.league-comparison td { padding:5px 4px; border-bottom:1px solid #3e5f70; text-align:right; }
+.league-comparison th:first-child { text-align:left; width:29%; font-weight:500; color:var(--sd-muted); }
+.league-comparison thead th { color:#ead3a5; font-size:13px; }
+.league-comparison td:nth-child(2) { color:var(--sd-water); }
+.league-comparison[hidden] { display:none; }
+@container aquarium-game (max-width:700px) {
+  .league-card { padding:7px; }
+  .league-hero { margin:2px 0; }
+  .league-hero span,.league-period,.league-rules,.league-caption,.league-best { font-size:12px; }
+  .league-period,.league-rules,.league-caption { margin-top:4px; }
+  .league-comparison table { margin-top:3px; font-size:13px; }
+  .league-comparison th,.league-comparison td { padding:3px 2px; }
+}
+@container aquarium-game (max-width:495px) {
+  .sd-ranking-host { grid-template-columns:1fr; }
+}
+
+.sd-navigation { display:flex; justify-content:space-between; align-items:end; gap:4px; padding-right:clamp(7px,1.85cqw,28px); border-bottom:1px solid #8e805f; }
+.sd-navigation .sd-tabs { flex:none; padding-right:0; border-bottom:0; }
+.sd-pane-tools { min-width:0; }
+.sd-pane-tools .sd-section-head { padding-block:1px 3px; margin:0; }
+.sd-pane-tools .sd-section-head:has([data-show-ranking][hidden]) select { max-width:100%; }
+.sd-pane-tools [hidden] { display:none; }
+@container aquarium-game (max-width:700px) {
+  .sd-navigation { gap:0; padding-right:5px; }
+  .sd-navigation .sd-tabs { padding-left:4px; gap:0; }
+  .sd-navigation .sd-tabs button { min-width:49px; padding-inline:7px; }
+  .sd-pane-tools .sd-section-head { gap:4px; }
+  .sd-pane-tools .sd-place { font-size:12px; }
+  .sd-pane-tools select { max-width:110px; height:27px; padding:0 2px; }
+  .sd-rank-top { display:grid; grid-template-columns:1fr auto; align-items:center; gap:2px; }
+  .sd-rank-top>div:first-child { display:contents; }
+  .sd-stars { grid-column:1; grid-row:1; }
+  .sd-rank-name { grid-column:1 / -1; grid-row:2; }
+  .sd-points { grid-column:2; grid-row:1; display:flex; align-items:baseline; gap:4px; }
+  .sd-points strong { font-size:18px; }
+  .sd-growth .sd-social small { font-size:11.5px; }
+  .league-comparison label { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px; font-size:13px; }
+  .league-comparison select { width:100%; height:28px; }
+}
+@container aquarium-game (max-width:490px) {
+  .sd-navigation { flex-wrap:wrap; }
+  .sd-pane-tools { margin-left:auto; }
+}
+@container aquarium-game (max-width:700px) and (max-height:350px) {
+  #management-dashboard[data-active-tab=finance] .sd-row { min-height:20px; padding:1px 0; }
+  #management-dashboard[data-active-tab=finance] dl { margin-top:2px; }
+  #management-dashboard[data-active-tab=finance] summary { padding:3px 0; min-height:24px; }
+  #management-dashboard[data-active-tab=finance] details { margin-top:2px; }
+  #management-dashboard .sd-ending { margin:2px 0 0; }
+}

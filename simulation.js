@@ -3,7 +3,7 @@ import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotate
 import { monthlyPayroll } from './economy.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { jointGroup } from './joint-tanks.js';
-import { isCreator } from './modes.js';
+import { isCreator, MAX_VISITORS } from './modes.js';
 import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 import { monthlyCommerce } from './commercial-ledger.js';
 import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
@@ -14,13 +14,16 @@ import { CARE_BALANCE } from './care-balance.js';
 import { careCriticalEvent } from './care-alerts.js';
 import { closeFeedMonth } from './care-supplies.js';
 import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './status-data.js';
+import { arrivalConditions } from './arrival-balance.js';
+import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
+import { recordVenueRanking } from './venue-ranking.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
 const YEAR = 365 * DAY;
 const OPEN = 9 * 60;
 const CLOSE = 18 * 60;
-export const MAX_VISITORS = 18;
+export { MAX_VISITORS };
 const REPUTATION = { fullDemandScore: 95, minimumDemand: .75, demandPerPoint: .008 };
 const EPSILON = 1e-8;
 
@@ -360,7 +363,8 @@ function beginWatching(state, v) {
   }
   v.phase = 'watch';
   const exhibit = jointGroup(state.items, tank);
-  if (!v.viewed.includes(tank.id)) v.views++;
+  const firstView = !v.viewed.includes(tank.id);
+  if (firstView) v.views++;
   for (const part of exhibit) {
     if (!v.viewed.includes(part.id)) v.viewed.push(part.id);
   }
@@ -368,6 +372,7 @@ function beginWatching(state, v) {
   const count = exhibit.reduce((total, part) => total + part.fish.length, 0);
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
+  if (firstView) recordGrowthViewing(state, neighbours >= 3);
   const calm = isCreator(state) && !state.creatorSettings.complaints;
   const careScore = count ? exhibitCareBonus(state, tank) : 0;
   if (calm && (!count || neighbours >= 3)) {
@@ -449,20 +454,23 @@ function admit(state, skin) {
 function payAtReception(state, v) {
   if (!isCreator(state)) {
     const counter=state.items.find(e=>e.id===v.receptionId) ?? openingAccess(state).counter;
-    if (staffAtPost(facilityStaff(state,counter),counter)) cueStaff(state,counter,'ticket');
+    const staffed = staffAtPost(facilityStaff(state,counter),counter);
+    if (staffed) cueStaff(state,counter,'ticket');
     delete v.receptionId;
     state.cash += v.ticket;
     state.revenue += v.ticket;
     state.profit += v.ticket;
     state.monthAdmissions++;
+    recordGrowthAdmission(state, staffed);
   }
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
 
 // These factors belong to the existing arrival simulation. The status panel reads the same result.
 export function visitorDemand(state) {
-  const fishFactor = exhibits(state).some(tank => tank.fish.length) ? 1 : .35;
-  const receptionFactor = state.staff.some(s => s.role === '受付係') ? 1 : .65;
+  const conditions = arrivalConditions(state);
+  const fishFactor = conditions.stockedExhibits ? 1 : .35;
+  const receptionFactor = conditions.staffedDesks ? 1 : .65;
   const current = visitorSatisfaction(state), previous = state.monthlyReport?.satisfaction;
   const reviews = current ?? previous ?? REPUTATION.fullDemandScore;
   const reviewSource = current != null ? 'current' : previous != null ? 'previous' : 'baseline';
@@ -470,15 +478,22 @@ export function visitorDemand(state) {
     1 + (reviews - REPUTATION.fullDemandScore) * REPUTATION.demandPerPoint));
   const fishReceptionFactor = fishFactor * receptionFactor;
   const appeal = fishReceptionFactor * reputation;
-  return {fishFactor, receptionFactor, reputation, fishReceptionFactor, reviewSource,
+  return {...conditions, fishFactor, receptionFactor, reputation, fishReceptionFactor, reviewSource,
     adultDemand:appeal * Math.min(1, 1200 / Math.max(1, state.admission ?? 1200)),
     childDemand:appeal * Math.min(1, 600 / Math.max(1, state.childAdmission ?? 600))};
 }
 
-function tryArrival(state) {
-  const slot = Math.floor((state.minute - OPEN) / 16);
-  const skin = (slot * 3) % 8, child = skin === 2 || skin === 6;
+function tryArrival(state, elapsed) {
+  if (state.visitors.length >= MAX_VISITORS) return;
   const demand = visitorDemand(state);
+  if (state.visitors.length >= demand.capacity) return;
+  // Opportunities are spread over the day on a two-minute grid. Varying their
+  // frequency still attracts extra guests when ticket conversion is already 100%.
+  const opportunity = Math.floor(elapsed / demand.arrivalInterval);
+  if (opportunity === Math.floor((elapsed - 2) / demand.arrivalInterval)) return;
+  if (state.visitors.filter(v => v.phase === 'reception').length >= demand.queueCapacity) return;
+  const slot = Math.floor(state.minute / DAY) * 90 + opportunity;
+  const skin = (slot * 3) % 8, child = skin === 2 || skin === 6;
   const probability = child ? demand.childDemand : demand.adultDemand;
   const roll = ((slot * 37 + 11) % 101 + .5) / 101;
   if (roll < probability) admit(state, skin);
@@ -490,7 +505,8 @@ export function bootstrapVisitors(state) {
   state.visitorsBootstrapped = true;
   if (isCreator(state)) { syncVisitorRoutes(state); return; }
   if (!isOpen(state) || state.visitors.length) return;
-  for (let n = 0; n < 6; n++) {
+  const sampleGuests = Math.min(6, arrivalConditions(state).capacity);
+  for (let n = 0; n < sampleGuests; n++) {
     const v = admit(state, (state.nextVisitorId * 3) % 8);
     if (!v) break;
     // Sample guests have already crossed reception before the camera appears.
@@ -616,8 +632,10 @@ function stepVisitor(state, v) {
   if (v.phase === 'exit') {
     if (!v.destination || !sameCell(foot(v), v.destination)) return true;
     if (!isCreator(state) && v.scoreCount) {
-      state.visitScoreTotal += Math.round(v.scoreSum / v.scoreCount);
+      const score = Math.round(v.scoreSum / v.scoreCount);
+      state.visitScoreTotal += score;
       state.ratedVisits++;
+      recordGrowthReview(state, score);
     }
     return false;
   }
@@ -659,6 +677,7 @@ function closeMonth(state) {
     debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
   closeStatusMonth(state);
+  closeGrowthMonth(state, state.monthlyReport);
   delete state.commercialLedger;
   state.pendingUpkeep = state.pendingPayroll = 0;
   state.revenue = state.expenses = state.profit = state.monthAdmissions = state.upkeepRemainder = 0;
@@ -697,6 +716,7 @@ function tick(state) {
   if (!creator && minuteOfDay === 0) {
     closeStatusDay(state);
     if (dateParts(state.minute).day === 1) report = closeMonth(state);
+    if (closeGrowthDay(state)) recordVenueRanking(state, Math.floor(state.minute / DAY) - 1);
   }
   if (state.bankrupt) return report;
   let emergency = '';
@@ -706,7 +726,8 @@ function tick(state) {
   }
   if (!creator && minuteOfDay === CLOSE) closeDoors(state);
   if (!creator && minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
-  if (!creator && (minuteOfDay - OPEN) % 16 === 3 && isOpen(state)) tryArrival(state);
+  const elapsed = minuteOfDay - OPEN - 3;
+  if (!creator && elapsed >= 0 && elapsed % 2 === 0 && isOpen(state)) tryArrival(state, elapsed);
   if (state.visitors.length) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));
