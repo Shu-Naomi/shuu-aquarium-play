@@ -5,7 +5,7 @@ import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from '
 import { visitorSprite } from './life-art.js';
 import { residentShu, walkShuSprite } from './shu.js';
 import { walkDogFrame } from './walk-shu.js';
-import { walkShuLight, drawWalkShuShadow, SHU_TILE_SCALE } from './walk-shu-light.js';
+import { walkShuLight, drawWalkShuShadow, shuShadowStamp, SHU_TILE_SCALE } from './walk-shu-light.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
@@ -524,6 +524,21 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     const length=Math.max(1,Math.hypot(forward,strafe)),step=dt*2.25/length;
     if(forward||strafe)safeMove(state,(Math.cos(p.angle)*forward-Math.sin(p.angle)*strafe)*step,(Math.sin(p.angle)*forward+Math.cos(p.angle)*strafe)*step);
   }
+  function paintGroundShadow(x,y,fx,fy,length,width,opacity,kind){
+    const p=camera(x,y);
+    if(p.z<=NEAR)return;
+    const scale=focal/p.z;
+    const along=fx*dirX+fy*dirY,across=-fy*dirX+fx*dirY;
+    // Project the two axes of this small footprint onto the actual floor,
+    // including the perspective shear at either side of the viewing cone.
+    const xx=length*scale*(fx*rightX+fy*rightY-p.x/p.z*along);
+    const xy=-length*scale*eye/p.z*along;
+    const yx=width*scale*(-fy*rightX+fx*rightY-p.x/p.z*across);
+    const yy=-width*scale*eye/p.z*across;
+    g.save();g.transform(xx,xy,yx,yy,sx(p),sy(p,0));
+    g.globalAlpha*=opacity;g.imageSmoothingEnabled=true;
+    g.drawImage(shuShadowStamp(kind),-1,-1,2,2);g.restore();
+  }
   function walkingDog(state,now){
     const dog=residentShu(state,now);
     if(!dog)return null;
@@ -576,7 +591,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,isStaffPanelOpen=()=>
     const dog=walkingDog(state,now);
     // Paint only on the floor. Furniture, glazing and people occlude the shadow
     // independently of whether they stand in front of the dog's head or body.
-    if(dog?.frame)drawWalkShuShadow(dog.shu,dog.frame,dog.light,clippedPoly,dog.pawOnFloor);
+    if(dog?.frame)drawWalkShuShadow(dog.shu,dog.frame,dog.light,paintGroundShadow,dog.pawOnFloor);
     if(!outdoors)backgroundWalls(land);
     const objects=[];
     for(const e of state.items){

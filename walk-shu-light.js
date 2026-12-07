@@ -80,24 +80,52 @@ export function walkShuLight(state,x,y,rightX,rightY){
     offsetY:.038-(direction>.001?ly/direction:0)*.16*tankLight*balance};
 }
 
-const outline=Array.from({length:14},(_,i)=>[Math.cos(i*Math.PI/7),Math.sin(i*Math.PI/7)]);
-export function drawWalkShuShadow(dog,frame,light,clippedPoly,pawOnFloor) {
+// Both stamps have fully transparent edges. Their alpha is sampled on the floor
+// before furniture and actors are drawn, so the paving pattern stays visible.
+const shadowStamps=new Map();
+export function shuShadowStamp(kind){
+  if(shadowStamps.has(kind))return shadowStamps.get(kind);
+  const c=document.createElement('canvas');c.width=72;c.height=48;
+  const g=c.getContext('2d'),pixels=g.createImageData(c.width,c.height);
+  for(let row=0;row<c.height;row++)for(let col=0;col<c.width;col++){
+    const u=(col+.5)/c.width*2-1,v=(row+.5)/c.height*2-1;
+    // The ribcage is wider than the flanks. A paw has a compact pressure
+    // centre; the surrounding penumbra fades smoothly into the same stamp.
+    const width=kind==='body'? .85+.15*Math.exp(-(((u-.27)/.48)**2)):1;
+    const falloff=Math.max(0,1-u*u-v*v/(width*width));
+    const i=(row*c.width+col)*4;
+    pixels.data[i]=23;pixels.data[i+1]=33;pixels.data[i+2]=43;
+    pixels.data[i+3]=Math.round(255*falloff*falloff);
+  }
+  g.putImageData(pixels,0,0);shadowStamps.set(kind,c);return c;
+}
+
+export function drawWalkShuShadow(dog,frame,light,paint,pawOnFloor) {
   const heading=Number.isFinite(frame?.heading)?frame.heading:Math.atan2(dog.dy,dog.dx);
   const fx=Math.cos(heading),fy=Math.sin(heading),{x,y}=dog.position;
-  // Model +side points to the dog's right, as seen from above on the map.
-  const world=(forward,side)=>[x+fx*forward-fy*side,y+fy*forward+fx*side];
-  function oval(cx,cy,length,width,color){
-    const corners=outline.map(([u,v])=>[cx+fx*u*length-fy*v*width,cy+fy*u*length+fx*v*width]);
-    clippedPoly(corners,0,color);
-  }
-  for(const [spread,displacement,alpha] of [[1.26,1,.065],[1,.63,.10],[.78,.28,.12]]){
-    oval(x+light.offsetX*displacement,y+light.offsetY*displacement,.25*spread,.115*spread,'rgba(17,29,42,'+alpha+')');
-  }
-  for(const {forward,side,lift} of frame?.contacts||[]){
-    const elevation=Math.max(0,lift*SHU_TILE_SCALE),near=1-clamp(elevation/.10,0,1);
-    const [footX,footY]=pawOnFloor?.(forward,side) || world(forward*SHU_TILE_SCALE,side*SHU_TILE_SCALE);
-    const offset=(1-near)*.28;
-    oval(footX+light.offsetX*offset,footY+light.offsetY*offset,.044+.014*(1-near),.027+.01*(1-near),
-      'rgba(19,26,32,'+(.06+.30*near*near)+')');
+  const sitting=frame?.action==='sit' && (frame.phase===1 || frame.phase===2);
+  const sniffing=frame?.action==='sniff';
+  const forward=sitting?-.042:sniffing?.045:.008;
+  // A lowered body brings a denser, shorter shadow towards its supporting
+  // paws. Keep the ribcage as one diffuse shape rather than nested flat rings.
+  const cast=sitting?.42:.68;
+  paint(x+fx*forward+light.offsetX*cast,y+fy*forward+light.offsetY*cast,
+    fx,fy,sitting?.255:sniffing?.345:.32,sitting?.166:.173,sitting?.37:.32,'body');
+
+  for(const foot of frame?.contacts||[]){
+    const {forward,side,lift}=foot;
+    // FK supplies the sole clearance in model lengths. A walking paw is
+    // already swinging freely at roughly 0.04 tile above the floor.
+    const clearance=Math.max(0,lift*SHU_TILE_SCALE);
+    const airborne=clamp(clearance/.05,0,1);
+    const pressure=clamp(1-clearance/.013,0,1);
+    const [footX,footY]=pawOnFloor?.(forward,side) ||
+      [x+SHU_TILE_SCALE*(fx*forward-fy*side),y+SHU_TILE_SCALE*(fy*forward+fx*side)];
+    // The airborne paw casts a broader, fainter patch away from the lamp.
+    // The small dark core belongs only to the part of a sole touching down.
+    const drift=.29*airborne;
+    paint(footX+light.offsetX*drift,footY+light.offsetY*drift,fx,fy,
+      .061+.035*airborne,.038+.028*airborne,.055+.15*(1-airborne)**2,'paw');
+    if(pressure>0)paint(footX,footY,fx,fy,.034,.021,.37*pressure*pressure,'paw');
   }
 }

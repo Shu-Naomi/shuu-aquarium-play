@@ -114,12 +114,14 @@ function availableSheet(direction, close) {
   return nearest;
 }
 
-let reflected=null, lastTint=null;
+let reflected=null, rim=null, lastTint=null;
 const gradients=new Map();
 function reflectedCell(atlas,index,sx,sy,light,side) {
   if (!reflected) {
     reflected=document.createElement('canvas');
     reflected.width=FRAME_WIDTH; reflected.height=FRAME_HEIGHT;
+    rim=document.createElement('canvas');
+    rim.width=FRAME_WIDTH; rim.height=FRAME_HEIGHT;
   }
   const ctx=reflected.getContext('2d');
   const level=Math.min(4,Math.round(light*4)), facing=Math.round(Math.max(-1,Math.min(1,side))*2);
@@ -131,13 +133,26 @@ function reflectedCell(atlas,index,sx,sy,light,side) {
   if (!gradients.has(key)) {
     const middle=FRAME_WIDTH*.5, offset=FRAME_WIDTH*.43*facing/2;
     const gradient=ctx.createLinearGradient(middle+offset,34,middle-offset,119);
-    gradient.addColorStop(0,'rgba(99,192,255,'+(.033*level)+')');
-    gradient.addColorStop(.57,'rgba(105,171,222,'+(.014*level)+')');
+    gradient.addColorStop(0,'rgba(99,192,255,'+(.019*level)+')');
+    gradient.addColorStop(.57,'rgba(105,171,222,'+(.008*level)+')');
     gradient.addColorStop(1,'rgba(81,140,210,0)');
     gradients.set(key,gradient);
   }
   ctx.globalCompositeOperation='source-atop';ctx.fillStyle=gradients.get(key);
   ctx.fillRect(0,0,FRAME_WIDTH,FRAME_HEIGHT);ctx.globalCompositeOperation='source-over';
+  // The pane catches the tips of the nearer ear, cheek and legs. Derive the
+  // narrow light-facing edge from this cel's silhouette, including the gaps
+  // between legs, so the muzzle and chest keep their own shadow values.
+  const edge=rim.getContext('2d');
+  edge.clearRect(0,0,FRAME_WIDTH,FRAME_HEIGHT);
+  edge.drawImage(atlas.image,sx,sy,FRAME_WIDTH,FRAME_HEIGHT,0,0,FRAME_WIDTH,FRAME_HEIGHT);
+  edge.globalCompositeOperation='destination-out';
+  edge.drawImage(atlas.image,sx,sy,FRAME_WIDTH,FRAME_HEIGHT,-facing,1,FRAME_WIDTH,FRAME_HEIGHT);
+  edge.globalCompositeOperation='source-in';
+  edge.fillStyle='rgba(126,211,242,'+(.048*level)+')';
+  edge.fillRect(0,0,FRAME_WIDTH,FRAME_HEIGHT);
+  edge.globalCompositeOperation='source-over';
+  ctx.drawImage(rim,0,0);
   lastTint={sheetId,index,key};
   return reflected;
 }
