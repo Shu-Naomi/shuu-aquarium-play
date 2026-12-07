@@ -82,7 +82,7 @@ let pendingSlot=null;
 let pendingManagement=null;
 let warningSignature='', adviceText='', adviceUntil=0;
 const view = {selectedId:null, draft:null, batchDrafts:[], idleView:false, debug:false, zoom:1};
-let fadeObstructions = true;
+let fadeObstructions = false;
 let batchProblem = '', batchCheckMinute = -1;
 let paintStroke=null, manualJointRotation=false, suspendedDraft=null;
 let orderQuantity = 1, displayQuantity = 1, lastOrderQuantity = 1, quotedBalance;
@@ -424,7 +424,7 @@ function navState(){
   const fade=$('idle-view');
   fade.hidden=!neutralManagement;
   fade.setAttribute('aria-pressed',String(fadeObstructions));
-  fade.textContent=fadeObstructions?'透過 ON':'透過 OFF';
+  fade.textContent=fadeObstructions?'壁透過 ON':'壁透過 OFF';
   $('aquarium').classList.toggle('creator-mode',creator);
   $('venue-subtitle').classList.toggle('mode-label',!!slot);
   $('finance-label').textContent=creator?'制作設定':'経営';

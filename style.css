@@ -57,6 +57,27 @@ button:disabled { opacity:.48; cursor:default; }
     transform:translateX(100dvw) rotate(90deg);
   }
 }
+/* Browser fullscreen notices occupy the physical bottom edge, even when the
+   hall is rotated in CSS. Resize the logical stage so touch targets and their
+   hit areas stay together, including the walk pad and the construction bar. */
+:root[data-aquarium-display="mobile"][data-fullscreen-entry] #landscape-stage {
+  --entry-depth:clamp(80px,28vmin,112px);
+  --entry-space:max(0px, calc(var(--entry-depth) - env(safe-area-inset-bottom,0px)));
+}
+@media (orientation:landscape) {
+  :root[data-aquarium-display="mobile"][data-fullscreen-entry] #landscape-stage {
+    /* On a landscape tablet the exit notice can reach one fifth of the viewport. */
+    --entry-depth:max(clamp(80px,28vmin,112px),21vh);
+    height:calc(100vh - var(--entry-space));
+    height:calc(100dvh - var(--entry-space));
+  }
+}
+@media (orientation:portrait) {
+  :root[data-aquarium-display="mobile"][data-fullscreen-entry] #landscape-stage {
+    width:calc(100vh - var(--entry-space));
+    width:calc(100dvh - var(--entry-space));
+  }
+}
 #aquarium {
   width:100%; height:100%;
   display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; grid-template-areas:"hud" "build" "world" "dock";

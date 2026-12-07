@@ -1,4 +1,4 @@
-// Use device identity rather than viewport orientation: narrow desktop windows are not phones.
+// A narrow desktop window still uses the desktop layout.
 function wantsMobileLandscape(device) {
   const hints = device.userAgentData;
   return hints?.mobile === true || hints?.platform === 'Android' ||
@@ -6,63 +6,126 @@ function wantsMobileLandscape(device) {
     (device.platform === 'MacIntel' && device.maxTouchPoints > 1);
 }
 
+const root = document.documentElement;
 const mobileLandscape = wantsMobileLandscape(navigator);
-document.documentElement.dataset.aquariumDisplay = mobileLandscape ? 'mobile' : 'desktop';
+root.dataset.aquariumDisplay = mobileLandscape ? 'mobile' : 'desktop';
 
 const toggle = document.getElementById('fullscreen-toggle');
 const label = toggle.querySelector('.fullscreen-label');
 const message = document.getElementById('display-message');
-let statusTimer;
-let orientationLocked = false;
-let entering = false;
+const standaloneMode = window.matchMedia('(display-mode: standalone)');
+const fullscreenMode = window.matchMedia('(display-mode: fullscreen)');
+const heldPointers = new Set();
+const entryClearanceMs = 7000;
+let noticeTimer, entryTimer;
+let entryExpired = false, orientationLocked = false;
+let pending = false, lastToggle = -Infinity;
+
+function dismissNotice() {
+  clearTimeout(noticeTimer);
+  message.hidden = true;
+}
 
 function announce(text) {
-  clearTimeout(statusTimer);
+  clearTimeout(noticeTimer);
   message.textContent = text;
   message.hidden = false;
-  statusTimer = setTimeout(() => { message.hidden = true; }, 5500);
+  noticeTimer = setTimeout(() => { message.hidden = true; }, 5500);
+}
+
+function clearEntry() {
+  clearTimeout(entryTimer);
+  delete root.dataset.fullscreenEntry;
+  heldPointers.clear();
+  entryExpired = false;
+}
+
+function allowForBrowserNotice() {
+  clearEntry();
+  root.dataset.fullscreenEntry = '';
+  entryTimer = setTimeout(() => {
+    entryExpired = true;
+    if (!heldPointers.size) clearEntry();
+  }, entryClearanceMs);
+}
+
+// Restore the dock between gestures, so it never moves away from a held finger.
+window.addEventListener('pointerdown', event => {
+  if (root.dataset.fullscreenEntry !== undefined) heldPointers.add(event.pointerId);
+}, {capture:true, passive:true});
+function releasePointer(event) {
+  if (heldPointers.delete(event.pointerId) && entryExpired && !heldPointers.size) {
+    entryTimer = setTimeout(() => { if (!heldPointers.size) clearEntry(); }, 0);
+  }
+}
+for (const type of ['pointerup','pointercancel']) window.addEventListener(type, releasePointer, {capture:true, passive:true});
+
+function appWindow() {
+  // A browser-level full screen (such as F11) also needs no nested element request.
+  return !document.fullscreenElement && (standaloneMode.matches || navigator.standalone === true || fullscreenMode.matches);
 }
 
 function syncFullscreen() {
   const active = Boolean(document.fullscreenElement);
+  toggle.hidden = appWindow();
   label.textContent = active ? '解除' : '全画面';
   toggle.title = active ? '全画面を解除' : '全画面表示';
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', String(active));
-  if (!active && orientationLocked) {
-    screen.orientation?.unlock?.();
-    orientationLocked = false;
+  if (!active) {
+    clearEntry();
+    if (orientationLocked) {
+      screen.orientation?.unlock?.();
+      orientationLocked = false;
+    }
+  }
+}
+
+async function lockLandscape() {
+  if (!mobileLandscape || !screen.orientation?.lock) return;
+  try {
+    await screen.orientation.lock('landscape');
+    orientationLocked = true;
+    // The user may already have exited while the OS was rotating.
+    syncFullscreen();
+  } catch {
+    // The existing rotated layout handles a device that keeps its current orientation.
   }
 }
 
 document.addEventListener('fullscreenchange', syncFullscreen);
+standaloneMode.addEventListener('change', syncFullscreen);
+fullscreenMode.addEventListener('change', syncFullscreen);
+window.addEventListener('pagehide', () => { clearEntry(); dismissNotice(); });
+window.addEventListener('pageshow', syncFullscreen);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearEntry(); else syncFullscreen();
+});
+syncFullscreen();
+
+// The only entry point is an explicit press in an ordinary browser tab.
 toggle.addEventListener('click', async () => {
-  if (entering) return;
-  entering = true;
+  const now = performance.now();
+  if (pending || appWindow() || now - lastToggle < 550) return;
+  lastToggle = now;
+  pending = true;
+  dismissNotice();
   try {
     if (document.fullscreenElement) {
       await document.exitFullscreen();
-      return;
-    }
-    const root = document.documentElement;
-    if (!document.fullscreenEnabled || !root.requestFullscreen) {
-      announce(mobileLandscape ? '全画面にするには、Chromeでこのページを開いてね。' : 'このブラウザでは全画面にできないよ。今のウィンドウで遊べるよ。');
-      return;
-    }
-    // The click supplies transient user activation for the full-screen request.
-    await root.requestFullscreen();
-    if (!mobileLandscape) return;
-    try {
-      await screen.orientation.lock('landscape');
-      orientationLocked = true;
-      syncFullscreen();
-    } catch {
-      announce('全画面に切り替えたよ。画面の向きはゲーム側で合わせるよ。');
+    } else if (!document.fullscreenEnabled || !root.requestFullscreen) {
+      announce('このブラウザでは全画面にできないよ。今の表示で遊べるよ。');
+    } else {
+      await root.requestFullscreen();
+      if (document.fullscreenElement === root && !document.hidden) {
+        allowForBrowserNotice();
+        void lockLandscape();
+      }
     }
   } catch {
-    announce('この画面では全画面に切り替えられなかったよ。今の表示のまま遊べるよ。');
+    announce('全画面を切り替えられなかったよ。今の表示で遊べるよ。');
   } finally {
-    entering = false;
+    pending = false;
     syncFullscreen();
   }
 });

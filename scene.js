@@ -571,14 +571,18 @@ function fetchArt() {
   };
 }
 function overlap(a,b){return a.x+a.w>b.x&&b.x+b.w>a.x&&a.y+a.h>b.y&&b.y+b.h>a.y;}
-function coversSubject(obstacle,subject){
-  const {rect}=subject;
-  if(!overlap(obstacle.rect,rect))return false;
-  for(const height of [.28,.53,.78]){
-    const point={x:rect.x+rect.w*.5,y:rect.y+rect.h*height};
-    if((!subject.rec||hitAlpha(subject.rec,rect,point))&&hitAlpha(obstacle.rec,obstacle.rect,point))return true;
-  }
-  return false;
+// Only plain wall sections may reveal a figure in observation mode. Samples on
+// both sides of the silhouette distinguish a covered head and body from a touch at the edge.
+function coversFigure(obstacle, figure) {
+  if (!obstacle.rec?.mask || !overlap(obstacle.rect, figure.rect)) return false;
+  const {x,y,w,h}=figure.rect;
+  const covered=(dx,dy)=>hitAlpha(obstacle.rec,obstacle.rect,{x:x+w*dx,y:y+h*dy});
+  return covered(.5,.29) && covered(.5,.62) && covered(.37,.48) && covered(.63,.48);
+}
+const isPlainWall=item=>item.type==='wallTile' || item.type==='wall';
+export function wallRevealOpacity(obstacle, figuresBehind) {
+  if (!isPlainWall(obstacle.item)) return 1;
+  return figuresBehind.some(figure=>coversFigure(obstacle,figure)) ? .6 : 1;
 }
 function drawOrder(entries){
   // A person's foot can be in front of a tank's long face while still behind its centre in screen Y.
@@ -637,6 +641,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
   let bg=null,grass=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
   let panX=0,panY=0,localZoom=1,active=[],prevTime=0,anim=0;
+  let wallOpacity=null;
   const pointers=new Map();let pinch=null;
   let draftCache={key:'',checkedAt:0,valid:false};
   canvas.style.touchAction='none';
@@ -718,11 +723,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       drawMeadow(g,meadowBounds(visible,lot,cameraTurn),grass);g.restore();
       drawParcelGrid(g,land.w,land.h,c.scale);
     }
-    const floors=new Set();
     for(const worldItem of state.items)if(isSurface(worldItem)){
       const item=viewEquipment(worldItem,lot,cameraTurn);
       drawSurface(g,item);
-      if(view.idleView)floors.add(item.x+','+item.y);
     }
     if(view.draft?.subcell)drawSmallGrid(g,land.w,land.h,c.scale);
     if(state.setupStage==='entrance'&&view.draft?.type==='door')drawEntranceCenters(g,land.w,land.h,c.scale);
@@ -779,31 +782,26 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       poly(g,floorPoly(size.x-.018,size.y-.018,size.w+.036,size.h+.036),'rgba(252,226,143,.13)','#c58e47',3.7);
       poly(g,floorPoly(size.x-.018,size.y-.018,size.w+.036,size.h+.036),null,'#ffeaaa',1.8);}
     active=drawOrder(entries);
-    // Only subjects already drawn can be behind an obstacle. Probe painted pixels so an
-    // archway opening or clear area around a plant never triggers a needless fade.
-    const visitorsBehind=[],exhibitsBehind=[];
+    const revealWalls=view.idleView && !view.draft && !selected;
+    const figuresBehind=[];
+    if(revealWalls)wallOpacity??=new WeakMap();
+    else wallOpacity=null;
     for(const a of active){
       if(a.item){
-        const wall=isEdgeWall(a.item)||a.item.type==='wall'||a.item.type==='wallTile';
-        if(view.idleView&&!view.draft&&!selected){
-          const hidesVisitor=visitorsBehind.some(person=>coversSubject(a,person));
-          let coversFloor=false;
-          if(isEdgeWall(a.item)){
-            const edge=wallLine(a.item);
-            coversFloor=floors.has((edge.x-Number(edge.vertical))+','+(edge.y-Number(!edge.vertical)));
-          }else if(wall){
-            coversFloor=floors.has((a.x-1)+','+a.y)||floors.has(a.x+','+(a.y-1));
-          }
-          const hidesRoom=wall&&(coversFloor||exhibitsBehind.some(exhibit=>coversSubject(a,exhibit)));
-          if(hidesVisitor||hidesRoom)g.globalAlpha=wall?.28:.38;
+        if(revealWalls && isPlainWall(a.item)){
+          const target=wallRevealOpacity(a,figuresBehind);
+          const before=wallOpacity.get(a.worldItem) ?? 1;
+          const step=dt/240;
+          const opacity=before+clamp(target-before,-step,step);
+          if(opacity===1)wallOpacity.delete(a.worldItem);
+          else wallOpacity.set(a.worldItem,opacity);
+          g.globalAlpha=opacity;
         }
         spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000,a.worldItem,cameraTurn);
         g.globalAlpha=1;
-        if(view.idleView&&!wall)exhibitsBehind.push(a);
       }else{
         g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);
-        // A counter keeps its front even with a working clerk directly behind it.
-        if(view.idleView && !a.person)visitorsBehind.push(a);
+        if(revealWalls)figuresBehind.push(a);
       }
     }
     drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
@@ -1017,6 +1015,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   function centerOn(id){const e=getState().items.find(v=>v.id===id);if(!e)return;const sz=rotatedSize(e);measure();camera();
     const pt=viewPoint(e.x+sz.w/2,e.y+sz.h/2,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);panX+=width*.5-(cam.x+target.x*cam.scale);panY+=height*.55-(cam.y+target.y*cam.scale);}
   function rotateCamera(step){
+    wallOpacity=null;
     measure();if(!width||!height)return;
     cancelGestures();camera();
     const center={x:width/2,y:height/2},anchor=gridPoint(center);
@@ -1027,7 +1026,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     panX+=center.x-(cam.x+target.x*cam.scale);panY+=center.y-(cam.y+target.y*cam.scale);
     draw(performance.now());
   }
-  function resetCamera(){cameraTurn=0;framedState=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
+  function resetCamera(){wallOpacity=null;cameraTurn=0;framedState=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
   return {draw,centerOn,resetCamera,rotateCamera};
 }
 function positiveRotation(rot){return ((rot||0)%4+4)%4;}
