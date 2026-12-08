@@ -13,6 +13,8 @@ const logo={counter:'icon-people',shop:'icon-whale',restaurant:'icon-facility'};
 const stationNames={grill:'グリル',fryer:'フライヤー',stove:'コンロ',drink:'ドリンク機'};
 const phases={waiting:'注文',heating:'調理中',turn:'返す',ready:'取り出す',finishing:'盛り付け',stock:'提供可',burnt:'廃棄'};
 const stepNames={issue:'発券',pick:'商品選び',scan:'お会計',hand:'お渡し'};
+const milestoneAt = combo=>[3,5,10].includes(combo) ? combo : 0;
+const comboTier = combo=>combo>=10?10:combo>=5?5:combo>=3?3:0;
 const sales=(k,v)=>`<div class="dw-stat"><dt>${k}</dt><dd data-stat="${v}">—</dd></div>`;
 const identity = b=>[b?.dataset.duty,b?.dataset.order,b?.dataset.value].join('|');
 function replaceControls(node,html) {
@@ -28,6 +30,32 @@ function setText(el,text) {
   if(el.textContent!==String(text))el.textContent=String(text);
 }
 
+// UI paint order also determines which object receives a tap at an overlap.
+export function syncWorkTargets(hits,buttons,regions,size,paused) {
+  const key=r=>[r.action,r.order??'',r.value??''].join('|');
+  const visible=new Set(regions.map(key));
+  for(const [id,b] of buttons)if(!visible.has(id)){b.remove();buttons.delete(id);}
+  for(const [index,r] of regions.entries()){
+    const id=key(r);
+    let b=buttons.get(id);
+    if(!b){
+      b=hits.ownerDocument.createElement('button');b.type='button';b.className='dw-hit';
+      b.dataset.duty=r.action;b.dataset.value=r.value??'';b.dataset.order=r.order??'';
+      buttons.set(id,b);
+    }
+    // Keep a pan or a finished dish above the wider station behind it. Reuse
+    // the same buttons for unaffected orders, including a finger held on one.
+    if(hits.children[index]!==b)hits.insertBefore(b,hits.children[index]??null);
+    const rect=r.x+','+r.y+','+r.w+','+r.h;
+    if(b._rect!==rect){
+      b._rect=rect;b.style.left=100*r.x/size.width+'%';b.style.top=100*r.y/size.height+'%';
+      b.style.width=100*r.w/size.width+'%';b.style.height=100*r.h/size.height+'%';
+    }
+    if(b.title!==r.label){b.title=r.label;b.setAttribute('aria-label',r.label);}
+    b.disabled=Boolean(r.disabled||paused);
+  }
+}
+
 export function mountDirector(host,game,item,api) {
   const kind=item.type,kitchen=kind==='restaurant';
   const size=kitchen?KITCHEN_SIZE:{width:320,height:128};
@@ -38,7 +66,7 @@ export function mountDirector(host,game,item,api) {
     <div class="dw-play"><div class="dw-screen"><div class="dw-image"><canvas aria-hidden="true"></canvas><div class="dw-targets" role="group" aria-label="設備・食材と接客操作"></div></div>
     <div class="dw-feedback" aria-hidden="true" hidden></div></div>
     <aside class="dw-score" aria-label="業務スコア"><div class="dw-total-label">今回の売上</div><strong data-stat="revenue">¥0</strong><dl>${sales('コンボ','combo')}${sales('最高','bestCombo')}${sales('売上倍率','multiplier')}${sales('対応','served')}${sales('成功率','accuracy')}${sales('注文待ち','waiting')}</dl><div class="dw-utils"></div></aside></div>
-    <div class="dw-foot"><span class="dw-status" role="status" aria-live="polite"></span></div>
+    <div class="dw-foot"><span class="dw-status" role="status" aria-live="polite"></span><button class="dw-audio-control" type="button" data-duty="audio-settings" aria-haspopup="dialog"></button></div>
     <div class="dw-overlay" hidden><section class="dw-dialog" role="dialog" aria-label="業務メニュー"></section></div>`;
   host.replaceChildren(shell);
   const el=s=>shell.querySelector(s),queue=el('.dw-queue'),image=el('.dw-image'),canvas=el('canvas');
@@ -51,6 +79,9 @@ export function mountDirector(host,game,item,api) {
   let destroyed=false,currentId='',ingredient='',dishId='',station='',lastRefresh=-Infinity,sceneTime=0,lastSceneTime=performance.now();
   let modal=null,lastSummary=null,unavailable='',notice='',noticeUntil=0,animation=null,feedbackUntil=0;
   let previousOrders=null,lastResultId='',exitFollowup=null,started=false;
+  const cardsByOrder=new Map(), lineMoves=new Map(), hotSpots=new Map();
+  const previousBest=game.directorRecords?.[kind]?.bestCombo??0;
+  let recordNotified=(game.directorShift?.peakCombo??0)>previousBest;
   const phase=o=>kitchenProgress(game,o);
   const owned=()=>game.directorShift?.facilityId===item.id;
   const listOrders=()=>owned()?directorOrders(game):[];
@@ -83,23 +114,38 @@ export function mountDirector(host,game,item,api) {
   function animate(action,order,value,person,success=true) {
     animation={action,orderId:order?.id,recipeId:order?.recipeId,visitorId:person?.id,visitor:person,value,success,startedAt:sceneTime};
   }
-  function burst(text,sub,good=true,coins=false) {
-    feedback.innerHTML=`<b>${esc(text)}</b><small>${esc(sub)}</small>`+
-      (coins?'<i></i><i></i><i></i>':'');
-    feedback.dataset.good=String(good); feedback.hidden=false;
+  function burst(text,sub,good=true,coins=false,milestone=0,record=false,grade='',bonus='') {
+    const count=coins?({3:5,5:8,10:12}[milestone]??3):0;
+    let particles='';
+    for(let i=0;i<count;i++){
+      const angle=(i+.5)*Math.PI/count;
+      const dx=Math.round(Math.cos(angle)*(milestone?82:45));
+      const dy=-Math.round(Math.sin(angle)*(milestone?35:19));
+      particles+=`<i style="--fly-x:${dx}px;--fly-y:${dy}px;--delay:${(i%3)*36}ms"></i>`;
+    }
+    feedback.innerHTML=(milestone?`<span class="dw-grade">${esc(grade)}${bonus?' · 売上ボーナス '+esc(bonus):''}</span>`:'')+
+      `<b>${esc(text)}</b><small>${esc(sub)}</small>`+
+      (record?'<em>最高記録更新！</em>':'')+particles;
+    feedback.dataset.good=String(good);feedback.dataset.milestone=String(milestone);feedback.hidden=false;
     feedback.classList.remove('dw-pop');void feedback.offsetWidth;feedback.classList.add('dw-pop');
-    feedbackUntil=performance.now()+1550;
+    feedbackUntil=performance.now()+(milestone?1350:1000);
   }
   function receipt(result,order,person) {
     const label=gradeNames[result.grade]??result.grade;
-    const extra=result.revenue>0?'＋'+yen(result.revenue):yen(0);
-    burst(label,'売上 '+rate(result.multiplier)+'　'+extra,result.grade!=='failure'&&result.grade!=='waste',result.revenue>0);
+    const combo=result.combo??game.directorShift?.combo??0;
+    const milestone=result.mode==='manual'?milestoneAt(combo):0;
+    const record=result.mode==='manual' && !recordNotified && previousBest>0 && combo>previousBest;
+    if(record) recordNotified=true;
+    const paid=result.revenue>0?'＋'+yen(result.revenue):yen(0);
+    const sale='売上 '+rate(result.multiplier)+'　'+paid;
+    const bonus=result.comboBonus>0?'コンボボーナス ＋'+yen(result.comboBonus):'';
+    burst(milestone?combo+' COMBO!':label,sale,result.grade!=='failure'&&result.grade!=='waste',result.revenue>0,milestone,record,label,result.comboBonus>0?'＋'+yen(result.comboBonus):'');
     const adjustment=result.adjustment??(result.revenue-(result.base??order?.price??result.revenue));
     const breakdown=kind==='counter'?' · 入場料 '+yen(result.base??order?.price)+' · 業務調整 '+(adjustment>=0?'+':'−')+yen(Math.abs(adjustment)):' · 原価 '+yen(result.cost);
-    message(label+'　売上 '+rate(result.multiplier)+'　'+extra+breakdown,4);
+    message(label+'　'+sale+(bonus?' · '+bonus:'')+breakdown,3);
     if(result.mode==='manual'){
       if(kind==='counter')playDirectorCue('register');
-      const cue=result.grade==='perfect'?'perfect':result.grade==='failure'?'wrong':(game.directorShift?.combo??0)>1?'combo':'correct';
+      const cue=milestone?'combo'+milestone:result.grade==='perfect'?'perfect':result.grade==='failure'?'wrong':combo>1?'combo':'correct';
       playDirectorCue(cue);
       if(result.revenue>0)playDirectorCue('coins');
     }
@@ -112,17 +158,39 @@ export function mountDirector(host,game,item,api) {
       if(list.some(o=>!previousOrders.has(o.id)))playDirectorCue('arrival');
       if(kitchen && list.some(o=>['ready','turn'].includes(states.get(o.id)) && previousOrders.get(o.id)!==states.get(o.id)))playDirectorCue('ready');
     }
+    const before=previousOrders?Array.from(previousOrders.keys()):[];
     previousOrders=states;
     const key=list.map(o=>o.id).join('|');
     if(queue._orderKey!==key){
       queue._orderKey=key;
-      replaceControls(queue,list.map(o=>`<div class="dw-guest"><button type="button" class="dw-portrait" data-duty="guest" data-order="${esc(o.id)}" aria-label="お客さん${o.visitorId}を選ぶ・渡す"><img alt=""></button>
-        <button type="button" class="dw-bubble" data-duty="select" data-order="${esc(o.id)}"><b>${esc(o.name)}</b><span class="dw-request"></span><small><span data-time></span><span data-phase></span></small><i aria-hidden="true"></i></button></div>`).join('')
-        || '<div class="dw-wait"><i class="sprite icon-people" aria-hidden="true"></i> お客さんを待っているよ</div>');
+      queue.dataset.count=String(list.length);
+      for(const [id,card] of cardsByOrder)if(!states.has(id)){card.remove();cardsByOrder.delete(id);lineMoves.delete(id);}
+      if(list.length)queue.querySelector('.dw-wait')?.remove();
+      else if(!queue.firstElementChild)queue.innerHTML='<div class="dw-wait"><i class="sprite icon-people" aria-hidden="true"></i> お客さんを待っているよ</div>';
+      list.forEach((o,index)=>{
+        const from=before.indexOf(o.id);
+        if(from!==index)lineMoves.set(o.id,{from,start:sceneTime});
+        let card=cardsByOrder.get(o.id);
+        if(!card){
+          card=document.createElement('div');card.className='dw-guest';
+          card.innerHTML=`<button type="button" class="dw-portrait" data-duty="guest" data-order="${esc(o.id)}" aria-label="お客さん${o.visitorId}を選ぶ・渡す"><img alt=""></button>
+            <button type="button" class="dw-bubble" data-duty="select" data-order="${esc(o.id)}"><b>${esc(o.name)}</b><span class="dw-request"></span><small><span data-time></span><span data-phase></span></small><i aria-hidden="true"></i></button>`;
+          cardsByOrder.set(o.id,card);
+        }
+        // Retain each guest's actual button when someone else joins or leaves.
+        if(queue.children[index]!==card)queue.insertBefore(card,queue.children[index]??null);
+      });
     }
-    const cards=queue.querySelectorAll('.dw-guest');
-    list.forEach((o,index)=>{
-      const card=cards[index],p=visitor(o),left=Math.max(0,Math.ceil(o.expiresAt-game.minute));
+    if(!list.length){
+      const arriving=game.visitors.filter(v=>v.path?.length && (kind==='counter'
+        ?v.phase==='reception' && v.receptionId===item.id
+        :v.phase==='commerce' && v.targetId===item.id)).length;
+      const wait=queue.querySelector('.dw-wait');
+      const combo=game.directorShift?.combo??0;
+      if(wait)setText(wait.lastChild,(arriving?' こちらへ移動中 '+arriving+'人':' お客さんを待っているよ')+(combo?' · '+combo+'コンボ継続中':''));
+    }
+    list.forEach(o=>{
+      const card=cardsByOrder.get(o.id),p=visitor(o),left=Math.max(0,Math.ceil(o.expiresAt-game.minute));
       if(!p || !card)return;
       const mood=animation?.visitorId===p.id&&!animation.success?'confused':left<12?'impatient':'normal';
       const img=card.querySelector('img'),src=directorGuestIcon(p,mood);
@@ -142,13 +210,9 @@ export function mountDirector(host,game,item,api) {
     if(animation && sceneTime-animation.startedAt>850)animation=null;
     const layout={state:game,game,item,facility:item,type:kind,orders:list,selectedOrder:order,selectedOrderId:order?.id,
       selectedIngredient:ingredient,selectedStation:station,selectedDishId:dishId,phaseFor:phase,
-      records:item.kitchenRecords??{},effect:animation&&{...animation,type:({station:'start',work:'collect',hand:'serve'})[animation.action]??animation.action},now:sceneTime,step:order&&!kitchen?stage(order):null,animation,receipt:game.directorShift?.lastResult};
+      records:item.kitchenRecords??{},effect:animation&&{...animation,type:({station:'start',work:'collect',hand:'serve'})[animation.action]??animation.action},now:sceneTime,lineMoves,step:order&&!kitchen?stage(order):null,animation,receipt:game.directorShift?.lastResult};
     const regions=kitchen?paintKitchenScene(g,layout):drawCounterScene(g,layout);
-    replaceControls(hits,(regions??[]).map(r=>{
-      const rect=`left:${100*r.x/size.width}%;top:${100*r.y/size.height}%;width:${100*r.w/size.width}%;height:${100*r.h/size.height}%`;
-      const inactive=r.disabled||game.speed===0||!owned();
-      return `<button type="button" class="dw-hit" style="${rect}" data-duty="${esc(r.action)}" data-value="${esc(r.value)}" data-order="${esc(r.order)}" aria-label="${esc(r.label)}" title="${esc(r.label)}"${inactive?' disabled':''}></button>`;
-    }).join(''));
+    syncWorkTargets(hits,hotSpots,regions??[],size,game.speed===0||!owned());
   }
   function hint(o) {
     if(game.speed===0)return '一時停止中。▶再開でお客さんと調理の時計が動くよ。';
@@ -175,7 +239,14 @@ export function mountDirector(host,game,item,api) {
     if(active && result && result.orderId!==lastResultId){lastResultId=result.orderId;receipt(result,null,null);}
     updateQueue(list);
     setText(metrics.combo,summary.combo??0);setText(metrics.bestCombo,summary.bestCombo??0);setText(metrics.revenue,yen(summary.revenue));
-    setText(metrics.multiplier,o?(Number.isFinite(summary.projectedMultiplier)?rate(summary.projectedMultiplier):'—'):rate(1));setText(metrics.served,(summary.served??0)+'件');
+    setText(metrics.multiplier,o?(Number.isFinite(summary.projectedMultiplier)?rate(summary.projectedMultiplier):'—'):rate(summary.multiplier??1));
+    metrics.multiplier.title=o?'選んだ注文の見込倍率':'直前の注文の売上倍率';
+    setText(metrics.served,(summary.served??0)+'件');
+    metrics.combo.dataset.tier=String(comboTier(summary.combo??0));
+    const sound=directorAudioSettings(),level=Math.round(sound.volume*100),audioButton=el('.dw-audio-control');
+    setText(audioButton,sound.enabled?'♪ 音 ON '+level+'%':'♪ 音 OFF');
+    audioButton.setAttribute('aria-label','効果音 '+(sound.enabled?'オン 音量'+level+'パーセント':'オフ')+'。音量・試聴を開く');
+    audioButton.dataset.muted=String(!sound.enabled||!level);
     setText(metrics.accuracy,pct(summary.successRate));setText(metrics.waiting,list.length+'人');
     const pace=el('.dw-tools [data-speed]');pace.dataset.speed=game.speed===0?'1':'0';pace.disabled=!active;
     setText(pace,game.speed===0?'▶ 再開':'Ⅱ 停止');pace.setAttribute('aria-label',game.speed===0?'業務を再開':'業務を一時停止');
@@ -278,7 +349,9 @@ export function mountDirector(host,game,item,api) {
         else {activate(id);noticeUntil=0;}
         break;
       }
+      case 'audio-settings':
       case 'tab':modal={type:'settings'};break;
+      case 'preview':primeDirectorAudio();playDirectorCue('preview');break;
       case 'sound':{
         const on=!directorAudioSettings().enabled;setDirectorAudioSettings({enabled:on});
         if(on){primeDirectorAudio();playDirectorCue('correct');}

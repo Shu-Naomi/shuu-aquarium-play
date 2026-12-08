@@ -17,7 +17,7 @@ const heading=(icon,title,body)=>`<div class="dw-modal-title"><span class="sprit
 
 export function settingsPanel(item) {
   const s=directorAudioSettings(),value=Math.round(s.volume*100);
-  const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label></div></fieldset>`;
+  const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label>${button('preview','♪ 試聴',{disabled:!s.enabled||!value})}</div></fieldset>`;
   let kitchen='';
   if(item.type==='restaurant'){
     const enabled=kitchenMenu(item), capacity=kitchenCapacity(item), rec=item.kitchenRecords??{};
@@ -50,7 +50,7 @@ export function confirmPanel(type,game,item,list,order) {
 
 export function scorePanel(stats) {
   const badges=[stats.newBestSales?'売上新記録':'',stats.newBestCombo?'コンボ新記録':''].filter(Boolean);
-  const header=badges.length?'<p class="dw-record">'+badges.join('　')+'</p>':'';
+  const header=badges.length?'<p class="dw-record"><b>最高記録更新！</b> '+badges.join('・')+'</p>':'';
   return heading('icon-coins','館長の業務成績',header+
     `<p class="dw-final-sales">今回の売上 <strong>${yen(stats.revenue)}</strong></p><dl class="dw-score-grid">${detail('対応件数',stats.served+'件')}${detail('成功率',pct(stats.successRate))}${detail('操作の正確率',pct(stats.accuracy))}${detail('今回の最大コンボ',stats.peakCombo)}${detail('過去最高コンボ',stats.bestCombo)}${detail('過去最高売上',yen(stats.bestSales))}</dl>`+
     actions(button('close-result','館内に戻る',{kind:'dw-accent'})));

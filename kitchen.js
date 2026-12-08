@@ -39,12 +39,29 @@ export function setKitchenMenu(item, id, enabled) {
   return '';
 }
 
-export function kitchenOffer(state, item, visitor) {
+export function kitchenOffer(state, item, visitor, openOrders = []) {
   const menu = kitchenMenu(item);
   // Vary the customer's request across visits and days, keeping the offer stable on reload.
   const seed = Math.imul(visitor.id + Math.floor(state.minute / 1440), 0x9e3779b1) >>> 0;
   const index = (seed >>> 16) % menu.length;
-  const recipe = KITCHEN_RECIPES[menu[index]] ?? KITCHEN_RECIPES['aquarium-curry'];
+  let recipe = KITCHEN_RECIPES[menu[index]] ?? KITCHEN_RECIPES['aquarium-curry'];
+  if (openOrders.length) {
+    // New arrivals can order a cook-to-order special from an idle appliance.
+    // Once three devices have work, upgraded burners can take a second dish.
+    const capacity=kitchenCapacity(item).stations, load={grill:0,fryer:0,stove:0,drink:0};
+    for (const o of openOrders) {
+      if (!o.kitchen || o.kitchen.phase === 'heat') load[KITCHEN_RECIPES[o.recipeId].station]++;
+    }
+    const varyStations=Object.values(load).filter(Boolean).length<3;
+    let available=null;
+    for (let offset=0; offset<menu.length; offset++) {
+      const choice=KITCHEN_RECIPES[menu[(index+offset)%menu.length]];
+      if (load[choice.station]>=capacity[choice.station]) continue;
+      available??=choice;
+      if (!varyStations || load[choice.station]===0) { available=choice; break; }
+    }
+    if (available) recipe=available;
+  }
   const price = Math.round((item.commerce?.price ?? 1400) * recipe.price / 1400);
   return {id:recipe.id, name:recipe.name, price, cost:recipe.cost};
 }

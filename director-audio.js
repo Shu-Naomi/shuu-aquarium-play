@@ -1,40 +1,74 @@
-// Short, local instrument voices for the three workplaces. Clock ticks may play an
-// arrival or a ready bell only after a gesture has unlocked the shared audio bus.
+// Browser audio is unlocked by a real input gesture, including in an installed PWA.
 const key = 'shuu-aquarium-game:director-audio';
 const legacyKey = 'shuu-aquarium-game:kitchen-sound';
-let settings = {enabled:false, volume:.55};
-let context, master, noise;
+let settings = {enabled:true, volume:.55};
+let context, master, noise, unlocking, installed=false;
+let pending=[];
 try {
   const saved = JSON.parse(globalThis.localStorage?.getItem(key) ?? 'null');
-  if (saved && typeof saved.enabled === 'boolean' && Number.isFinite(saved.volume)) {
-    settings = {enabled:saved.enabled, volume:Math.max(0,Math.min(1,saved.volume))};
-  } else {
-    settings.enabled = globalThis.localStorage?.getItem(legacyKey) === 'on';
-  }
+  const legacy = globalThis.localStorage?.getItem(legacyKey);
+  if (typeof saved?.enabled === 'boolean') settings.enabled=saved.enabled;
+  else if (legacy==='off' || legacy==='on') settings.enabled=legacy==='on';
+  if (Number.isFinite(saved?.volume)) settings.volume=Math.max(0,Math.min(1,saved.volume));
 } catch {}
 
+const hidden = () => globalThis.document?.visibilityState==='hidden';
+const gainLevel = () => settings.enabled ? settings.volume : 0;
 export function directorAudioSettings() { return {...settings}; }
+
 export function setDirectorAudioSettings(next = {}) {
-  if (typeof next.enabled === 'boolean') settings.enabled = next.enabled;
-  if (Number.isFinite(next.volume)) settings.volume = Math.max(0, Math.min(1, next.volume));
-  if (master) master.gain.value = settings.enabled ? settings.volume : 0;
-  try { globalThis.localStorage?.setItem(key, JSON.stringify(settings)); } catch {}
+  if (typeof next.enabled === 'boolean') settings.enabled=next.enabled;
+  if (Number.isFinite(next.volume)) settings.volume=Math.max(0,Math.min(1,next.volume));
+  if (!gainLevel()) pending=[];
+  if (master) master.gain.value=gainLevel();
+  try { globalThis.localStorage?.setItem(key,JSON.stringify(settings)); } catch {}
   return directorAudioSettings();
 }
 
+function flush() {
+  if (!gainLevel() || hidden() || context?.state!=='running') return;
+  const batch=pending, now=performance.now();
+  pending=[];
+  for (const {name,time} of batch) if (now-time<500) cues[name]();
+}
+
 export function primeDirectorAudio() {
-  if (!settings.enabled) return;
-  const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!gainLevel() || hidden()) return;
+  const Context=globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!Context) return;
   try {
-    if (!context) {
-      context = new Context();
-      master = context.createGain();
-      master.gain.value = settings.volume;
+    if (!context || context.state==='closed') {
+      context=new Context({latencyHint:'interactive'});
+      noise=null;pending=[];unlocking=null;
+      master=context.createGain();
+      master.gain.value=gainLevel();
       master.connect(context.destination);
+      context.addEventListener?.('statechange',flush);
     }
-    if (context.state === 'suspended' || context.state === 'interrupted') context.resume().catch(()=>{});
-  } catch {}
+    if (context.state==='running') { flush();return; }
+    // Touch activation can occur on release. Retry resume inside each trusted
+    // gesture even if an earlier (pre-activation) request still awaits permission.
+    const request=context.resume();
+    unlocking=request;
+    Promise.resolve(request).then(flush,()=>{}).finally(()=>{
+      if (unlocking===request) unlocking=null;
+    });
+  } catch { unlocking=null; }
+}
+
+export function installDirectorAudioUnlock() {
+  if (installed || !globalThis.document) return;
+  installed=true;
+  const unlock=e=>{ if (e.isTrusted) primeDirectorAudio(); };
+  for (const type of ['pointerdown','pointerup','click','keydown']) {
+    document.addEventListener(type,unlock,{capture:true,passive:true});
+  }
+  const hide=()=>{
+    pending=[];unlocking=null;
+    if (context?.state==='running') context.suspend().catch(()=>{});
+  };
+  document.addEventListener('visibilitychange',()=>{ if (hidden()) hide(); });
+  globalThis.addEventListener('pagehide',hide);
 }
 
 function note(type,hz,end,delay,length,level) {
@@ -45,7 +79,8 @@ function note(type,hz,end,delay,length,level) {
   voice.frequency.exponentialRampToValueAtTime(end,start+length);
   gain.gain.setValueAtTime(.0001,start);
   gain.gain.exponentialRampToValueAtTime(level,start+.007);
-  gain.gain.exponentialRampToValueAtTime(.0001,start+length);
+  gain.gain.exponentialRampToValueAtTime(level*.48,start+length*.44);
+  gain.gain.exponentialRampToValueAtTime(.0002,start+length);
   voice.connect(gain);gain.connect(master);
   voice.onended=()=>{voice.disconnect();gain.disconnect();};
   voice.start(start);voice.stop(start+length);
@@ -66,14 +101,15 @@ function texture(frequency,width,length,delay,level) {
   source.buffer=noise;band.type='bandpass';band.frequency.value=frequency;band.Q.value=width;
   gain.gain.setValueAtTime(.0001,at);
   gain.gain.exponentialRampToValueAtTime(level,at+.018);
-  gain.gain.exponentialRampToValueAtTime(.0001,at+length);
+  gain.gain.exponentialRampToValueAtTime(level*.53,at+length*.57);
+  gain.gain.exponentialRampToValueAtTime(.0002,at+length);
   source.connect(band);band.connect(gain);gain.connect(master);
   source.onended=()=>{source.disconnect();band.disconnect();gain.disconnect();};
   source.start(at,0,length);
 }
 
-const ring=(hz,delay=0,duration=.16,level=.14)=>note('sine',hz,hz,delay,duration,level);
-const pluck=(hz,end,delay=0,duration=.09,level=.13)=>note('triangle',hz,end,delay,duration,level);
+const ring=(hz,delay=0,duration=.16,level=.22)=>note('sine',hz,hz,delay,duration,level);
+const pluck=(hz,end,delay=0,duration=.09,level=.21)=>note('triangle',hz,end,delay,duration,level);
 const cues = {
   arrival(){ring(1046.5,0,.22);ring(784,.105,.24);},
   issue(){texture(1600,.8,.16,0,.3);pluck(175,260,.03,.1);pluck(340,285,.14,.06);},
@@ -89,11 +125,21 @@ const cues = {
   correct(){pluck(660,880,0,.095,.10);},
   wrong(){pluck(240,168,0,.11);pluck(164,122,.082,.105);},
   combo(){[659.3,830.6,987.8].forEach((hz,i)=>pluck(hz,hz,i*.065,.125,.10));},
+  combo3(){[523,659,784].forEach((hz,i)=>pluck(hz,hz,i*.072,.16,.20));},
+  combo5(){[659,784,988,1319].forEach((hz,i)=>ring(hz,i*.07,i===3?.27:.14,.18));},
+  combo10(){[523,659,784,1046,1319,1568].forEach((hz,i)=>ring(hz,i*.06,i===5?.35:.13,.17));pluck(523,523,.30,.25,.15);},
+  preview(){ring(784,0,.20);pluck(392,523,.20,.13);ring(1319,.34,.25);},
   perfect(){[784,988,1175,1568].forEach((hz,i)=>ring(hz,i*.065,i===3?.24:.115,.11));},
   coins(){ring(1720,.025,.08,.10);ring(2150,.085,.14,.08);}
 };
 
 export function playDirectorCue(event) {
-  if (!settings.enabled || settings.volume===0 || !master || context.state!=='running' || !Object.hasOwn(cues,event)) return;
-  try { cues[event](); } catch {}
+  if (!gainLevel() || !master || hidden() || !Object.hasOwn(cues,event)) return;
+  if (context.state==='running') { cues[event]();return; }
+  // Do not lose the first tap's sound while the platform opens its output
+  // device, or replay an old waiting line after an interruption.
+  if (unlocking) {
+    pending=pending.filter(cue=>cue.name!==event && performance.now()-cue.time<500).slice(-5);
+    pending.push({name:event,time:performance.now()});
+  }
 }

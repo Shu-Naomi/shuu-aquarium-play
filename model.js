@@ -846,6 +846,9 @@ function validSave(state, slot) {
       ![state.player.x, state.player.y, state.player.angle, state.cash, state.debt, state.profit,
         state.revenue, state.expenses, state.minute].every(Number.isFinite) ||
       !Number.isSafeInteger(state.nextId) || state.nextId < 1) return false;
+  if (state.admissionBookedThrough !== undefined &&
+      (isCreator(state) || !Number.isSafeInteger(state.admissionBookedThrough) || state.admissionBookedThrough<0 ||
+       state.admissionBookedThrough>state.minute+260)) return false;
   for (const key of ['pendingUpkeep', 'pendingPayroll']) {
     if (Object.hasOwn(state, key) && (!Number.isSafeInteger(state[key]) || state[key] < 0)) return false;
   }

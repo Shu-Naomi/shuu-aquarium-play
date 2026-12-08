@@ -262,6 +262,15 @@ const BUSINESS_VISITS = {
 };
 const VISIT_TYPES = Object.keys(BUSINESS_VISITS);
 
+// Each guest still makes a separate purchase. Families and groups share their
+// travel time, while opening, lunch and the trip home favour different counters.
+export function isServiceRush(state, type) {
+  const time = state.minute % DAY;
+  if (type === 'counter') return time >= OPEN && time < 11 * 60;
+  if (type === 'restaurant') return time >= 11 * 60 + 30 && time < 14 * 60;
+  return type === 'shop' && time >= 15 * 60 + 30 && time < CLOSE;
+}
+
 function shoppingInterest(state, v, item, status) {
   const typeIndex = VISIT_TYPES.indexOf(item.type);
   const favorite = v.id % VISIT_TYPES.length === typeIndex;
@@ -269,7 +278,12 @@ function shoppingInterest(state, v, item, status) {
     (guest.phase === 'commerce' || guest.phase === 'using')).length;
   const priceRatio = (status.meal?.basePrice ?? status.product.price) / Math.max(1, status.meal?.price ?? status.settings.price);
   const appeal = (favorite ? .93 : .59) * (1 + .12 * (item.level - 1));
-  const chance = Math.min(.98, appeal * Math.min(1.6, priceRatio) / (1 + .45 * others));
+  // A real line is part of the director's service. People eating or holding a
+  // finished purchase are no longer competitors for an order at this desk.
+  const serving = directorAt(state,item);
+  const interest = serving ? (favorite ? 1 : .88) * (isServiceRush(state,item.type) ? 1.16 : 1)
+    * (1 + .06 * Math.min(3,item.level-1)) : appeal / (1 + .45 * others);
+  const chance = Math.min(.98, interest * Math.min(1.6, priceRatio));
   const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
     (v.commercePurchases?.length ?? 0) * 31) % 101 + .5) / 101;
   return chance - roll;
@@ -290,6 +304,18 @@ function approachBusiness(state, v, item) {
     return true;
   }
   return false;
+}
+
+function visitDirectorCounter(state, v) {
+  const shift=state.directorShift;
+  if (!shift || shift.type==='counter' || v.commercePurchases?.includes(shift.type) ||
+      v.directorDeclined?.includes(shift.type) || (v.commercePurchases?.length??0)>=MAX_VISITOR_PURCHASES) return false;
+  const item=state.items.find(i=>i.id===shift.facilityId);
+  if (!item) return false;
+  const waiting=state.visitors.filter(other=>other.phase==='commerce' && other.targetId===item.id).length;
+  if (waiting >= (isServiceRush(state,item.type)?6:5)) return false;
+  const status=commerceStatus(state,item,v);
+  return status.open && shoppingInterest(state,v,item,status)>0 && approachBusiness(state,v,item);
 }
 
 function chooseBusiness(state, v) {
@@ -317,7 +343,7 @@ function beginUsing(state, v) {
     if (v.directorDeclined?.includes(item.type)) { resumeExhibits(state,v); return; }
     if (directorAt(state,item)) {
       const pending=state.directorShift.orders.some(order=>order.visitorId===v.id);
-      if ((pending || (status.open && shoppingInterest(state,v,item,status)>0)) && queueDirectorGuest(state,item,v)) return;
+      if ((pending || status.open) && queueDirectorGuest(state,item,v)) return;
       if (!status.staff) { resumeExhibits(state,v); return; }
     }
     if (status.open && status.staff && !staffAtPost(status.staff,item)) {
@@ -345,10 +371,17 @@ function beginUsing(state, v) {
   resumeExhibits(state, v);
 }
 
+// Dining, browsing and walking in the background normally run on the faster
+// management clock. Preserve their real-time dwell while the slower work clock
+// is active; customer patience and all cooking still use the shared game minute.
+function galleryDwell(state, minutes) {
+  return state.directorShift ? Math.ceil(minutes*timeRate('director')/timeRate()) : minutes;
+}
+
 export function finishCommercialVisit(state,v,item,name) {
   const visit=BUSINESS_VISITS[item.type];
   v.phase='using';
-  v.watchUntil=state.minute+visit.minutes;
+  v.watchUntil=state.minute+galleryDwell(state,visit.minutes);
   v.emotion='♪';
   v.thought=visit.thought(name);
   faceExhibit(v,item);
@@ -367,7 +400,7 @@ function enjoyScenery(v) {
 function emptyHall(state, v) {
   v.phase = 'watch';
   v.targetId = null;
-  v.watchUntil = state.minute + 9;
+  v.watchUntil = state.minute + galleryDwell(state,9);
   if (isCreator(state) && !state.creatorSettings.complaints) {
     enjoyScenery(v);
     recordExperience(v, 85);
@@ -391,7 +424,7 @@ function beginWatching(state, v) {
   for (const part of exhibit) {
     if (!v.viewed.includes(part.id)) v.viewed.push(part.id);
   }
-  v.watchUntil = state.minute + 13 + (v.id * 7 % 18);
+  v.watchUntil = state.minute + galleryDwell(state,13 + (v.id * 7 % 18));
   const count = exhibit.reduce((total, part) => total + part.fish.length, 0);
   const neighbours = state.visitors.filter(other => other !== v && other.phase === 'watch' &&
     other.targetId === tank.id && Math.hypot(v.x-other.x, v.y-other.y) < 1.2).length;
@@ -444,7 +477,16 @@ function routeToReception(state, v) {
   const staffed=[...staffAssignments(state).values()].filter(item=>item.type==='counter');
   const desks=staffed.map((_,i)=>staffed[(v.id+i)%staffed.length]);
   const director=state.items.find(item=>item.type==='counter' && directorAt(state,item));
-  if (director && !desks.includes(director)) desks.unshift(director);
+  if (director) {
+    // Prefer the player's reachable desk while it has room. Existing employee
+    // tickets keep their own desk and overflow uses the other available posts.
+    const waiting=state.visitors.filter(other=>other!==v && other.phase==='reception' && other.receptionId===director.id).length;
+    if (waiting<4) {
+      const index=desks.indexOf(director);
+      if (index>=0) desks.splice(index,1);
+      desks.unshift(director);
+    } else if (!desks.includes(director)) desks.push(director);
+  }
   if(!desks.length){
     // Leave the counter on its regular route available for self-payment during a break.
     for(const worker of state.staff){
@@ -511,12 +553,26 @@ export function completeAdmission(state,v,staffed,fare) {
   state.profit += fare;
   state.monthAdmissions=(state.monthAdmissions??0)+1;
   recordGrowthAdmission(state, staffed);
+  if (visitDirectorCounter(state,v)) return;
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
 
 // These factors belong to the existing arrival simulation. The status panel reads the same result.
 export function visitorDemand(state) {
   const conditions = arrivalConditions(state);
+  // A staffed work counter has actual places outside the exhibition floor.
+  // Count only publicly reachable service tiles; the global visitor limit is shared.
+  const shift=state.directorShift;
+  if (shift) {
+    const venue=state.items.find(i=>i.id===shift.facilityId);
+    if (venue) {
+      const spots=commercialServicePoints(state,venue).length;
+      // The next arrival can approach through the entrance as patrons are
+      // already filing out; keep at most one replacement per service tile.
+      const leaving=state.visitors.filter(v=>v.phase==='exit').length;
+      conditions.capacity=Math.min(MAX_VISITORS,conditions.capacity+spots+Math.min(spots,leaving));
+    }
+  }
   const fishFactor = conditions.stockedExhibits ? 1 : .35;
   const receptionFactor = conditions.staffedDesks ? 1 : .65;
   const current = visitorSatisfaction(state), previous = state.monthlyReport?.satisfaction;
@@ -535,16 +591,38 @@ function tryArrival(state, elapsed) {
   if (state.visitors.length >= MAX_VISITORS) return;
   const demand = visitorDemand(state);
   if (state.visitors.length >= demand.capacity) return;
-  // Opportunities are spread over the day on a two-minute grid. Varying their
-  // frequency still attracts extra guests when ticket conversion is already 100%.
-  const opportunity = Math.floor(elapsed / demand.arrivalInterval);
-  if (opportunity === Math.floor((elapsed - 2) / demand.arrivalInterval)) return;
-  if (state.visitors.filter(v => v.phase === 'reception').length >= demand.queueCapacity) return;
-  const slot = Math.floor(state.minute / DAY) * 90 + opportunity;
-  const skin = (slot * 3) % 8, child = skin === 2 || skin === 6;
-  const probability = child ? demand.childDemand : demand.adultDemand;
-  const roll = ((slot * 37 + 11) % 101 + .5) / 101;
-  if (roll < probability) admit(state, skin);
+  const shift=state.directorShift;
+  const reception=state.visitors.filter(v=>v.phase==='reception').length;
+  const rush=shift && isServiceRush(state,shift.type);
+  const lineTarget=rush?4:3;
+  // Leave two people in transit behind the visible line. They still have to
+  // walk from the entrance to the workplace before a ticket can be written.
+  const approachSlots=2;
+  const lineLimit=shift ? Math.max(demand.queueCapacity,lineTarget+(shift.type==='counter'?approachSlots:0)) : demand.queueCapacity;
+  if (reception>=lineLimit) return;
+  const dayStart=state.minute-elapsed, booked=state.admissionBookedThrough??-1;
+  // Positions in the existing two-minute admission calendar are drawn once.
+  // A worked counter can bring a limited number of today's later bookings
+  // forward. Returning to ordinary operation skips the already-used slots.
+  if (!shift && state.minute<=booked) return;
+  const interval=demand.arrivalInterval;
+  const limit=shift ? Math.min(CLOSE-OPEN-4,elapsed+(rush?260:240)) : elapsed;
+  let room=1;
+  if (shift) {
+    const busy=shift.type==='counter'?reception:reception+state.visitors.filter(v=>v.phase==='commerce' && v.targetId===shift.facilityId).length;
+    room=Math.min(lineTarget+approachSlots-busy, demand.capacity-state.visitors.length,lineLimit-reception);
+    if (room<=0) return;
+  }
+  const start=Math.max(elapsed,booked-dayStart+2);
+  for (let t=start; t<=limit && room>0; t+=2) {
+    const opportunity=Math.floor(t/interval);
+    if (opportunity===Math.floor((t-2)/interval)) continue;
+    if (shift) state.admissionBookedThrough=dayStart+t;
+    const slot=Math.floor(state.minute/DAY)*90+opportunity;
+    const skin=(slot*3)%8, child=skin===2 || skin===6;
+    const probability=child?demand.childDemand:demand.adultDemand;
+    if (((slot*37+11)%101+.5)/101<probability && admit(state,skin)) room--;
+  }
 }
 
 export function bootstrapVisitors(state) {
@@ -651,12 +729,19 @@ function stepVisitor(state, v) {
   v.prevY = v.y;
   if (v.phase !== 'exit' && !isOpen(state)) leave(state, v);
   if (v.phase === 'watch' || v.phase === 'using') {
+    if (v.phase==='watch' && state.directorShift && (state.minute-state.directorShift.startedAt)%8===1 &&
+        visitDirectorCounter(state,v)) return true;
     if (state.minute >= v.watchUntil) {
       if (!chooseBusiness(state, v)) resumeExhibits(state, v);
     }
     return true;
   }
-  let distance = 0.15 + (v.id % 5) * 0.014;
+  const shift=state.directorShift;
+  const approaching=shift && (v.phase==='reception' || (v.phase==='commerce' && v.targetId===shift.facilityId));
+  // Work uses half as many aquarium minutes per second. Keep the surrounding
+  // gallery walking at its usual on-screen pace while a party heads to service.
+  const pace=approaching ? .8 : shift ? .32 : .15;
+  let distance=pace+(v.id%5)*.014;
   while (v.path.length && distance > EPSILON) {
     const next = v.path[0];
     const dx = next.x + 0.5 - v.x;

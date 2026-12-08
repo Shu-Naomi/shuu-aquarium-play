@@ -289,7 +289,8 @@ function floatingMark(g,x,y,kind,amount) {
 function sceneClock(layout){
   const a=layout.animation;
   if(!a || !Number.isFinite(a.startedAt))return null;
-  const t=(layout.now-a.startedAt)/720;
+  const duration=a.action==='hand'?430:a.action==='issue'||a.action==='scan'?330:420;
+  const t=(layout.now-a.startedAt)/duration;
   return t>=0 && t<1 ? {...a,t} : null;
 }
 function addHit(regions,action,order,value,label,x,y,w,h) {
@@ -302,15 +303,18 @@ function customerStage(ctx,layout,order,stage,a,hits) {
   // The simulation may remove a served guest on the same tick as the receipt.
   // Use the actual person captured at handoff for their last step away.
   const hand=a?.action==='hand' && a.success!==false;
-  if(hand && a.visitor && !guests.some(entry=>entry.visitor.id===a.visitor.id))
-    guests.splice(Math.min(3,Math.max(0,a.queueIndex??0)),0,{order:null,visitor:a.visitor});
   let handTo=null;
   for(let i=Math.min(guests.length,4)-1;i>=0;i--){
     const {visitor,order:guestOrder}=guests[i], [sx,sy]=positions[i];
     const who=a?.visitorId??a?.visitor?.id;
     const reaction=!!a && ((who!=null && String(who)===String(visitor.id)) || (guestOrder && a.orderId===guestOrder.id));
     let x=sx,y=sy;
-    if(hand && reaction){x+=Math.round(11*a.t);y-=Math.round(3*a.t);}
+    const move=layout.lineMoves?.get(guestOrder.id);
+    if(move){
+      const t=clamp(((layout.now??0)-move.start)/220),remaining=(1-t)*(1-t);
+      const [startX,startY]=positions[move.from]??[sx+9,sy-2];
+      x+=Math.round((startX-sx)*remaining);y+=Math.round((startY-sy)*remaining);
+    }
     if(hand && reaction)handTo={x,y,visitor};
     const waiting=guestOrder && layout.game.minute>=guestOrder.expiresAt-10;
     const mood=reaction?(a.success===false || a.action==='wrong'?'confused':hand?'happy':'normal'):waiting?'impatient':'normal';
@@ -322,7 +326,15 @@ function customerStage(ctx,layout,order,stage,a,hits) {
       polygon(ctx,[[x-3,markerY],[x+3,markerY],[x,markerY+3]],'#744f41');
       R(ctx,x-2,markerY,4,1,gold);
     }
-    if(guestOrder && stage==='hand')addHit(hits,'hand',order,visitor.id,(serviceGuestIsChild(visitor)?'子ども':'大人')+'のお客 '+visitor.id+' に渡す',x-12,y-35,24,40);
+    if(guestOrder && stage==='hand')addHit(hits,'hand',order,visitor.id,(serviceGuestIsChild(visitor)?'子ども':'大人')+'のお客 '+visitor.id+' に渡す',sx-12,sy-35,24,40);
+  }
+  if(hand && a.visitor && !guests.some(entry=>entry.visitor.id===a.visitor.id)){
+    const [sx,sy]=positions[Math.min(3,Math.max(0,a.queueIndex??0))];
+    const x=sx+Math.round(14*a.t),y=sy+Math.round(8*a.t),visitor=a.visitor;
+    handTo={x,y,visitor};
+    ctx.save();ctx.globalAlpha=Math.min(1,(1-a.t)*2.5);
+    drawServiceVisitor(ctx,x,y,visitor,{mood:'happy',pose:'receive',phase:a.t,face:'left'});
+    floatingMark(ctx,x+7,y-(serviceGuestIsChild(visitor)?33:40),'happy',a.t);ctx.restore();
   }
   // Staggered portrait locations are close in depth. Shared edges keep even a
   // tall adult's tap from landing on the next person in line.

@@ -1,7 +1,7 @@
 // A shift owns only guests who have actually reached its public service point.
 // Reserved portions stay in consignment until service or disposal posts one receipt.
 import { openingAccess, usePositions, visitorRoute } from './model.js';
-import { isOpen, completeAdmission, finishCommercialVisit } from './simulation.js';
+import { isOpen, isServiceRush, completeAdmission, finishCommercialVisit } from './simulation.js';
 import { PRODUCTS, SHOP_GOODS, shopShelf, openShopTrays, shopOffer, consumeShopGood, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceSettings, restockCommerce } from './commerce.js';
 import { recordCommercialSale, recordDirectorAdmission } from './commercial-ledger.js';
 import { facilityStaff } from './staff-assignments.js';
@@ -9,7 +9,7 @@ import { staffAtPost } from './staff-work.js';
 import { staffStationReachable, stationPose } from './staff-stations.js';
 import { KITCHEN_RECIPES, kitchenOffer, kitchenGrade, finishKitchenOrder, resetKitchenCombo, validKitchenOrder } from './kitchen.js';
 
-import { SERVICE_GRADES, serviceGrade, markServiceAction, finishServiceScore, serviceSummary, closeServiceScore,
+import { SERVICE_GRADES, serviceGrade, servicePayout, validReceiptBonus, markServiceAction, finishServiceScore, serviceSummary, closeServiceScore,
   validShiftScore, validServiceRecords } from './service-performance.js';
 export { SERVICE_GRADES };
 
@@ -84,10 +84,11 @@ export function queueDirectorGuest(state,item,v) {
   const shift=state.directorShift;
   if (shift.orders.some(order=>order.visitorId===v.id)) return true;
   const employee=facilityStaff(state,item), employeeOrder=employee?.work?.customer;
-  // Share walk-up customers when both posts are free. Existing tickets never change hands.
-  if (!employeeOrder && v.id%2===0 && staffAtPost(employee,item)) return false;
   if (employeeOrder?.facilityId===item.id && employeeOrder.visitorId===v.id) return false;
-  if (shift.orders.length>=maxOrders) return false;
+  // The employee keeps their own customer. Lend a free till the next walk-up
+  // once the director has a playable queue, with another place at peak hours.
+  const freeEmployee=!employeeOrder && staffAtPost(employee,item) && !(employee.work.restockUntil>state.minute);
+  if (freeEmployee && shift.orders.length >= (isServiceRush(state,item.type)?3:2)) return false;
   let offer;
   if (item.type==='counter') {
     const child=v.skin===2 || v.skin===6;
@@ -97,10 +98,14 @@ export function queueDirectorGuest(state,item,v) {
     if (item.type==='shop') offer=shopOffer(state,item,v,employeeOrder);
     else {
       if (settings.stock <= shift.orders.length+reserve) return false;
-      offer=kitchenOffer(state,item,v);
+      offer=kitchenOffer(state,item,v,shift.orders);
     }
     if (!offer || (offer.cost>offer.price && state.cash<offer.cost-offer.price)) return false;
   }
+  // All four order slips are in use. The next real visitor waits at the
+  // service point; billing, stock reservation and their timer start only
+  // when a slip is free. Sell-outs still leave through the normal path above.
+  if (shift.orders.length>=maxOrders) return true;
   shift.orders.push({id:item.id+'/'+v.id,facilityId:item.id,visitorId:v.id,recipeId:offer.id,
     name:offer.name,price:offer.price,cost:offer.cost,startedAt:state.minute,
     ...(item.type==='restaurant'?{}:{stage:item.type==='counter'?'issue':'pick'}),
@@ -120,9 +125,11 @@ function cancelOrder(state,shift,item,order) {
     if (shift.type==='counter') v.directorSelfPay=true;
     else if (!v.directorDeclined?.includes(shift.type)) (v.directorDeclined??=[]).push(shift.type);
   }
-  if (shift.type==='restaurant') resetKitchenCombo(item);
-  // Only people the director actually started helping count as missed orders on exit.
-  if (order.kitchen || order.mistakes || ['scan','hand'].includes(order.stage) || state.minute>=order.expiresAt) finishServiceScore(shift,'waste');
+  // A walkaway still in line has no transaction and does not break the run.
+  if (order.kitchen || order.mistakes || ['scan','hand'].includes(order.stage)) {
+    if (shift.type==='restaurant') resetKitchenCombo(item);
+    finishServiceScore(shift,'waste');
+  }
   if (!order.kitchen) return;
   // Moving/selling a facility ends its shift before inventory leaves the floor.
   const store=item??state.stock.find(e=>e.id===shift.facilityId);
@@ -218,7 +225,7 @@ export function directorSummary(state,item,order=null) {
     return {...summary,projectedMultiplier:null};
   }
   const grade=item.type==='restaurant'?kitchenGrade(state,item,order):gradeCounterService(state,order);
-  return {...summary,projectedMultiplier:grade?.multiplier??null};
+  return {...summary,projectedMultiplier:grade?servicePayout(state.directorShift,order.price,grade.grade).multiplier:null};
 }
 
 export function settleDirectorOrder(state,id,mode) {
@@ -230,7 +237,7 @@ export function settleDirectorOrder(state,id,mode) {
 
 function completeDirectorOrder(state,order,mode) {
   if (state.speed===0) return '再開してから作業してね。';
-  if (state.minute<order.eligibleAt) return '受付処理中だよ。少し待ってね。';
+  if (mode==='skip' && state.minute<order.eligibleAt) return '受付処理中だよ。少し待ってね。';
   const shift=state.directorShift,item=shiftItem(state);
   const v=state.visitors.find(guest=>guest.id===order.visitorId);
   const ticket=item.type==='counter';
@@ -242,7 +249,8 @@ function completeDirectorOrder(state,order,mode) {
     graded=kitchenGrade(state,item,order);
     if (!graded) return '注文に合う料理を完成させてね。';
   } else graded=gradeCounterService(state,order);
-  const revenue=Math.round(order.price*graded.multiplier);
+  const payout=servicePayout(shift,order.price,graded.grade);
+  const {revenue}=payout;
   const stock=item.type==='shop'?shopShelf(item).find(g=>g.id===order.recipeId)?.stock:commerceSettings(item)?.stock;
   if (!ticket && (!stock || (order.cost>revenue && state.cash<order.cost-revenue))) return '在庫か原価の支払資金が不足しているよ。';
   if (mode==='manual') markServiceAction(state,order,true);
@@ -268,7 +276,7 @@ function completeDirectorOrder(state,order,mode) {
   shift.served++;
   shift.revenue+=revenue;
   shift.lastResult={orderId:order.id,mode,name:order.name,cost:order.cost,base:order.price,
-    adjustment:revenue-order.price,revenue,...graded};
+    adjustment:revenue-order.price,grade:graded.grade,...payout};
   return '';
 }
 
@@ -306,5 +314,5 @@ export function validDirectorService(state) {
   const r=shift.lastResult;
   return r===undefined || (!!r && ['manual','skip','waste'].includes(r.mode) && typeof r.name==='string' &&
     typeof r.orderId==='string' && typeof r.grade==='string' && whole(r.cost) && whole(r.revenue) &&
-    Number.isFinite(r.multiplier) && r.multiplier>=0 && r.multiplier<=2);
+    Number.isFinite(r.multiplier) && r.multiplier>=0 && r.multiplier<=2 && validReceiptBonus(r));
 }

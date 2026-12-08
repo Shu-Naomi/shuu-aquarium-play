@@ -29,11 +29,12 @@ import { tankStatusUI, tankControlsUI, tankWorkLogUI, careListUI, suppliesUI, di
 import { setCareTemperature, tankCare, performDirectorCare } from './animal-care.js';
 import { startDirectorShift, endDirectorShift, pauseForAlert } from './director-service.js';
 import { mountDirector } from './director-ui.js';
-import { primeDirectorAudio } from './director-audio.js';
+import { installDirectorAudioUnlock, primeDirectorAudio } from './director-audio.js';
 import { ensureAnimalRecords } from './animal-records.js';
 import { buyFeedPack, feedSummary, setAutoFeedOrder } from './care-supplies.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
+installDirectorAudioUnlock();
 const $ = id => document.getElementById(id);
 function unlockRankAudio(){
   if(slot && !isCreator(game) && rankSoundEnabled())primeRankSound();
