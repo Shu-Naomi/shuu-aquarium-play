@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./personnel-ui.css">
   <link rel="stylesheet" href="./detail-status.css">
   <link rel="stylesheet" href="./species-browser.css">
+  <link rel="stylesheet" href="./director-ui.css">
 </head>
 <body>
   <div id="landscape-stage">
@@ -66,7 +67,7 @@
       </div>
       <aside id="panel" aria-label="操作パネル"></aside>
       <div id="walk-layer" hidden>
-        <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面。職員をタップすると業務を確認できます"></canvas>
+        <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面。職員をタップすると業務を、近くの水槽・受付・売店・レストランをタップすると施設の詳細を開きます"></canvas>
         <div class="walk-toolbar">
           <button type="button" data-action="walk-settings" id="walk-settings-toggle" aria-controls="panel" aria-expanded="false">視点設定</button>
           <button type="button" class="walk-return" data-action="exit-walk" id="return-label">経営に戻る</button>

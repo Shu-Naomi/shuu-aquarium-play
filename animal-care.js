@@ -7,6 +7,8 @@ import { animalsAt, RESERVE_LOCATION } from './animal-records.js';
 import { CARE_BALANCE as B, CARE_PROFILES } from './care-balance.js';
 import { canSupplyFeed, consumeFeed } from './care-supplies.js';
 import { observeAnimal } from './species-collection.js';
+import { staffStationReachable } from './staff-stations.js';
+import { staffShiftPhase } from './staff-conditions.js';
 
 const clamp = (n, low = 0, high = 100) => Math.max(low, Math.min(high, n));
 const stamp = { feed: 'lastFed', change: 'lastChange', test: 'lastTest', observe: 'lastCheck' };
@@ -317,23 +319,36 @@ export function chooseKeeperCare(state, tank) {
   return carePlan(state, environment(state, jointGroup(state.items, tank))).action;
 }
 
-export function performKeeperCare(state, tank, action) {
-  if (!hasTank(tank) || !state.items.includes(tank) || !Object.hasOwn(stamp, action)) return false;
-  const e = environment(state, jointGroup(state.items, tank));
-  if (!due(e, action, state.minute)) return false;
+// Both the director and keepers settle the same water group's work here.
+// Every segment receives the completion stamp so splitting or reloading the
+// tank during the cooldown cannot consume another meal or repeat a cleaning.
+function completeCare(state, e, action) {
+  if (!due(e, action, state.minute)) {
+    const remaining = e[stamp[action]] + B.cooldown[action] - state.minute;
+    return {ok:false, message:'この水域は作業済みだよ。次回までゲーム内であと' + remaining + '分。'};
+  }
+  let message = '';
   if (action === 'feed') {
     const candidates = feedCandidates(e);
-    if (!candidates.length) return false;
-    if (!consumeFeed(state, feedDemand(candidates))) return false;
+    if (!e.count) return {ok:false, message:'この水域には給餌する生体がいないよ。'};
+    if (!candidates.length) return {ok:false, message:'まだお腹を空かせた生体はいないよ。'};
+    if (!consumeFeed(state, feedDemand(candidates))) {
+      return {ok:false, message:'必要な飼料が足りないよ。飼料在庫と発注資金を確認してね。'};
+    }
     for (const a of candidates) a.hunger = Math.min(a.hunger, B.fedHunger);
+    message = candidates.length + '匹に給餌したよ。';
   } else if (action === 'change') {
-    if (e.quality > B.waterChangeAt && e.weakestFilter > B.filtration[0]) return false;
+    if (e.quality > B.waterChangeAt && e.weakestFilter > B.filtration[0]) {
+      return {ok:false, message:'水質と濾過性能は良好だよ。今は清掃の必要がないよ。'};
+    }
+    const quality = clamp(e.quality + B.waterChangeGain);
     for (const member of e.members) {
-      member.quality = clamp(e.quality + B.waterChangeGain);
+      member.quality = quality;
       member.durability = clamp((member.durability ?? 100) + B.serviceRepair);
     }
+    message = '清掃したよ。水質 ' + Math.round(e.quality) + '％ → ' + Math.round(quality) + '％';
   } else if (action === 'observe' && !e.count) {
-    return false;
+    return {ok:false, message:'この水域には観察する生体がいないよ。'};
   }
   for (const member of e.members) {
     const data = tankRecord(member);
@@ -341,7 +356,31 @@ export function performKeeperCare(state, tank, action) {
     if (action === 'test') data.testedQuality = Math.round(e.quality);
     if (action === 'observe') data.checkedHealth = Math.round(e.animals.reduce((n,a) => Math.min(n, a.health), 100));
   }
-  return true;
+  return {ok:true, message};
+}
+
+export function performKeeperCare(state, tank, action) {
+  if (!hasTank(tank) || !state.items.includes(tank) || !Object.hasOwn(stamp, action)) return false;
+  return completeCare(state, environment(state, jointGroup(state.items, tank)), action).ok;
+}
+
+export function performDirectorCare(state, tank, action) {
+  if (!hasTank(tank) || !state.items.includes(tank) || !['feed', 'change'].includes(action))
+    return {ok:false, message:'設置中の展示水槽と作業を選んでね。'};
+  if (state.bankrupt) return {ok:false, message:'経営破綻で閉館したため作業できないよ。'};
+  if (state.directorShift?.facilityId) return {ok:false, message:'担当中の施設で代行を終了してから水槽に戻ってね。'};
+  const members = jointGroup(state.items, tank);
+  if (!members.some(part => staffStationReachable(state, part))) {
+    return {ok:false, message:'この水域へ行ける通路を確保してね。'};
+  }
+  const activeKeeper = state.staff.find(person => {
+    const work = person.work;
+    return person.role === '飼育員' && staffShiftPhase(state, person) === 'working' &&
+      !work?.away && work?.dwell > 0 && work.careAction === action &&
+      !work.path.length && members.some(part => part.id === work.post?.id);
+  });
+  if (activeKeeper) return {ok:false, message:activeKeeper.name + 'がこの水域で同じ作業を担当中だよ。'};
+  return completeCare(state, environment(state, members), action);
 }
 
 // Once per game day, an observed, healthy display animal approaches its species' adult reference.

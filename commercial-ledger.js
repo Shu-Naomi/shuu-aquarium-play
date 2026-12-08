@@ -6,7 +6,7 @@ const emptySales = () => ({units:0, revenue:0, cost:0});
 const isStore = type => BUILD_CATEGORIES.shops.types.includes(type);
 
 // Receipts stay with the facility ID for the whole month, including after sale or storage.
-export function recordCommercialSale(state, item, revenue, cost) {
+export function recordCommercialSale(state, item, revenue, cost, directorReceipt = null) {
   if (isCreator(state)) return;
   const day = dayOf(state);
   const ledger = state.commercialLedger ??= {day, facilities:[]};
@@ -20,11 +20,19 @@ export function recordCommercialSale(state, item, revenue, cost) {
     ledger.facilities.push(account);
   }
   for (const period of [account.day, account.month]) {
-    period.units++;
+    if (directorReceipt?.mode !== 'waste') period.units++;
+    if (directorReceipt) {
+      const byMode = period.director ??= {};
+      const receipt = byMode[directorReceipt.mode] ??= {count:0, base:0, revenue:0, cost:0};
+      receipt.count++;
+      receipt.base += directorReceipt.mode === 'waste' ? 0 : directorReceipt.price;
+      receipt.revenue += revenue;
+      receipt.cost += cost;
+    }
     period.revenue += revenue;
     period.cost += cost;
   }
-  // Consigned goods become a cash expense only when a visitor buys one.
+  // Consigned stock is paid once when sold or discarded.
   state.cash += revenue - cost;
   state.profit += revenue - cost;
   state.revenue += revenue;
@@ -59,7 +67,20 @@ export function monthlyCommerce(state) {
 }
 
 const validAmount = n => Number.isSafeInteger(n) && n >= 0;
-const validSales = sales => sales && validAmount(sales.units) && validAmount(sales.revenue) && validAmount(sales.cost);
+function validSales(sales) {
+  if (!sales || !validAmount(sales.units) || !validAmount(sales.revenue) || !validAmount(sales.cost)) return false;
+  if (sales.director === undefined) return true;
+  if (!sales.director || typeof sales.director !== 'object' || Array.isArray(sales.director)) return false;
+  let units=0, revenue=0, cost=0;
+  for (const [mode, entry] of Object.entries(sales.director)) {
+    if (!['manual','skip','waste'].includes(mode) || !entry ||
+        ![entry.count,entry.base,entry.revenue,entry.cost].every(validAmount)) return false;
+    if (mode === 'waste' && (entry.base || entry.revenue)) return false;
+    if (mode !== 'waste') units += entry.count;
+    revenue += entry.revenue; cost += entry.cost;
+  }
+  return units <= sales.units && revenue <= sales.revenue && cost <= sales.cost;
+}
 function validateAndSum(entries, monthly) {
   if (!Array.isArray(entries)) return null;
   const ids = new Set(), sum = emptySales();

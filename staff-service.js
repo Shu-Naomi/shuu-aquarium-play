@@ -44,7 +44,7 @@ export function clearAbandonedOrder(state,work) {
 
 // One employee can help one guest at a time. Both IDs and the due minute persist
 // inside the worker's existing saved route, so reopening a menu cannot finish a job.
-export function finishedGuestService(state,person,item,guest,task) {
+export function finishedGuestService(state,person,item,guest,task,meal=null) {
   const w=person.work;
   if(w.restockUntil>state.minute)return false;
   let current=w.customer;
@@ -54,6 +54,7 @@ export function finishedGuestService(state,person,item,guest,task) {
   }
   if(!current || current.facilityId!==item.id || current.task!==task) {
     w.customer={visitorId:guest.id,facilityId:item.id,task,until:state.minute+taskMinutes(state,person,task)};
+    if (meal) w.customer.meal={id:meal.id,price:meal.price};
     return false;
   }
   if(state.minute<current.until)return false;

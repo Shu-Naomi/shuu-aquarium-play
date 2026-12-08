@@ -11,6 +11,8 @@ import { initializeCollection } from './species-collection.js';
 import { animalsAt, ensureAnimalRecords, measureCollection, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
 import { tankContents, transferFish } from './joint-livestock.js';
 import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
+import { endDirectorShift, maintainDirectorShift, validDirectorService } from './director-service.js';
+import { validKitchenItem } from './kitchen.js';
 import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
 import { initializeStatusHistory, validStatusHistory } from './status-data.js';
@@ -674,8 +676,13 @@ export function commitBuild(state, draft) {
   const type = draft && (sourceOf(state, draft)?.type ?? draft.type);
   const reconnectsWater = isJoint(type) || isEdgeType(type);
   const prior = reconnectsWater ? mixedJointItems(state.items) : state.items;
-  const proposal = review(prior === state.items ? state : {...state, items: prior}, draft);
+  let proposal = review(prior === state.items ? state : {...state, items: prior}, draft);
   if (proposal.error) return proposal.error;
+  if (state.directorShift && state.directorShift.facilityId === draft.id && (draft.kind === 'move' || draft.kind === 'remove')) {
+    // Cancel at the old location. A moved item's preview predates any kitchen waste charged on cancellation.
+    endDirectorShift(state);
+    if (draft.kind === 'move') proposal = candidate(state, draft);
+  }
   const { cost } = buildCost(state, draft);
   if (draft.kind === 'new' && !proposal.mount) state.nextId++;
   if (draft.kind === 'stock') state.stock = state.stock.filter(e => e.id !== draft.id);
@@ -804,6 +811,12 @@ function validFacilityCommerce(state, item) {
 }
 
 function validTradeVisit(state, v, validWaypoint) {
+  if (Object.hasOwn(v, 'directorDeclined')) {
+    const declined = v.directorDeclined;
+    if (isCreator(state) || !Array.isArray(declined) || declined.length > 2 ||
+        new Set(declined).size !== declined.length || !declined.every(type => type === 'shop' || type === 'restaurant')) return false;
+  }
+  if (Object.hasOwn(v, 'directorSelfPay') && (isCreator(state) || typeof v.directorSelfPay !== 'boolean')) return false;
   const purchases = v.commercePurchases;
   if (Object.hasOwn(v, 'commercePurchases') && (isCreator(state) || !Array.isArray(purchases) ||
       purchases.length > MAX_VISITOR_PURCHASES || new Set(purchases).size !== purchases.length ||
@@ -855,13 +868,16 @@ function validSave(state, slot) {
         !Number.isInteger(e.rot) || e.rot < 0 || e.rot > 3 || !Number.isInteger(e.level) || e.level < 1 ||
         !Number.isFinite(e.durability) ||
         (e.edge !== undefined && (e.edge !== true || !isEdgeType(e.type))) || !validFacilityCommerce(state, e)) return false;
+    if (Object.hasOwn(e, 'kitchenRecords') || Object.hasOwn(e, 'kitchenMenu')) {
+      if (isCreator(state) || e.type !== 'restaurant' || !validKitchenItem(e)) return false;
+    }
     const {w, h} = rotatedSize(e), lot = landBounds(state);
     if (e.x < 0 || e.y < 0 || e.x + w > lot.w || e.y + h > lot.h) return false;
     const serial = /^eq-(\d+)$/.exec(e.id);
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state)
+  return validDirectorService(state) && validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state)
     && validStaffPeople(state) && validStaffConditions(state) && validStaffRelations(state);
 }
 
@@ -926,6 +942,7 @@ function decodeSave(raw, slot) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
     if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }
+  maintainDirectorShift(state);
   return bindMode(state, state.mode);
 }
 

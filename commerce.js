@@ -6,6 +6,8 @@ import { staffShiftPhase } from './staff-conditions.js';
 import { staffAtPost } from './staff-work.js';
 import { completedTask, taskMinutes } from './staff-service.js';
 import { staffStationReachable } from './staff-stations.js';
+import { KITCHEN_RECIPES, kitchenOffer } from './kitchen.js';
+import { directorAt, reservedStock, endDirectorShift } from './director-service.js';
 
 // Each offer has a stable product ID independent of its fixture and selling price.
 export const PRODUCTS = Object.freeze({
@@ -53,11 +55,29 @@ export function commercialServicePoints(state, item) {
   return access.points.get(item.id);
 }
 
-export function commerceStatus(state, item) {
+// Once an employee starts cooking, a menu or price edit applies only to later tickets.
+function restaurantQuote(state,item,visitor,staff,accepted) {
+  const ticket=staff?.work?.customer;
+  const quoted=accepted ?? (ticket?.facilityId===item.id && ticket?.visitorId===visitor.id ? ticket.meal : null);
+  if (quoted && Object.hasOwn(KITCHEN_RECIPES,quoted.id)) {
+    const recipe=KITCHEN_RECIPES[quoted.id];
+    if (Number.isSafeInteger(quoted.price) && quoted.price>=0 &&
+        quoted.price<=Math.round(MAX_COMMERCE_PRICE*recipe.price/PRODUCTS.restaurant.price)) {
+      return {id:recipe.id,name:recipe.name,cost:recipe.cost,price:quoted.price,basePrice:recipe.price,accepted:true};
+    }
+  }
+  if (!item.kitchenMenu) return null;
+  const offer=kitchenOffer(state,item,visitor);
+  return {...offer,basePrice:KITCHEN_RECIPES[offer.id].price};
+}
+
+export function commerceStatus(state, item, visitor = null, acceptedMeal = null) {
   const settings = commerceSettings(item);
   const product = settings && PRODUCTS[item.type];
   const installed = product && state.items.includes(item);
   const staff = installed && product.role && state.mode === 'management' ? facilityStaff(state, item) : null;
+  const meal = item?.type==='restaurant' && visitor ? restaurantQuote(state,item,visitor,staff,acceptedMeal) : null;
+  const price = meal?.price ?? settings?.price, cost=meal?.cost ?? product?.cost;
   let label = '営業中';
   if (state.mode !== 'management') label = 'クリエイターモード';
   else if (!installed) label = '未設置';
@@ -65,14 +85,20 @@ export function commerceStatus(state, item) {
   else if (item.durability <= 0) label = '故障中';
   else if (!commercialServicePoints(state, item).length) label = '利用位置へ通行不可';
   else if (product.role && !staffStationReachable(state, item)) label = '職員用通路が塞がっている';
-  else if (product.role && !staff) {
+  else if (product.role && !staff && !directorAt(state,item)) {
     const off=state.staff.find(p=>p.role===product.role && (!p.assignmentId || p.assignmentId===item.id) && staffShiftPhase(state,p)!=='working');
     label=off ? '勤務中の'+product.role+'が不在' : product.role+'が未配置';
   }
   else if (!isOpen(state)) label = '水族館は閉館中';
   else if (!settings.stock) label = '在庫切れ';
-  else if (product.cost > settings.price && state.cash < product.cost - settings.price) label = '原価の支払資金不足';
-  return {open:label === '営業中', label, staff, product, settings};
+  else if (item.type==='restaurant' && item.kitchenMenu && !visitor) {
+    const canServe = item.kitchenMenu.some(id => {
+      const recipe=KITCHEN_RECIPES[id];
+      return state.cash+Math.round(settings.price*recipe.price/PRODUCTS.restaurant.price)>=recipe.cost;
+    });
+    if (!canServe) label='原価の支払資金不足';
+  } else if (cost > price && state.cash < cost - price) label = '原価の支払資金不足';
+  return {open:label === '営業中', label, staff, product, settings, meal};
 }
 
 function managedFacility(state, id) {
@@ -93,6 +119,7 @@ export function setCommercePrice(state, id, price) {
 export function setCommerceOpen(state, id, enabled) {
   const item = managedFacility(state, id);
   if (!item || typeof enabled !== 'boolean') return '営業する施設を選んでね。';
+  if (!enabled && directorAt(state,item)) endDirectorShift(state);
   updateSettings(item, {enabled});
   return '';
 }
@@ -103,12 +130,12 @@ export function setAutoRestock(state, id, autoRestock) {
   return '';
 }
 
-function deliveryProblem(state, item) {
+function deliveryProblem(state, item, director = false) {
   const product = PRODUCTS[item.type];
   if (!commerceSettings(item).enabled || item.durability <= 0) return '休業中の施設には納品できないよ。';
   if (!commercialServicePoints(state, item).length) return '納品場所までの通路を空けてね。';
   if (product.role && !staffStationReachable(state, item)) return '職員がカウンターの内側に入れるように、職員用通路を空けてね。';
-  if (product.role && !facilityStaff(state, item)) return product.role + 'を配置してね。';
+  if (!director && product.role && !facilityStaff(state, item)) return product.role + 'を配置してね。';
   return '';
 }
 
@@ -123,14 +150,15 @@ function receiveDelivery(state,item,staffed,units) {
   }
 }
 
-export function restockCommerce(state, id) {
+export function restockCommerce(state, id, director = false) {
   const item = managedFacility(state, id);
   if (!item) return '在庫を管理する施設を選んでね。';
-  const error = deliveryProblem(state, item);
+  if (director && (!directorAt(state,item) || !isOpen(state))) return 'この施設の代行を開始してね。';
+  const error = deliveryProblem(state, item, director);
   if (error) return error;
   const product=PRODUCTS[item.type], units=product.capacity-commerceSettings(item).stock;
   if (units<=0) return '在庫は満杯だよ。';
-  receiveDelivery(state,item,product.role,units);
+  receiveDelivery(state,item,!director && product.role,units);
   return '';
 }
 
@@ -147,15 +175,17 @@ export function serviceCommerceStock(state) {
   }
 }
 
-export function purchaseAtFacility(state, item, visitor) {
+export function purchaseAtFacility(state, item, visitor, acceptedMeal = null) {
   if (state.mode !== 'management' || !visitor || visitor.phase !== 'commerce' ||
       !item || visitor.targetId !== item.id || visitor.path.length || !state.visitors.includes(visitor)) return false;
   const purchases = visitor.commercePurchases ?? [];
   if (purchases.length >= MAX_VISITOR_PURCHASES || purchases.includes(item.type)) return false;
-  const {open, product, settings} = commerceStatus(state, item);
-  if (!open || !commercialServicePoints(state, item).some(p =>
+  const {open, product, settings, meal} = commerceStatus(state,item,visitor,acceptedMeal);
+  if (!open || (directorAt(state,item) && (!facilityStaff(state,item) ||
+      state.directorShift.orders.some(order => order.visitorId === visitor.id) || settings.stock <= reservedStock(state,item))) ||
+      !commercialServicePoints(state, item).some(p =>
     Math.abs(visitor.x - p.x - .5) < 1e-6 && Math.abs(visitor.y - p.y - .5) < 1e-6)) return false;
-  recordCommercialSale(state, item, settings.price, product.cost);
+  recordCommercialSale(state, item, meal?.price ?? settings.price, meal?.cost ?? product.cost);
   updateSettings(item, {stock:settings.stock - 1});
   visitor.commercePurchases = [...purchases, item.type];
   if (product.role) {

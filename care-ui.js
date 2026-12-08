@@ -34,12 +34,19 @@ export function tankStatusUI(state, tank, s) {
   const keepers = state.staff.filter(p => p.role === '飼育員' && (ids.has(p.assignmentId) || ids.has(p.work?.facilityId)));
   const keeperNames = keepers.map(p => p.name + (p.assignmentId ? '' : '（巡回）')).join('、');
   const keeperFallback = state.staff.some(p => p.role === '飼育員' && !p.assignmentId) ? '自動巡回待ち' : '担当なし';
+  const hungriest = s.animals.reduce((value, animal) => Math.max(value, animal.hunger), 0);
   return '<div class="care-heading"><strong>' + esc(tank.water) + ' · ' + (s.members.length > 1 ? s.members.length + '区画の共有水域' : '飼育状況') + '</strong>' + badge(s.level) + '</div>'
     + '<dl class="care-metrics">' + metric('水質',pct(s.quality)) + metric('水温',s.temperature.toFixed(1) + ' ℃')
     + metric('平均健康度',s.count ? pct(s.health) : '—') + metric('収容',s.count + ' / ' + s.capacity + ' 匹')
-    + metric('飼育密度',pct(s.density * 100)) + metric('環境適合',s.count ? pct(s.compatibility) : '—') + '</dl>'
+    + metric('飼育密度',pct(s.density * 100)) + metric('環境適合',s.count ? pct(s.compatibility) : '—')
+    + metric('最大空腹度',s.count ? pct(hungriest) : '—') + '</dl>'
     + '<div class="care-line"><span>担当飼育員</span><strong>' + esc(keeperNames || keeperFallback) + '</strong></div>'
     + '<div class="care-line"><span>最終給餌</span><strong>' + careDate(s.lastFed) + '</strong></div>' + advice(s.causes);
+}
+export function directorCareButtonsUI(tank) {
+  const target = 'data-tank="' + esc(tank.id) + '"';
+  return button('director-care','清掃する',target + ' data-value="change"')
+    + button('director-care','給餌する',target + ' data-value="feed"');
 }
 export function tankControlsUI(tank, s) {
   return '<section class="detail-journal">'

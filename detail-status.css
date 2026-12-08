@@ -61,6 +61,11 @@
   margin-top:9px;
 }
 .detail-actions .btn { min-height:36px; }
+.tank-care > .care-buttons .btn {
+  min-height:44px;
+  padding:5px 12px;
+  font-size:14px;
+}
 .detail-journal .care-temperature { margin-bottom:8px; }
 .detail-fish .row { flex-wrap:wrap; gap:4px 8px; }
 .individual-record { display:grid; align-content:start; gap:8px; }

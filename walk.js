@@ -323,7 +323,7 @@ export function createWalkInput(canvas, pad, knob, {getLookSettings, isBlocked, 
   return {keys,stick,start,stop,reset};
 }
 
-export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isStaffPanelOpen=()=>false}) {
+export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSettings,isStaffPanelOpen=()=>false}) {
   let g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
   const sprites={plant:fixtureSprite('plant'),lamp:fixtureSprite('lamp')};
@@ -352,7 +352,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
   }
   const {pad,knob}=createPad(canvas.parentElement);
   let active=false,last=0,pitch=0;
-  const input=createWalkInput(canvas,pad,knob,{getLookSettings,isBlocked:isStaffPanelOpen,onExit,onTap:pickStaff,
+  const input=createWalkInput(canvas,pad,knob,{getLookSettings,isBlocked:isStaffPanelOpen,onExit,onTap:pickObject,
     onLook(yaw,delta,downLimit,upLimit){
       const player=getState().player;
       player.angle=(player.angle+yaw)%TAU;
@@ -824,24 +824,30 @@ export function createWalk(canvas,{getState,onExit,onStaff,getLookSettings,isSta
       billboard(v.x,v.y,height,height*sprite.image.width/sprite.image.height,sprite.image);
       g.restore();
   }
-  // Test a single pixel against the same painted objects, front to back, only on
-  // taps over a worker. A foreground shelf, tank or visitor covers only its ink.
+  // Test the painted pixel front to back, so a visitor or shelf in front
+  // of a nearby workstation blocks only the part it actually covers.
   const probe=surface(1,1).getContext('2d',{willReadFrequently:true});
-  function pickStaff(point){
+  function pickObject(point){
     const target={x:Math.floor(point.x*w/canvas.clientWidth),y:Math.floor(point.y*h/canvas.clientHeight)};
     const touches=o=>o.person && o.rect && staffPixel(o.image,o.rect,target);
-    if(!drawnObjects.some(touches))return;
-    const previous=g;let person=null;
+    const workable=o=>onFacility && getState().mode==='management' && o.entity && o.dist<=3 &&
+      (CATALOG[o.entity.type].capacity || ['counter','shop','restaurant'].includes(o.entity.type));
+    if(!drawnObjects.some(o=>touches(o)||workable(o)))return;
+    const previous=g;let person=null,facility=null;
     try{
       g=probe;g.save();g.translate(-target.x,-target.y);g.imageSmoothingEnabled=false;
       for(let i=drawnObjects.length-1;i>=0;i--){
         const obj=drawnObjects[i];
         if(obj.person){if(touches(obj)){person=obj.person;break;}continue;}
         g.clearRect(target.x,target.y,1,1);drawObject(obj,getState());
-        if(g.getImageData(0,0,1,1).data[3]>128)break;
+        if(g.getImageData(0,0,1,1).data[3]>128){
+          if(workable(obj))facility=obj.entity;
+          break;
+        }
       }
     }finally{probe.restore();g=previous;}
     if(person){input.reset();onStaff?.(person.id);}
+    else if(facility){input.reset();onFacility(facility.id);}
   }
   function enter(){
     if(active)return;active=true;last=nextPaint=0;

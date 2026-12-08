@@ -20,6 +20,7 @@ import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './sta
 import { arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
+import { directorAt, queueDirectorGuest, maintainDirectorShift } from './director-service.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -266,7 +267,7 @@ function shoppingInterest(state, v, item, status) {
   const favorite = v.id % VISIT_TYPES.length === typeIndex;
   const others = state.visitors.filter(guest => guest !== v && guest.targetId === item.id &&
     (guest.phase === 'commerce' || guest.phase === 'using')).length;
-  const priceRatio = status.product.price / Math.max(1, status.settings.price);
+  const priceRatio = (status.meal?.basePrice ?? status.product.price) / Math.max(1, status.meal?.price ?? status.settings.price);
   const appeal = (favorite ? .93 : .59) * (1 + .12 * (item.level - 1));
   const chance = Math.min(.98, appeal * Math.min(1.6, priceRatio) / (1 + .45 * others));
   const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
@@ -295,8 +296,8 @@ function chooseBusiness(state, v) {
   if (isCreator(state) || (v.commercePurchases?.length ?? 0) >= MAX_VISITOR_PURCHASES) return false;
   const choices = [];
   for (const item of state.items) {
-    if (!Object.hasOwn(PRODUCTS, item.type) || v.commercePurchases?.includes(item.type)) continue;
-    const status = commerceStatus(state, item);
+    if (!Object.hasOwn(PRODUCTS, item.type) || v.commercePurchases?.includes(item.type) || v.directorDeclined?.includes(item.type)) continue;
+    const status = commerceStatus(state, item, v);
     if (!status.open) continue;
     const interest = shoppingInterest(state, v, item, status);
     if (interest > 0) choices.push({item, interest, distance: Math.hypot(v.x - item.x, v.y - item.y)});
@@ -312,7 +313,13 @@ function resumeExhibits(state, v) {
 function beginUsing(state, v) {
   const item = state.items.find(entry => entry.id === v.targetId);
   if (item && Object.hasOwn(PRODUCTS, item.type)) {
-    const status = commerceStatus(state, item);
+    const status = commerceStatus(state, item, v);
+    if (v.directorDeclined?.includes(item.type)) { resumeExhibits(state,v); return; }
+    if (directorAt(state,item)) {
+      const pending=state.directorShift.orders.some(order=>order.visitorId===v.id);
+      if ((pending || (status.open && shoppingInterest(state,v,item,status)>0)) && queueDirectorGuest(state,item,v)) return;
+      if (!status.staff) { resumeExhibits(state,v); return; }
+    }
     if (status.open && status.staff && !staffAtPost(status.staff,item)) {
       // An employee en route can serve shortly. If a build has stranded
       // the actual employee on a different island, the guest continues on.
@@ -320,27 +327,31 @@ function beginUsing(state, v) {
       if (w?.facilityId===item.id && !w.post && w.layout===state.layoutVersion) resumeExhibits(state,v);
       return;
     }
-    if (status.open && shoppingInterest(state, v, item, status) > 0) {
+    if (status.open && (status.meal?.accepted || shoppingInterest(state, v, item, status) > 0)) {
       const task=item.type==='restaurant'?'cook':'register';
-      if(status.staff && !finishedGuestService(state,status.staff,item,v,task))return;
-      if(purchaseAtFacility(state,item,v)){
-        v.phase='using';
-        const visit=BUSINESS_VISITS[item.type];
-        v.watchUntil=state.minute+visit.minutes;
-        v.emotion='♪';
-        v.thought=visit.thought(status.product.name);
+      if(status.staff && !finishedGuestService(state,status.staff,item,v,task,status.meal))return;
+      if(purchaseAtFacility(state,item,v,status.meal)){
+        finishCommercialVisit(state,v,item,status.meal?.name ?? status.product.name);
         if(task==='cook' && status.staff){
           const quality=mealQuality(state,status.staff);
           recordExperience(v,quality);
           v.thought+=(quality>=82?' 出来たてでおいしい！':quality<62?' もう少し丁寧だとうれしいな。':'');
         }
-        faceExhibit(v,item);
         return;
       }
     }
   }
   // The till can close, sell out, or change its price while a guest walks.
   resumeExhibits(state, v);
+}
+
+export function finishCommercialVisit(state,v,item,name) {
+  const visit=BUSINESS_VISITS[item.type];
+  v.phase='using';
+  v.watchUntil=state.minute+visit.minutes;
+  v.emotion='♪';
+  v.thought=visit.thought(name);
+  faceExhibit(v,item);
 }
 
 function recordExperience(v, score) {
@@ -432,6 +443,8 @@ function routeToReception(state, v) {
   const from=atGate?{x:inside.x+.5,y:inside.y+.5}:v;
   const staffed=[...staffAssignments(state).values()].filter(item=>item.type==='counter');
   const desks=staffed.map((_,i)=>staffed[(v.id+i)%staffed.length]);
+  const director=state.items.find(item=>item.type==='counter' && directorAt(state,item));
+  if (director && !desks.includes(director)) desks.unshift(director);
   if(!desks.length){
     // Leave the counter on its regular route available for self-payment during a break.
     for(const worker of state.staff){
@@ -476,18 +489,28 @@ function payAtReception(state, v, alreadyAdmitted=false) {
     const counter=state.items.find(e=>e.id===v.receptionId) ?? openingAccess(state).counter;
     const worker=facilityStaff(state,counter);
     const staffed=staffAtPost(worker,counter);
-    if(staffed && !alreadyAdmitted){
+    if (!alreadyAdmitted && queueDirectorGuest(state,counter,v)) return;
+    if(staffed && !alreadyAdmitted && !v.directorSelfPay){
       if(!finishedGuestService(state,worker,counter,v,'ticket'))return;
       cueStaff(state,counter,'ticket');
       completedTask(state,worker,'ticket');
     }
-    delete v.receptionId;
-    state.cash += v.ticket;
-    state.revenue += v.ticket;
-    state.profit += v.ticket;
-    state.monthAdmissions++;
-    recordGrowthAdmission(state, staffed);
+    completeAdmission(state,v,staffed && !v.directorSelfPay,v.ticket);
+    return;
   }
+  if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
+}
+
+// Admission is settled only once as the guest transitions away from reception.
+export function completeAdmission(state,v,staffed,fare) {
+  if (isCreator(state) || v.phase!=='reception') return;
+  delete v.receptionId;
+  delete v.directorSelfPay;
+  state.cash += fare;
+  state.revenue += fare;
+  state.profit += fare;
+  state.monthAdmissions++;
+  recordGrowthAdmission(state, staffed);
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
 
@@ -602,7 +625,7 @@ export function syncVisitorRoutes(state) {
     if (v.phase === 'commerce' || v.phase === 'using') {
       const item = state.items.find(entry => entry.id === v.targetId);
       if (item && Object.hasOwn(PRODUCTS, item.type)) {
-        if (v.phase === 'commerce' && commerceStatus(state, item).open && approachBusiness(state, v, item)) continue;
+        if (v.phase === 'commerce' && commerceStatus(state, item, v).open && approachBusiness(state, v, item)) continue;
         // Guests who have already paid may finish at their current position.
         if (v.phase === 'using' && commercialServicePoints(state, item).some(p =>
           Math.hypot(p.x + .5 - v.x, p.y + .5 - v.y) < EPSILON)) continue;
@@ -747,6 +770,7 @@ function tick(state) {
       if(personnelEvent)report=[report,personnelEvent].filter(Boolean).join('\n');
     }
   }
+  maintainDirectorShift(state);
   if (state.bankrupt) return report;
   let emergency = '';
   if (state.minute >= state.careClock.lastMinute + CARE_BALANCE.stepMinutes) {

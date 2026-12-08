@@ -1,0 +1,215 @@
+// A shift owns only guests who have actually reached its public service point.
+// Reserved portions stay in consignment until service or disposal posts one receipt.
+import { openingAccess, usePositions, visitorRoute } from './model.js';
+import { isOpen, completeAdmission, finishCommercialVisit } from './simulation.js';
+import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceSettings, restockCommerce } from './commerce.js';
+import { recordCommercialSale } from './commercial-ledger.js';
+import { facilityStaff } from './staff-assignments.js';
+import { staffAtPost } from './staff-work.js';
+import { staffStationReachable, stationPose } from './staff-stations.js';
+import { KITCHEN_RECIPES, kitchenOffer, kitchenGrade, finishKitchenOrder, resetKitchenCombo, validKitchenOrder } from './kitchen.js';
+
+const jobs = ['shop','restaurant','counter'];
+const maxOrders = 4, patience = 48;
+const atPoint = (guest,p) => Math.abs(guest.x-p.x-.5)<1e-6 && Math.abs(guest.y-p.y-.5)<1e-6;
+const whole = n => Number.isSafeInteger(n) && n>=0;
+const shiftItem = state => state.items.find(item => item.id === state.directorShift?.facilityId);
+const matches = (shift,item) => !!shift && !!item && shift.facilityId === item.id && shift.pose === stationPose(item);
+export const directorAt = (state,item) => matches(state.directorShift,item);
+export const reservedStock = (state,item) => directorAt(state,item) ? state.directorShift.orders.length : 0;
+
+function shiftProblem(state,item) {
+  if (state.mode !== 'management' || state.bankrupt) return '館長の業務は経営モードで利用できるよ。';
+  if (!item || !jobs.includes(item.type) || !state.items.includes(item)) return '代行する施設を選んでね。';
+  if (!isOpen(state)) return '開館中に業務を開始してね。';
+  if (item.durability <= 0 || item.commerce?.enabled === false) return '故障・休業中は代行できないよ。';
+  if (!staffStationReachable(state,item)) return '館長が働けるようにカウンターの内側まで通路を空けてね。';
+  if (item.type === 'counter') {
+    const inside=openingAccess(state).inside;
+    if (!inside || !usePositions(state,item).some(p=>visitorRoute(state,{x:inside.x+.5,y:inside.y+.5},p))) return '受付前までの通路を空けてね。';
+  } else if (!commercialServicePoints(state,item).length) return 'お客さんが使う正面まで通路を空けてね。';
+  return '';
+}
+
+export function startDirectorShift(state,facilityId) {
+  maintainDirectorShift(state);
+  const item=state.items.find(entry=>entry.id===facilityId);
+  const error=shiftProblem(state,item);
+  if (error) return error;
+  if (state.directorShift) return directorAt(state,item) ? '' : '先に担当中の施設で代行を終了してね。';
+  state.directorShift={facilityId, type:item.type, pose:stationPose(item), startedAt:state.minute, orders:[], revenue:0, served:0};
+  return '';
+}
+
+function guestAtFacility(state,item,v) {
+  if (!item || !v || !state.visitors.includes(v) || v.path.length) return false;
+  if (item.type==='counter') return v.phase==='reception' && v.receptionId===item.id &&
+    usePositions(state,item).some(p=>atPoint(v,p));
+  return v.phase==='commerce' && v.targetId===item.id &&
+    !v.commercePurchases?.includes(item.type) && (v.commercePurchases?.length??0)<MAX_VISITOR_PURCHASES &&
+    commercialServicePoints(state,item).some(p=>atPoint(v,p));
+}
+
+// Called from the regular visitor service loop. An employee already working on this
+// guest retains the job, including its existing service time and experience credit.
+export function queueDirectorGuest(state,item,v) {
+  if (!directorAt(state,item) || !guestAtFacility(state,item,v) || v.directorSelfPay ||
+      v.directorDeclined?.includes(item.type)) return false;
+  const shift=state.directorShift;
+  if (shift.orders.some(order=>order.visitorId===v.id)) return true;
+  const employee=facilityStaff(state,item), employeeOrder=employee?.work?.customer;
+  // Share walk-up customers when both posts are free. Existing tickets never change hands.
+  if (!employeeOrder && v.id%2===0 && staffAtPost(employee,item)) return false;
+  if (employeeOrder?.facilityId===item.id && employeeOrder.visitorId===v.id) return false;
+  if (shift.orders.length>=maxOrders) return false;
+  let offer;
+  if (item.type==='counter') {
+    const child=v.skin===2 || v.skin===6;
+    offer={id:child?'child-ticket':'adult-ticket',name:child?'子ども入場券':'大人入場券',price:v.ticket,cost:0};
+  } else {
+    const settings=commerceSettings(item), reserve=employeeOrder?.facilityId===item.id?1:0;
+    if (settings.stock <= shift.orders.length+reserve) return false;
+    offer=item.type==='restaurant' ? kitchenOffer(state,item,v) : {...PRODUCTS.shop,price:settings.price};
+    if (!offer || state.cash+offer.price<offer.cost) return false;
+  }
+  shift.orders.push({id:item.id+'/'+v.id,facilityId:item.id,visitorId:v.id,recipeId:offer.id,
+    name:offer.name,price:offer.price,cost:offer.cost,startedAt:state.minute,
+    eligibleAt:state.minute+(item.type==='restaurant'?5:2),expiresAt:state.minute+patience});
+  v.thought=offer.name+'をお願い！';
+  return true;
+}
+
+function unlinkOrder(shift,order) {
+  shift.orders.splice(shift.orders.indexOf(order),1);
+}
+
+function cancelOrder(state,shift,item,order) {
+  unlinkOrder(shift,order);
+  const v=state.visitors.find(guest=>guest.id===order.visitorId);
+  if (v) {
+    if (shift.type==='counter') v.directorSelfPay=true;
+    else if (!v.directorDeclined?.includes(shift.type)) (v.directorDeclined??=[]).push(shift.type);
+  }
+  if (shift.type==='restaurant') resetKitchenCombo(item);
+  if (!order.kitchen) return;
+  // Moving/selling a facility ends its shift before inventory leaves the floor.
+  const store=item??state.stock.find(e=>e.id===shift.facilityId);
+  if (store) {
+    const settings=commerceSettings(store);
+    store.commerce={...settings,stock:Math.max(0,settings.stock-1)};
+    if (!item) resetKitchenCombo(store);
+  }
+  recordCommercialSale(state,store??{id:shift.facilityId,type:shift.type},0,order.cost,{mode:'waste',price:0});
+  shift.lastResult={orderId:order.id,mode:'waste',grade:'waste',name:order.name,revenue:0,cost:order.cost,multiplier:0};
+}
+
+export function endDirectorShift(state) {
+  const shift=state.directorShift;
+  if (!shift) return '';
+  const item=shiftItem(state);
+  for (const order of [...shift.orders]) cancelOrder(state,shift,item,order);
+  if (shift.type==='restaurant') resetKitchenCombo(item);
+  delete state.directorShift;
+  return '';
+}
+
+export function maintainDirectorShift(state) {
+  const shift=state.directorShift;
+  if (!shift) return;
+  const item=shiftItem(state);
+  if (!matches(shift,item) || shiftProblem(state,item)) { endDirectorShift(state); return; }
+  for (const order of [...shift.orders]) {
+    const guest=state.visitors.find(v=>v.id===order.visitorId);
+    if (state.minute>=order.expiresAt || !guestAtFacility(state,item,guest)) cancelOrder(state,shift,item,order);
+  }
+}
+
+export function directorOrders(state) {
+  maintainDirectorShift(state);
+  return state.directorShift?.orders??[];
+}
+
+export function wasteDirectorOrder(state,id) {
+  const order=directorOrders(state).find(entry=>entry.id===id);
+  if (!order?.kitchen) return '廃棄できる調理中の料理がないよ。';
+  cancelOrder(state,state.directorShift,shiftItem(state),order);
+  return '';
+}
+
+export function directorRestock(state) {
+  maintainDirectorShift(state);
+  const item=shiftItem(state);
+  if (!item || !['shop','restaurant'].includes(item.type)) return '補充する施設の代行を開始してね。';
+  return restockCommerce(state,item.id,true);
+}
+
+export function settleDirectorOrder(state,id,mode,choiceId) {
+  const order=directorOrders(state).find(entry=>entry.id===id);
+  if (!order || !['manual','skip'].includes(mode)) return 'この注文は終了しているよ。';
+  if (state.minute<order.eligibleAt) return '受付処理中だよ。少し待ってね。';
+  const shift=state.directorShift,item=shiftItem(state);
+  const v=state.visitors.find(guest=>guest.id===order.visitorId);
+  const ticket=item.type==='counter';
+  let graded;
+  if (mode==='skip') {
+    if (order.kitchen) return '調理を始めた料理は、仕上げて提供するか廃棄してね。';
+    graded={grade:'skip',multiplier:ticket?1:.8};
+  }
+  else if (item.type==='restaurant') {
+    graded=kitchenGrade(state,item,order);
+    if (!graded) return '注文に合う料理を完成させてね。';
+  } else {
+    if (choiceId!==order.recipeId) return '注文内容をもう一度確認してね。';
+    const quick=!ticket && state.minute-order.startedAt<=patience/3;
+    graded={grade:quick?'great':'success',multiplier:ticket?1:quick?1.25:1.10};
+  }
+  const revenue=Math.round(order.price*graded.multiplier);
+  if (!ticket && (!commerceSettings(item).stock || state.cash+revenue<order.cost)) return '在庫か原価の支払資金が不足しているよ。';
+  unlinkOrder(shift,order);
+  if (ticket) {
+    completeAdmission(state,v,true,order.price);
+  } else {
+    const settings=commerceSettings(item);
+    item.commerce={...settings,stock:settings.stock-1};
+    recordCommercialSale(state,item,revenue,order.cost,{mode,price:order.price});
+    (v.commercePurchases??=[]).push(item.type);
+    finishCommercialVisit(state,v,item,order.name);
+    if (item.type==='restaurant') {
+      if (mode==='skip') resetKitchenCombo(item);
+      else finishKitchenOrder(state,item,order,graded,revenue);
+    }
+  }
+  shift.served++;
+  shift.revenue+=revenue;
+  shift.lastResult={orderId:id,mode,name:order.name,cost:order.cost,revenue,...graded};
+  return '';
+}
+
+export function validDirectorService(state) {
+  const shift=state.directorShift;
+  if (shift===undefined) return true;
+  if (state.mode!=='management' || !shift || !jobs.includes(shift.type) ||
+      typeof shift.facilityId!=='string' || !shift.facilityId || typeof shift.pose!=='string' ||
+      !whole(shift.startedAt) || shift.startedAt>state.minute || !whole(shift.revenue) || !whole(shift.served) ||
+      !Array.isArray(shift.orders) || shift.orders.length>maxOrders) return false;
+  const ids=new Set();
+  for (const o of shift.orders) {
+    if (!o || !whole(o.visitorId) || ids.has(o.visitorId) || o.facilityId!==shift.facilityId ||
+        o.id!==shift.facilityId+'/'+o.visitorId || typeof o.name!=='string' ||
+        typeof o.recipeId!=='string' || ![o.price,o.cost,o.startedAt,o.expiresAt,o.eligibleAt].every(whole) ||
+        o.startedAt<shift.startedAt || o.startedAt>state.minute || o.expiresAt!==o.startedAt+patience ||
+        o.eligibleAt!==o.startedAt+(shift.type==='restaurant'?5:2)) return false;
+    if (shift.type==='counter' && (o.cost!==0 || !['adult-ticket','child-ticket'].includes(o.recipeId))) return false;
+    if (shift.type==='shop' && (o.cost!==PRODUCTS.shop.cost || o.recipeId!==PRODUCTS.shop.id || o.price>MAX_COMMERCE_PRICE)) return false;
+    if (shift.type==='restaurant') {
+      const recipe=KITCHEN_RECIPES[o.recipeId];
+      if (!recipe || o.cost!==recipe.cost || o.price>Math.round(MAX_COMMERCE_PRICE*recipe.price/PRODUCTS.restaurant.price)) return false;
+    }
+    if (shift.type==='restaurant' ? !validKitchenOrder(o,state.minute) : o.kitchen!==undefined) return false;
+    ids.add(o.visitorId);
+  }
+  const r=shift.lastResult;
+  return r===undefined || (!!r && ['manual','skip','waste'].includes(r.mode) && typeof r.name==='string' &&
+    typeof r.orderId==='string' && typeof r.grade==='string' && whole(r.cost) && whole(r.revenue) &&
+    Number.isFinite(r.multiplier) && r.multiplier>=0 && r.multiplier<=2);
+}
