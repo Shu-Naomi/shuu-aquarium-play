@@ -16,6 +16,48 @@ export const PRODUCTS = Object.freeze({
   restaurant: {id:'aquarium-curry', name:'水族館カレー', price:1400, cost:470, capacity:30, role:'料理人'},
   arcade: {id:'fish-game', name:'景品付き魚すくいゲーム', price:600, cost:150, capacity:36, role:'販売員'}
 });
+// The original plush shelf retains its exact saved balance. The two new trays
+// are independent consignment stock, opened when the director starts retail work.
+export const SHOP_GOODS=Object.freeze({
+  'aquarium-plush':PRODUCTS.shop,
+  'ray-keyring':{id:'ray-keyring',name:'エイのキーホルダー',price:750,cost:220,capacity:8},
+  'jelly-postcard':{id:'jelly-postcard',name:'クラゲのポストカード',price:300,cost:80,capacity:10}
+});
+export function shopShelf(item) {
+  const settings=commerceSettings(item);
+  if (item?.type!=='shop') return [];
+  return Object.values(SHOP_GOODS).map(good=>({...good,basePrice:good.price,
+    price:Math.round(settings.price*good.price/PRODUCTS.shop.price),
+    stock:good.id===PRODUCTS.shop.id?settings.stock:settings.shopLines?.[good.id]??0}));
+}
+export function openShopTrays(item) {
+  const settings=commerceSettings(item);
+  if (settings.shopLines) return;
+  const initial=settings.stock>0 && settings.autoRestock;
+  updateSettings(item,{shopLines:{'ray-keyring':initial?8:0,'jelly-postcard':initial?10:0}});
+}
+export function shopOffer(state,item,v,employeeOrder=null) {
+  const reserved=directorAt(state,item)?state.directorShift.orders:[];
+  const shelf=shopShelf(item).filter(good=>{
+    const held=reserved.filter(o=>o.recipeId===good.id).length;
+    const employeeUnit=employeeOrder && employeeOrder.visitorId!==v.id &&
+      (employeeOrder.meal?.id??PRODUCTS.shop.id)===good.id ? 1:0;
+    return good.stock>held+employeeUnit && (good.price>=good.cost || state.cash>=good.cost-good.price);
+  });
+  return shelf.length?shelf[(v.id-1)%shelf.length]:null;
+}
+export function consumeShopGood(item,id) {
+  const settings=commerceSettings(item);
+  if (id===PRODUCTS.shop.id) updateSettings(item,{stock:settings.stock-1});
+  else updateSettings(item,{shopLines:{...settings.shopLines,[id]:settings.shopLines[id]-1}});
+}
+export function validShopLines(item) {
+  const lines=item.commerce?.shopLines;
+  if (lines===undefined) return true;
+  return item.type==='shop' && lines && Object.keys(lines).length===2 &&
+    ['ray-keyring','jelly-postcard'].every(id=>Number.isInteger(lines[id]) && lines[id]>=0 && lines[id]<=SHOP_GOODS[id].capacity);
+}
+
 export const MAX_COMMERCE_PRICE = 100_000;
 export const MAX_VISITOR_PURCHASES = 2;
 const dayOf = state => Math.floor(state.minute / 1440);
@@ -76,7 +118,19 @@ export function commerceStatus(state, item, visitor = null, acceptedMeal = null)
   const product = settings && PRODUCTS[item.type];
   const installed = product && state.items.includes(item);
   const staff = installed && product.role && state.mode === 'management' ? facilityStaff(state, item) : null;
-  const meal = item?.type==='restaurant' && visitor ? restaurantQuote(state,item,visitor,staff,acceptedMeal) : null;
+  let meal = item?.type==='restaurant' && visitor ? restaurantQuote(state,item,visitor,staff,acceptedMeal) : null;
+  const assorted=item?.type==='shop' && !!settings?.shopLines;
+  if (assorted && visitor) {
+    const current=staff?.work?.customer;
+    const assigned=acceptedMeal ?? (current?.facilityId===item.id && current?.visitorId===visitor.id ? current.meal:null);
+    if (assigned) {
+      const known=shopShelf(item).find(g=>g.id===assigned.id && g.stock>0);
+      if (known && Number.isSafeInteger(assigned.price) && assigned.price>=0 &&
+          assigned.price<=Math.round(MAX_COMMERCE_PRICE*known.basePrice/PRODUCTS.shop.price)) {
+        meal={...known,price:assigned.price,accepted:true};
+      }
+    } else meal=shopOffer(state,item,visitor);
+  }
   const price = meal?.price ?? settings?.price, cost=meal?.cost ?? product?.cost;
   let label = '営業中';
   if (state.mode !== 'management') label = 'クリエイターモード';
@@ -90,11 +144,14 @@ export function commerceStatus(state, item, visitor = null, acceptedMeal = null)
     label=off ? '勤務中の'+product.role+'が不在' : product.role+'が未配置';
   }
   else if (!isOpen(state)) label = '水族館は閉館中';
-  else if (!settings.stock) label = '在庫切れ';
-  else if (item.type==='restaurant' && item.kitchenMenu && !visitor) {
+  else if (assorted ? (visitor ? !meal : !shopShelf(item).some(g=>g.stock>0)) : !settings.stock) label = '在庫切れ';
+  else if (assorted && !visitor) {
+    if (!shopShelf(item).some(g=>g.stock>0 && (g.price>=g.cost || state.cash>=g.cost-g.price))) label='原価の支払資金不足';
+  } else if (item.type==='restaurant' && item.kitchenMenu && !visitor) {
     const canServe = item.kitchenMenu.some(id => {
       const recipe=KITCHEN_RECIPES[id];
-      return state.cash+Math.round(settings.price*recipe.price/PRODUCTS.restaurant.price)>=recipe.cost;
+      const paid=Math.round(settings.price*recipe.price/PRODUCTS.restaurant.price);
+      return paid>=recipe.cost || state.cash>=recipe.cost-paid;
     });
     if (!canServe) label='原価の支払資金不足';
   } else if (cost > price && state.cash < cost - price) label = '原価の支払資金不足';
@@ -139,8 +196,14 @@ function deliveryProblem(state, item, director = false) {
   return '';
 }
 
+function missingUnits(item) {
+  if (item.type==='shop' && item.commerce?.shopLines) return shopShelf(item).reduce((sum,g)=>sum+g.capacity-g.stock,0);
+  return PRODUCTS[item.type].capacity-commerceSettings(item).stock;
+}
 function receiveDelivery(state,item,staffed,units) {
-  updateSettings(item,{stock:PRODUCTS[item.type].capacity,lastDeliveryDay:dayOf(state)});
+  const shopLines=item.commerce?.shopLines;
+  updateSettings(item,{stock:PRODUCTS[item.type].capacity,lastDeliveryDay:dayOf(state),
+    ...(shopLines?{shopLines:{'ray-keyring':8,'jelly-postcard':10}}:{})});
   if(!staffed || !units)return;
   const person=facilityStaff(state,item);
   cueStaff(state,item,'restock');
@@ -156,7 +219,7 @@ export function restockCommerce(state, id, director = false) {
   if (director && (!directorAt(state,item) || !isOpen(state))) return 'この施設の代行を開始してね。';
   const error = deliveryProblem(state, item, director);
   if (error) return error;
-  const product=PRODUCTS[item.type], units=product.capacity-commerceSettings(item).stock;
+  const product=PRODUCTS[item.type], units=missingUnits(item);
   if (units<=0) return '在庫は満杯だよ。';
   receiveDelivery(state,item,!director && product.role,units);
   return '';
@@ -169,7 +232,7 @@ export function serviceCommerceStock(state) {
     const settings = commerceSettings(item);
     if (!settings?.autoRestock || settings.lastDeliveryDay === day || deliveryProblem(state, item)) continue;
     const product = PRODUCTS[item.type];
-    const units=product.capacity-settings.stock;
+    const units=missingUnits(item);
     if (units && product.role && !staffAtPost(facilityStaff(state,item),item))continue;
     receiveDelivery(state,item,product.role,units);
   }
@@ -181,12 +244,19 @@ export function purchaseAtFacility(state, item, visitor, acceptedMeal = null) {
   const purchases = visitor.commercePurchases ?? [];
   if (purchases.length >= MAX_VISITOR_PURCHASES || purchases.includes(item.type)) return false;
   const {open, product, settings, meal} = commerceStatus(state,item,visitor,acceptedMeal);
-  if (!open || (directorAt(state,item) && (!facilityStaff(state,item) ||
-      state.directorShift.orders.some(order => order.visitorId === visitor.id) || settings.stock <= reservedStock(state,item))) ||
-      !commercialServicePoints(state, item).some(p =>
-    Math.abs(visitor.x - p.x - .5) < 1e-6 && Math.abs(visitor.y - p.y - .5) < 1e-6)) return false;
+  if (!open) return false;
+  if (directorAt(state,item)) {
+    const orders=state.directorShift.orders;
+    const portions=item.type==='shop' && meal
+      ? meal.stock-orders.filter(o=>o.recipeId===meal.id).length
+      : settings.stock-reservedStock(state,item);
+    if (!facilityStaff(state,item) || orders.some(o=>o.visitorId===visitor.id) || portions<=0) return false;
+  }
+  if (!commercialServicePoints(state,item).some(p=>
+    Math.abs(visitor.x-p.x-.5)<1e-6 && Math.abs(visitor.y-p.y-.5)<1e-6)) return false;
   recordCommercialSale(state, item, meal?.price ?? settings.price, meal?.cost ?? product.cost);
-  updateSettings(item, {stock:settings.stock - 1});
+  if (item.type==='shop') consumeShopGood(item,meal?.id??PRODUCTS.shop.id);
+  else updateSettings(item, {stock:settings.stock - 1});
   visitor.commercePurchases = [...purchases, item.type];
   if (product.role) {
     const person=facilityStaff(state,item);

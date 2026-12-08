@@ -10,8 +10,8 @@ import { mixedJointItems, validAnimalCareState } from './animal-care.js';
 import { initializeCollection } from './species-collection.js';
 import { animalsAt, ensureAnimalRecords, measureCollection, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
 import { tankContents, transferFish } from './joint-livestock.js';
-import { PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
-import { endDirectorShift, maintainDirectorShift, validDirectorService } from './director-service.js';
+import { validShopLines, PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
+import { endDirectorShift, maintainDirectorShift, restoreDirectorClock, validDirectorService } from './director-service.js';
 import { validKitchenItem } from './kitchen.js';
 import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
@@ -802,6 +802,7 @@ function saveSlot(key) {
 // defaults; malformed settings must never refill stock or discard a paid sale.
 function validFacilityCommerce(state, item) {
   if (!Object.hasOwn(item, 'commerce')) return true;
+  if (!validShopLines(item)) return false;
   if (isCreator(state) || !Object.hasOwn(PRODUCTS, item.type)) return false;
   const s = item.commerce;
   return s != null && Number.isSafeInteger(s.price) && s.price >= 0 && s.price <= MAX_COMMERCE_PRICE &&
@@ -942,6 +943,7 @@ function decodeSave(raw, slot) {
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
     if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }
+  restoreDirectorClock(state);
   maintainDirectorShift(state);
   return bindMode(state, state.mode);
 }

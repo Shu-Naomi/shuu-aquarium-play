@@ -1,3 +1,4 @@
+import { markServiceAction, serviceGrade } from './service-performance.js';
 // Cooking uses the aquarium clock. Each ticket owns its ingredients until served or discarded.
 const recipes = [
   {id:'aquarium-curry', name:'水族館カレー', level:1, station:'stove', ingredient:'カレー鍋', price:1400, cost:470,
@@ -56,19 +57,24 @@ export function kitchenCapacity(item) {
 
 function activeTicket(state, item, order) {
   const shift = state.directorShift;
-  return state.mode === 'management' && !state.bankrupt && item?.type === 'restaurant' &&
+  return state.mode === 'management' && !state.bankrupt && state.speed !== 0 && item?.type === 'restaurant' &&
     shift?.facilityId === item.id && order?.facilityId === item.id && shift.orders.includes(order) &&
     state.minute < order.expiresAt && state.items.includes(item);
 }
 
-export function startKitchenDish(state, item, order, recipeId) {
+export function startKitchenDish(state, item, order, recipeId, station = null) {
   if (!activeTicket(state, item, order)) return '有効な厨房の注文を選んでね。';
   if (order.kitchen) return 'この伝票はすでに調理中だよ。';
   const recipe = KITCHEN_RECIPES[recipeId];
-  if (!recipe || recipe.id !== order.recipeId) return '注文を見て、使う食材を選んでね。';
+  if (!recipe || recipe.id !== order.recipeId || (station!==null && station!==recipe.station)) {
+    markServiceAction(state,order,false);
+    resetKitchenCombo(item);
+    return '注文の食材と調理器具を確認してね。';
+  }
   const used = state.directorShift.orders.filter(o => o.kitchen?.phase === 'heat' &&
     KITCHEN_RECIPES[o.recipeId]?.station === recipe.station).length;
   if (used >= kitchenCapacity(item).stations[recipe.station]) return recipe.stationName + 'は使用中だよ。';
+  markServiceAction(state,order,true);
   order.kitchen = {phase:'heat', startedAt:state.minute, finishStep:0, mistakes:0};
   return '';
 }
@@ -112,10 +118,11 @@ export function kitchenProgress(state, order) {
 export function collectKitchenDish(state, item, order) {
   if (!activeTicket(state, item, order)) return '有効な厨房の注文を選んでね。';
   const progress = kitchenProgress(state, order), job = order.kitchen;
-  if (progress.phase === 'turn') { job.turnedAt = state.minute; return ''; }
+  if (progress.phase === 'turn') { job.turnedAt = state.minute; markServiceAction(state,order,true); return ''; }
   if (progress.phase !== 'ready') return progress.phase === 'burnt' ? 'この材料は廃棄しよう。' : '取り出せるタイミングを待ってね。';
   const occupied = state.directorShift.orders.filter(o => o.kitchen && o.kitchen.phase !== 'heat').length;
   if (occupied >= kitchenCapacity(item).stock) return '盛り付け台がいっぱい。できた料理を先に提供しよう。';
+  markServiceAction(state,order,true);
   job.collectedAt = state.minute;
   job.phase = 'finish';
   return '';
@@ -126,6 +133,7 @@ export function plateKitchenDish(state, item, order, choice) {
   const progress = kitchenProgress(state, order);
   if (progress.phase !== 'finishing') return '取り出した料理を選んでね。';
   const job = order.kitchen;
+  markServiceAction(state,order,choice===progress.finish);
   if (choice !== progress.finish) {
     job.mistakes = Math.min(3, job.mistakes + 1);
     resetKitchenCombo(item);
@@ -145,11 +153,12 @@ export function kitchenGrade(state, item, order) {
   const wait = (state.minute - order.startedAt) / Math.max(1, order.expiresAt - order.startedAt);
   const late = (job.collectedAt - job.startedAt - recipe.minutes) / recipe.window;
   const turnDelay = recipe.middle ? (job.turnedAt - job.startedAt - Math.ceil(recipe.minutes / 2)) / recipe.window : 0;
-  const combo = item.kitchenRecords?.combo ?? 0;
-  if (job.mistakes >= 2) return {grade:'failure', multiplier:.6};
-  if (!job.mistakes && wait <= .65 && late <= .35 && turnDelay <= .55) return {grade:'perfect', multiplier:1.5};
-  if (!job.mistakes && wait <= .82 && late <= .65 + Math.min(3, combo) * .05) return {grade:'great', multiplier:1.25};
-  return {grade:'success', multiplier:1.1};
+  const combo=state.directorShift.combo??0;
+  const mistakes=Math.max(order.mistakes??0,job.mistakes);
+  if (mistakes>=2) return serviceGrade('failure');
+  if (!mistakes && wait<=.65 && late<=.35 && turnDelay<=.55) return serviceGrade('perfect');
+  if (!mistakes && wait<=.82 && late<=.65+Math.min(3,combo)*.05) return serviceGrade('great');
+  return serviceGrade('success');
 }
 
 export function resetKitchenCombo(item) { if (item?.kitchenRecords) item.kitchenRecords.combo = 0; }
@@ -169,6 +178,7 @@ export function serveKitchenDish(state, item, dishOrder, guestOrder, settleDirec
   if (!activeTicket(state, item, dishOrder) || !activeTicket(state, item, guestOrder)) return '料理とお客さんを選んでね。';
   if (dishOrder.kitchen?.phase !== 'stock') return '先に盛り付けを仕上げよう。';
   if (dishOrder !== guestOrder) {
+    markServiceAction(state,dishOrder,false);
     dishOrder.kitchen.mistakes = Math.min(3, dishOrder.kitchen.mistakes + 1);
     resetKitchenCombo(item);
     return '伝票番号とお客さんが違うよ。';

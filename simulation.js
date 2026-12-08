@@ -20,7 +20,7 @@ import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './sta
 import { arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
-import { directorAt, queueDirectorGuest, maintainDirectorShift } from './director-service.js';
+import { directorAt, queueDirectorGuest, maintainDirectorShift, pauseForAlert } from './director-service.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -161,7 +161,7 @@ export function isOpen(state) {
 
 // The optional future activities share this same clock; their speed factor is provisional.
 export function timeRate(mode = 'management') {
-  return mode === 'fishing' || mode === 'cooking' ? 2.5 : 5;
+  return mode === 'director' || mode === 'fishing' || mode === 'cooking' ? 2.5 : 5;
 }
 
 function initialize(state) {
@@ -509,7 +509,7 @@ export function completeAdmission(state,v,staffed,fare) {
   state.cash += fare;
   state.revenue += fare;
   state.profit += fare;
-  state.monthAdmissions++;
+  state.monthAdmissions=(state.monthAdmissions??0)+1;
   recordGrowthAdmission(state, staffed);
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
@@ -792,8 +792,9 @@ function tick(state) {
 }
 
 export function advance(state, deltaMinutes, { stopOnEvent = false, building = false } = {}) {
+  const onDuty = !!state.directorShift;
   const paused = isCreator(state) ? building && state.creatorSettings.pauseBuilding : !state.hasOpened;
-  if (paused || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
+  if (paused || (onDuty && state.speed === 0) || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
   initialize(state);
   const start = state.minute + state.clockFraction;
   const amount = state.clockFraction + deltaMinutes;
@@ -826,8 +827,8 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     if (!result) continue;
     if (!careEmergency || result.careEmergency) event = result.event ?? result;
     careEmergency ||= result.careEmergency === true;
-    if (stopOnEvent || state.bankrupt || (careEmergency && state.speed > 1)) {
-      state.speed = 0;
+    if (stopOnEvent || state.bankrupt || (careEmergency && (onDuty || state.speed > 1))) {
+      pauseForAlert(state);
       state.clockFraction = 0;
       break;
     }

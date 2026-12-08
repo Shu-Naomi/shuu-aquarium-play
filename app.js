@@ -27,11 +27,12 @@ import { stockRoom, tankContents } from './joint-livestock.js';
 import { newSpeciesBrowser, speciesBrowserData, speciesBrowserPanel, refreshSpeciesBrowser } from './species-browser.js';
 import { tankStatusUI, tankControlsUI, tankWorkLogUI, careListUI, suppliesUI, directorCareButtonsUI } from './care-ui.js';
 import { setCareTemperature, tankCare, performDirectorCare } from './animal-care.js';
-import { startDirectorShift, endDirectorShift } from './director-service.js';
+import { startDirectorShift, endDirectorShift, pauseForAlert } from './director-service.js';
 import { mountDirector } from './director-ui.js';
+import { primeDirectorAudio } from './director-audio.js';
 import { ensureAnimalRecords } from './animal-records.js';
 import { buyFeedPack, feedSummary, setAutoFeedOrder } from './care-supplies.js';
-import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
+import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
 const $ = id => document.getElementById(id);
 function unlockRankAudio(){
@@ -168,7 +169,7 @@ function beforeClosure(){
 }
 function showClosure(){
   if(!$('closure-screen').hidden)return;
-  game.speed=0;skipTarget=null;
+  pauseForAlert(game);skipTarget=null;
   if(walking)exitWalk();
   clearDraft();closePanel();
   $('closure-statement').open=false;
@@ -188,7 +189,7 @@ $('closure-home').addEventListener('click',()=>{
 $('closure-recover').addEventListener('click',()=>{
   const saved=beforeClosure();
   if(!saved){$('closure-recover').hidden=true;$('closure-home').focus();return;}
-  saved.speed=0;
+  pauseForAlert(saved);
   showMap(saved);
   $('world').focus({preventScroll:true});
   toast('閉館前のセーブを一時停止で再開したよ');
@@ -472,15 +473,23 @@ function navState(){
 }
 function setHud(){
   const d=dateParts(game.minute),open=isOpen(game),locked=!slot||preparing(),missingAccess=!isCreator(game) && game.hasOpened && !!openingReadiness(game),speed=locked?0:skipTarget!==null?'skip':game.speed;
-  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open,locked,missingAccess,game.bankrupt].join('|');if(key===hudKey)return;hudKey=key;
+  const onDuty=!!game.directorShift;
+  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open,locked,missingAccess,game.bankrupt,onDuty].join('|');if(key===hudKey)return;hudKey=key;
   $('date').textContent=d.year+'年 '+d.month+'月'+d.day+'日';
   $('time').textContent=String(d.hour).padStart(2,'0')+':'+String(d.minute).padStart(2,'0');
   $('cash').textContent=slot?funds(game.cash):'—';$('profit').textContent=isCreator(game)||!slot?'—':signedYen(game.profit);
   $('profit').classList.toggle('negative',game.profit<0);
   $('count').textContent=game.visitors.length+'人';$('open-status').textContent=!slot?'開始前':isCreator(game)?'制作中':game.bankrupt?'営業終了':missingAccess?'設備不足':locked?'開館準備':open?'営業中':'閉館中';
   $('open-status').classList.toggle('closed',!open);
-  document.querySelector('.pace [data-action="skip"]').disabled=locked || game.bankrupt || isCreator(game);
-  document.querySelectorAll('[data-speed]').forEach(b=>{b.disabled=locked || game.bankrupt;const yes=Number(b.dataset.speed)===speed;b.classList.toggle('selected',yes);b.setAttribute('aria-pressed',String(yes));});
+  document.querySelector('.pace [data-action="skip"]').disabled=locked || game.bankrupt || isCreator(game) || onDuty;
+  const play=document.querySelector('.pace [data-speed="1"]');
+  play.title=onDuty?'業務速度':'通常速度';play.setAttribute('aria-label',play.title);
+  document.querySelectorAll('[data-speed]').forEach(b=>{
+    const requested=Number(b.dataset.speed);
+    b.disabled=locked || game.bankrupt || (onDuty && requested>1);
+    b.classList.toggle('selected',requested===speed);
+    b.setAttribute('aria-pressed',String(requested===speed));
+  });
 }
 function catalogTiles() {
   return BUILD_CATEGORIES[buildCategory].types.map(type => {
@@ -546,10 +555,13 @@ function detailTabs(labels,current,action){
 function commerceFigures(e,status){
   const {today,month}=getFacilitySales(game,e.id);
   const {product,settings,staff}=status;
+  const shelf=e.type==='shop' && settings.shopLines?shopShelf(e):[];
   return {
     status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。':status.label,
     staff:product.role?(staff?staff.name+'（'+product.role+'）':product.role+'が未配置'):'無人販売',
     stock:settings.stock+' / '+product.capacity, price:yen(settings.price),
+    full:shelf.length?shelf.every(g=>g.stock===g.capacity):settings.stock>=product.capacity,
+    stockLines:shelf.map(g=>g.name+' '+g.stock+'/'+g.capacity).join('、'),
     todayUsers:today.units+'人',monthUsers:month.units+'人',todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
     todayCost:yen(today.cost),monthCost:yen(month.cost),todayGross:yen(today.revenue-today.cost),monthGross:yen(month.revenue-month.cost),
     toggle:settings.enabled?'営業を休止':'営業を再開',auto:'自動補充 '+(settings.autoRestock?'ON':'OFF')
@@ -568,18 +580,18 @@ function commercePanel(e){
       +periodRow('利用者数','todayUsers','monthUsers')+periodRow('売上','todayRevenue','monthRevenue')
       +periodRow('商品原価','todayCost','monthCost')+periodRow('粗利益','todayGross','monthGross')+'</tbody></table>'
       +'<div data-director-receipts>'+directorSalesRows(getFacilitySales(game,e.id).month)+'</div>'
-      +row('月間維持費',yen(CATALOG[e.type].upkeep))+row(e.type==='restaurant'?'共通食材の在庫（食分）':esc(product.name)+'の在庫',value('stock'))
+      +row('月間維持費',yen(CATALOG[e.type].upkeep))+(figures.stockLines?row('商品別の在庫',value('stockLines')):row(e.type==='restaurant'?'共通食材の在庫（食分）':esc(product.name)+'の在庫',value('stock')))
       +row('担当',value('staff'))+(product.role?btn('commerce-staff','スタッフ管理'):'')+'</section>';
   }
-  const priceLabel=e.type==='restaurant'?'基準売価':e.type==='arcade'?'利用料金':'販売価格';
+  const priceLabel=e.type==='restaurant' || figures.stockLines?'基準売価':e.type==='arcade'?'利用料金':'販売価格';
   return '<section class="commercial-panel">'+label
     +'<form id="commerce-price-form"><label for="commerce-price">'+esc(product.name)+'の'+priceLabel+'（円）</label>'
     +'<input id="commerce-price" type="number" inputmode="numeric" min="0" max="'+MAX_COMMERCE_PRICE+'" step="1" required value="'+settings.price+'">'
     +'<button type="submit" class="btn primary">価格を反映</button></form>'
     +row('現在の'+priceLabel,value('price'))+row(e.type==='restaurant'?'カレー1食の原価':'1回あたりの原価',yen(product.cost))
-    +row('在庫 / 上限',value('stock'))
+    +(figures.stockLines?row('商品別の在庫',value('stockLines')):row('在庫 / 上限',value('stock')))
     +'<div class="commercial-controls">'+btn('commerce-auto',value('auto'),'','aria-pressed="'+settings.autoRestock+'"')
-    +btn('commerce-restock','満数まで補充','',settings.stock>=product.capacity?'disabled':'')+'</div>'
+    +btn('commerce-restock','満数まで補充','',figures.full?'disabled':'')+'</div>'
     +'<p class="note">'+(e.type==='restaurant'?'料理の売価はカレーの基準売価に連動するよ。調理済みの食材を廃棄したときも原価がかかるよ。':'')
     +(e.type==='vending'?'自販機は納入業者が補充するよ。':'担当スタッフが補充するよ。')+'自動補充は1日1回。原価は販売時に精算するよ。</p>'
     +btn('commerce-toggle',value('toggle'))+'</section>';
@@ -600,7 +612,7 @@ function refreshCommercePanel(){
   }
   const refill=panel.querySelector('[data-action="commerce-restock"]');
   if(refill){
-    refill.disabled=status.settings.stock>=status.product.capacity;
+    refill.disabled=figures.full;
     panel.querySelector('[data-action="commerce-auto"]').setAttribute('aria-pressed',String(status.settings.autoRestock));
   }
 }
@@ -901,13 +913,23 @@ function facilityReport(summary, id, current){
   }).join('');
   return '<details id="'+id+'"'+open+'><summary class="btn">施設別の成績（'+summary.facilities.length+'施設）</summary>'+entries+'</details>';
 }
+function admissionRows(commerce){
+  if(!commerce.receptionService)return row('入場料収入',yen(commerce.admissionRevenue));
+  let html=row('入場料（基準額）',yen(commerce.admissionRevenue))
+    +row('館長の受付による増減',signedYen(commerce.receptionAdjustment));
+  for(const [mode,label] of [['manual','手動発券'],['skip','簡易発券']]){
+    const line=commerce.receptionService[mode];
+    if(line)html+=row('　'+label+'の内訳',line.count+'件 · '+signedYen(line.revenue-line.base));
+  }
+  return html;
+}
 function monthReport(r,detailsId){
   const entry=(label,value,format=yen)=>Number.isFinite(value)?row(label,format(value)):'';
   const period=Number.isInteger(r.year)&&Number.isInteger(r.month)?r.year+'年 '+r.month+'月の決算':'月次決算';
   let s='<h3 class="section-title">'+period+'</h3>'+entry('売上',r.revenue);
   const c=r.commerce;
   if(c){
-    s+=entry('入場料収入',c.admissionRevenue)+entry('商業施設売上',c.revenue)
+    s+=admissionRows(c)+entry('商業施設売上',c.revenue)
       +entry('商品原価',c.cost)+entry('商業粗利益',c.revenue-c.cost,signedYen)
       +facilityReport(c,detailsId,false);
   }
@@ -937,7 +959,7 @@ function managementTools(){
 }
 function managementBooks(){
   const sales=monthlyCommerce(game);
-  return '<h3 class="section-title">当月の売上明細</h3>'+row('入場料収入',yen(sales.admissionRevenue))
+  return '<h3 class="section-title">当月の売上明細</h3>'+admissionRows(sales)
     +row('商業施設売上',yen(sales.revenue))+row('商品原価',yen(sales.cost))
     +row('商業粗利益',signedYen(sales.revenue-sales.cost))+facilityReport(sales,'current-commerce-report',true)
     +(game.monthlyReport?monthReport(game.monthlyReport,'last-commerce-report'):'<p class="note">最初の月次決算は翌月1日に確定するよ。</p>')
@@ -1402,9 +1424,10 @@ function doAction(action,b){
     }
     case 'director-start':{
       if(page!=='detail' || !e)break;
+      primeDirectorAudio();
       const problem=startDirectorShift(game,e.id);
       if(problem){toast(problem);break;}
-      skipTarget=null;page='director';renderPanel();storeGame();break;
+      skipTarget=null;lastFrame=null;page='director';renderPanel();setHud();storeGame();break;
     }
     case 'legacy-advisor':if(game.advisor?.choicePending)setPage('legacy-advisor');break;
     case 'legacy-join':case 'legacy-decline':{
@@ -1670,6 +1693,7 @@ document.addEventListener('click',ev=>{
   if(b.hasAttribute('data-speed')){
     if(preparing())return;
     if(game.bankrupt){toast('この経営は終了しました');return;}
+    if(game.directorShift && !['0','1'].includes(b.dataset.speed))return;
     skipTarget=null;game.speed=Number(b.dataset.speed);lastFrame=null;setHud();return;
   }
   if(b.dataset.menu){
@@ -1800,7 +1824,7 @@ document.addEventListener('submit',ev=>{
     if(error){toast(error);return;}
     storeGame();setPage('finance');toast('入場料を更新したよ');return;
   }
-  if(preparing() || game.bankrupt)return;
+  if(preparing() || game.bankrupt || game.directorShift)return;
   const t=dateMinute(Number(f.get('year')),Number(f.get('month')),Number(f.get('day')))+540;
   if(!Number.isFinite(t)||t<=game.minute){toast('現在より後の、実在する日付を選んでね');return;}
   skipTarget=t;game.speed=1;closePanel();toast('指定日へ進行中 · 停止ボタンで中断できるよ');lastFrame=null;setHud();
@@ -1881,14 +1905,15 @@ const ledgerMarkup=new WeakMap();
 function frame(now){
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
   if(slot && !backgrounded && !game.bankrupt && (game.hasOpened || isCreator(game))){
-    const skipping=skipTarget!==null;
-    const clockMode=page==='director' && game.directorShift?.type==='restaurant'?'cooking':walking?'walk':'management';
+    const onDuty=!!game.directorShift;
+    const skipping=skipTarget!==null && !onDuty;
+    const clockMode=onDuty?'director':walking?'walk':'management';
     const amount=skipping?Math.min(720,Math.max(0,skipTarget-game.minute-(game.clockFraction||0))):delta*timeRate(clockMode)*game.speed;
     if(amount>0){
       const accelerated=skipping||game.speed>1;
       const res=advance(game,amount,{stopOnEvent:accelerated, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});
-      if(res.careEmergency && accelerated && !game.bankrupt){
-        skipTarget=null;game.speed=0;if(walking)exitWalk(false);setPage('care-emergency');storeGame();
+      if(res.careEmergency && (onDuty || accelerated) && !game.bankrupt){
+        skipTarget=null;pauseForAlert(game);if(walking)exitWalk(false);setPage('care-emergency');storeGame();
       }else if(res.event){skipTarget=null;if(!game.bankrupt)toast(res.event);storeGame();}
       else if(skipping && game.minute>=skipTarget){skipTarget=null;game.speed=0;storeGame();toast('指定日の午前9時に到着');}
     }

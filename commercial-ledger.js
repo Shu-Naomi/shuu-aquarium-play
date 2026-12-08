@@ -4,16 +4,42 @@ import { isCreator } from './modes.js';
 const dayOf = state => Math.floor(state.minute / 1440);
 const emptySales = () => ({units:0, revenue:0, cost:0});
 const isStore = type => BUILD_CATEGORIES.shops.types.includes(type);
+const emptyTickets = () => ({count:0, base:0, revenue:0});
+
+function currentLedger(state){
+  const day=dayOf(state);
+  const ledger=state.commercialLedger ??= {day,facilities:[]};
+  if(ledger.day!==day){
+    ledger.day=day;
+    for(const facility of ledger.facilities)facility.day=emptySales();
+  }
+  return ledger;
+}
+
+// The admission transaction already credited the guest's actual payment.
+// Keep the quoted fare here so the monthly books can explain the difference.
+export function recordDirectorAdmission(state,baseFare,actualRevenue,mode){
+  if(isCreator(state) || !['manual','skip'].includes(mode))return;
+  const ledger=currentLedger(state);
+  const service=ledger.receptionService ??= {};
+  const line=service[mode] ??= emptyTickets();
+  line.count++;
+  line.base+=baseFare;
+  line.revenue+=actualRevenue;
+}
+
+function ticketTotals(service){
+  const all=emptyTickets();
+  for(const line of Object.values(service)){
+    all.count+=line.count;all.base+=line.base;all.revenue+=line.revenue;
+  }
+  return all;
+}
 
 // Receipts stay with the facility ID for the whole month, including after sale or storage.
 export function recordCommercialSale(state, item, revenue, cost, directorReceipt = null) {
   if (isCreator(state)) return;
-  const day = dayOf(state);
-  const ledger = state.commercialLedger ??= {day, facilities:[]};
-  if (ledger.day !== day) {
-    ledger.day = day;
-    for (const facility of ledger.facilities) facility.day = emptySales();
-  }
+  const ledger = currentLedger(state);
   let account = ledger.facilities.find(facility => facility.id === item.id);
   if (!account) {
     account = {id:item.id, type:item.type, day:emptySales(), month:emptySales()};
@@ -61,12 +87,28 @@ export function monthlyCommerce(state) {
     totals.revenue += sale.revenue;
     totals.cost += sale.cost;
   }
-  // Admission is the only other revenue source in this release. All v0.4.5
-  // revenue was admission, irrespective of fare changes or the mix of tickets.
-  return {admissionRevenue:state.revenue - totals.revenue, ...totals, facilities:[...accounts.values()]};
+  const report={admissionRevenue:state.revenue-totals.revenue,...totals,facilities:[...accounts.values()]};
+  const service=state.commercialLedger?.receptionService;
+  if(service){
+    const tickets=ticketTotals(service);
+    report.receptionAdjustment=tickets.revenue-tickets.base;
+    report.admissionRevenue-=report.receptionAdjustment;
+    report.receptionService=Object.fromEntries(Object.entries(service).map(([mode,line])=>[mode,{...line}]));
+  }
+  return report;
 }
 
 const validAmount = n => Number.isSafeInteger(n) && n >= 0;
+function validTickets(service,admissionsPaid,admissionsCount){
+  if(!service || typeof service!=='object' || Array.isArray(service))return false;
+  for(const [mode,line] of Object.entries(service)){
+    if(!['manual','skip'].includes(mode) || !line || !validAmount(line.count) || !line.count ||
+        !validAmount(line.base) || !validAmount(line.revenue))return false;
+  }
+  const totals=ticketTotals(service);
+  return totals.count>0 && totals.count<=admissionsCount && validAmount(totals.base) &&
+    validAmount(totals.revenue) && totals.revenue<=admissionsPaid;
+}
 function validSales(sales) {
   if (!sales || !validAmount(sales.units) || !validAmount(sales.revenue) || !validAmount(sales.cost)) return false;
   if (sales.director === undefined) return true;
@@ -106,12 +148,20 @@ export function validCommercialLedger(state) {
     if (!ledger || !validAmount(ledger.day) || ledger.day > dayOf(state)) return false;
     const sum = validateAndSum(ledger.facilities, true);
     if (!sum || sum.revenue > state.revenue || sum.cost > state.expenses) return false;
+    if(ledger.receptionService!==undefined &&
+        !validTickets(ledger.receptionService,state.revenue-sum.revenue,state.monthAdmissions))return false;
   }
   if (closed !== undefined) {
     if (!validSales(closed) || !validAmount(closed.admissionRevenue)) return false;
     const sum = validateAndSum(closed.facilities, false);
+    const adjustment=closed.receptionAdjustment ?? 0;
+    if(closed.receptionService!==undefined){
+      if(!validTickets(closed.receptionService,closed.admissionRevenue+adjustment,state.monthlyReport.visitors))return false;
+      const totals=ticketTotals(closed.receptionService);
+      if(adjustment!==totals.revenue-totals.base)return false;
+    }else if(closed.receptionAdjustment!==undefined)return false;
     if (!sum || closed.units !== sum.units || closed.revenue !== sum.revenue || closed.cost !== sum.cost ||
-        closed.admissionRevenue + sum.revenue !== state.monthlyReport.revenue ||
+        closed.admissionRevenue + adjustment + sum.revenue !== state.monthlyReport.revenue ||
         sum.cost > state.monthlyReport.expenses) return false;
   }
   return true;

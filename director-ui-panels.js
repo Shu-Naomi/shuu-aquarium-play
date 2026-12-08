@@ -1,0 +1,57 @@
+import { availableRecipes, kitchenMenu, kitchenCapacity } from './kitchen.js';
+import { kitchenIcon } from './kitchen-art.js';
+import { upgradeCost } from './model.js';
+import { directorAudioSettings } from './director-audio.js';
+
+export const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+export const yen = n => '¥'+Math.round(n??0).toLocaleString('ja-JP');
+export const rate = n => '×'+Number(n??1).toFixed(2);
+export const pct = n => Number.isFinite(n)?Math.round(n)+'%':'—';
+export const gradeNames={perfect:'PERFECT!',great:'GREAT!',success:'GOOD!',failure:'FAILED',skip:'SKIP',waste:'廃棄'};
+export function button(act,label,{value='',order='',kind='',pressed,disabled=false}={}) {
+  return `<button type="button" class="dw-btn ${kind}" data-duty="${esc(act)}" data-order="${esc(order)}" data-value="${esc(value)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}${disabled?' disabled':''}>${label}</button>`;
+}
+const detail=(label,text)=>`<div><dt>${esc(label)}</dt><dd>${esc(text)}</dd></div>`;
+const actions=(...buttons)=>'<div class="dw-modal-actions">'+buttons.join('')+'</div>';
+const heading=(icon,title,body)=>`<div class="dw-modal-title"><span class="sprite ${icon}" aria-hidden="true"></span><h3>${esc(title)}</h3></div>${body}`;
+
+export function settingsPanel(item) {
+  const s=directorAudioSettings(),value=Math.round(s.volume*100);
+  const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label></div></fieldset>`;
+  let kitchen='';
+  if(item.type==='restaurant'){
+    const enabled=kitchenMenu(item), capacity=kitchenCapacity(item), rec=item.kitchenRecords??{};
+    const cards=availableRecipes(item).map(r=>button('menu',`<img alt="" src="${kitchenIcon(r.id,'stock')}"><span>${esc(r.name)}<small>${enabled.includes(r.id)?'提供中':'休止中'} · 熟練 ${rec.mastery?.[r.id]??0}</small></span>`,{value:r.id,pressed:enabled.includes(r.id),kind:'dw-recipe'})).join('');
+    const next=availableRecipes({...item,level:item.level+1}).filter(r=>r.level===item.level+1).map(r=>r.name);
+    kitchen=`<fieldset><legend>厨房 Lv.${item.level}</legend><span>グリル ${capacity.stations.grill}枠 · 提供台 ${capacity.stock}枠</span> ${item.level<5?button('upgrade','設備強化 '+yen(upgradeCost(item)),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
+  }
+  return heading('icon-facility','業務設定',`<div class="dw-settings-body">${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
+}
+
+export function confirmPanel(type,game,item,list,order) {
+  let title,body,act,primary,disabled=false;
+  if(type==='skip' && order){
+    title='この注文を簡易処理する？';
+    const revenue=Math.round(order.price*.8);
+    body=`<p>${esc(order.name)} · 基準 ${yen(order.price)} × 0.80 ＝ <b>${yen(revenue)}</b>${order.cost?' · 原価 '+yen(order.cost):''}</p>`;
+    act='skip';primary='この注文を処理';disabled=game.speed===0 || game.minute<order.eligibleAt;
+    if(disabled)body+='<p>'+ (game.speed===0?'再開してから処理しよう。':'受付処理中だよ。')+'</p>';
+  }else if(type==='upgrade'){
+    title='厨房設備を強化';body=`<p>Lv.${item.level} → ${item.level+1}　強化費 ${yen(upgradeCost(item,game))}　現金 ${yen(game.cash)}</p>`;
+    act='buy-upgrade';primary='資金で強化する';disabled=game.cash<upgradeCost(item,game);
+  }else{
+    title='館長の業務を終了する？';
+    const waste=list.filter(o=>o.kitchen).reduce((n,o)=>n+o.cost,0);
+    body=`<p>未処理 ${list.length}件。${item.type==='counter'?'お客さんはセルフ支払いに戻るよ。':'未提供の注文の売上は0円。'}${waste?'調理に使った食材の原価 '+yen(waste)+' を精算するよ。':''}</p>`;
+    act='finish';primary='業務を終了';
+  }
+  return heading('icon-facility',title,body+actions(button('cancel','業務に戻る'),button(act,primary,{order:order?.id??'',kind:'dw-accent',disabled})));
+}
+
+export function scorePanel(stats) {
+  const badges=[stats.newBestSales?'売上新記録':'',stats.newBestCombo?'コンボ新記録':''].filter(Boolean);
+  const header=badges.length?'<p class="dw-record">'+badges.join('　')+'</p>':'';
+  return heading('icon-coins','館長の業務成績',header+
+    `<p class="dw-final-sales">今回の売上 <strong>${yen(stats.revenue)}</strong></p><dl class="dw-score-grid">${detail('対応件数',stats.served+'件')}${detail('成功率',pct(stats.successRate))}${detail('操作の正確率',pct(stats.accuracy))}${detail('今回の最大コンボ',stats.peakCombo)}${detail('過去最高コンボ',stats.bestCombo)}${detail('過去最高売上',yen(stats.bestSales))}</dl>`+
+    actions(button('close-result','館内に戻る',{kind:'dw-accent'})));
+}
