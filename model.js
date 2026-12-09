@@ -947,7 +947,9 @@ function decodeSave(raw, slot) {
     if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }
   restoreDirectorClock(state);
-  maintainDirectorShift(state);
+  // Keep a valid finished reception on its screen until the first view can
+  // present its scorecard, including older saves with all bookings consumed.
+  maintainDirectorShift(state,{finishReception:false});
   return bindMode(state, state.mode);
 }
 

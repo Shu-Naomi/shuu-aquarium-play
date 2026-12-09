@@ -427,3 +427,6 @@ export function drawCounterScene(ctx,layout) {
   }
   ctx.restore();return hits;
 }
+
+// Furniture shared by the shop and the admissions hall.
+export { pane as hallWindow, lamp as pendantLamp, fern as pottedFern, till as cashRegister, ticket as paperTicket };

@@ -20,13 +20,16 @@ import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './sta
 import { arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
+import { visitorIsChild } from './visitor-age.js';
 import { directorAt, queueDirectorGuest, maintainDirectorShift, pauseForAlert } from './director-service.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
 const YEAR = 365 * DAY;
-const OPEN = 9 * 60;
-const CLOSE = 18 * 60;
+export const OPEN = 9 * 60;
+export const CLOSE = 18 * 60;
+const FIRST_BOOKING = OPEN + 3;
+const LAST_SLOT = CLOSE - 1 - FIRST_BOOKING;
 export { MAX_VISITORS };
 const REPUTATION = { fullDemandScore: 95, minimumDemand: .75, demandPerPoint: .008 };
 const EPSILON = 1e-8;
@@ -521,7 +524,10 @@ function admit(state, skin) {
   };
   if (!routeToReception(state, v)) return null;
   // The visitor pays the price offered at the entrance after reaching the desk.
-  if (!isCreator(state)) v.ticket = skin === 2 || skin === 6 ? state.childAdmission : state.admission;
+  if (!isCreator(state)) {
+    v.ageGroup = visitorIsChild(skin) ? 'child' : 'adult';
+    v.ticket = visitorIsChild(v) ? state.childAdmission : state.admission;
+  }
   state.visitors.push(v);
   return v;
 }
@@ -587,6 +593,62 @@ export function visitorDemand(state) {
     childDemand:appeal * Math.min(1, 600 / Math.max(1, state.childAdmission ?? 600))};
 }
 
+// Appointment groups use the ordinary admission lottery. The opening allowance
+// shrinks to zero before closing, reserving genuine demand in every daypart.
+const receptionWaveMinutes = [0,12,24,36,48,60,120,180,240,300,360,420,480,LAST_SLOT-12];
+const receptionWaves = receptionWaveMinutes.map((release, i) => ({
+  release,
+  through: i === receptionWaveMinutes.length - 1 ? LAST_SLOT :
+    Math.floor(release + 190 * (LAST_SLOT - release) / LAST_SLOT)
+}));
+
+function receptionBookingLimit(elapsed) {
+  let through = -1;
+  for (const wave of receptionWaves) {
+    if (wave.release > elapsed) break;
+    through = wave.through;
+  }
+  return through;
+}
+
+function firstUnprocessedReceptionSlot(state, origin) {
+  // Pre-booking saves can already contain a running shift with many paid guests.
+  // Without a cursor, start with today's next live tick, never replay past slots.
+  const booked = state.admissionBookedThrough ?? state.minute - 1;
+  // Ticks through the shift's starting minute were processed before the player
+  // took the till. Keep later unissued slots eligible when the gallery is full.
+  const consumed = Math.max(booked, state.directorShift.startedAt);
+  return Math.max(0, 2 * (Math.floor((consumed - origin) / 2) + 1));
+}
+
+function admissionOpportunity(state, demand, elapsed) {
+  const opportunity = Math.floor(elapsed / demand.arrivalInterval);
+  if (opportunity === Math.floor((elapsed - 2) / demand.arrivalInterval)) return null;
+  const slot = Math.floor(state.minute / DAY) * 90 + opportunity;
+  const skin = (slot * 3) % 8;
+  const probability = visitorIsChild(skin) ? demand.childDemand : demand.adultDemand;
+  return {skin, accepted: ((slot * 37 + 11) % 101 + .5) / 101 < probability};
+}
+
+// Arrival at the entrance can be delayed by available room and the walk to the
+// desk. Reading the next appointment never spends it or fabricates a visitor.
+export function nextReceptionWaveMinute(state) {
+  const today = state.minute % DAY;
+  if (state.directorShift?.type !== 'counter' || today >= CLOSE) return null;
+  const demand = visitorDemand(state);
+  const origin = state.minute - today + FIRST_BOOKING;
+  for (let t = firstUnprocessedReceptionSlot(state, origin); t <= LAST_SLOT; t += 2) {
+    if (!admissionOpportunity(state, demand, t)?.accepted) continue;
+    const wave = receptionWaves.find(group => group.through >= t);
+    return Math.max(state.minute, origin + wave.release);
+  }
+  return null;
+}
+
+export function hasFutureReceptionArrivals(state) {
+  return nextReceptionWaveMinute(state) !== null;
+}
+
 function tryArrival(state, elapsed) {
   if (state.visitors.length >= MAX_VISITORS) return;
   const demand = visitorDemand(state);
@@ -605,23 +667,21 @@ function tryArrival(state, elapsed) {
   // A worked counter can bring a limited number of today's later bookings
   // forward. Returning to ordinary operation skips the already-used slots.
   if (!shift && state.minute<=booked) return;
-  const interval=demand.arrivalInterval;
-  const limit=shift ? Math.min(CLOSE-OPEN-4,elapsed+(rush?260:240)) : elapsed;
+  const receptionShift = shift?.type === 'counter';
+  const limit = receptionShift ? receptionBookingLimit(elapsed)
+    : shift ? Math.min(LAST_SLOT, elapsed + (rush ? 260 : 240)) : elapsed;
   let room=1;
   if (shift) {
     const busy=shift.type==='counter'?reception:reception+state.visitors.filter(v=>v.phase==='commerce' && v.targetId===shift.facilityId).length;
     room=Math.min(lineTarget+approachSlots-busy, demand.capacity-state.visitors.length,lineLimit-reception);
     if (room<=0) return;
   }
-  const start=Math.max(elapsed,booked-dayStart+2);
+  const start = receptionShift ? firstUnprocessedReceptionSlot(state, dayStart) : Math.max(elapsed, booked - dayStart + 2);
   for (let t=start; t<=limit && room>0; t+=2) {
-    const opportunity=Math.floor(t/interval);
-    if (opportunity===Math.floor((t-2)/interval)) continue;
+    const offer=admissionOpportunity(state,demand,t);
+    if (!offer) continue;
     if (shift) state.admissionBookedThrough=dayStart+t;
-    const slot=Math.floor(state.minute/DAY)*90+opportunity;
-    const skin=(slot*3)%8, child=skin===2 || skin===6;
-    const probability=child?demand.childDemand:demand.adultDemand;
-    if (((slot*37+11)%101+.5)/101<probability && admit(state,skin)) room--;
+    if (offer.accepted && admit(state,offer.skin)) room--;
   }
 }
 
@@ -687,12 +747,19 @@ function syncCreatorVisitors(state, placeImmediately = false) {
   }
 }
 
+// People already admitted to this day's entrance line can finish crossing
+// the gate after closing. Other guests follow the usual closing routine.
+function inClosingReceptionLine(state, v) {
+  return state.directorShift?.type === 'counter' && v.phase === 'reception' &&
+    v.receptionId === state.directorShift.facilityId;
+}
+
 export function syncVisitorRoutes(state) {
   if (isCreator(state)) syncCreatorVisitors(state, true);
   for (const v of state.visitors) {
     if (v.layoutVersion === (state.layoutVersion ?? 0)) continue;
     v.layoutVersion = state.layoutVersion ?? 0;
-    if (v.phase === 'exit' || !isOpen(state)) {
+    if (v.phase === 'exit' || (!isOpen(state) && !inClosingReceptionLine(state,v))) {
       leave(state, v);
       continue;
     }
@@ -727,7 +794,7 @@ export function syncVisitorRoutes(state) {
 function stepVisitor(state, v) {
   v.prevX = v.x;
   v.prevY = v.y;
-  if (v.phase !== 'exit' && !isOpen(state)) leave(state, v);
+  if (v.phase !== 'exit' && !isOpen(state) && !inClosingReceptionLine(state,v)) leave(state, v);
   if (v.phase === 'watch' || v.phase === 'using') {
     if (v.phase==='watch' && state.directorShift && (state.minute-state.directorShift.startedAt)%8===1 &&
         visitDirectorCounter(state,v)) return true;
@@ -791,7 +858,7 @@ function closeDoors(state) {
   state.pendingUpkeep += Math.floor(numerator / days);
   state.upkeepRemainder = numerator % days;
   postStaffPayroll(state,Math.floor(state.minute/DAY),days);
-  for (const v of state.visitors) leave(state, v);
+  for (const v of state.visitors) if (!inClosingReceptionLine(state,v)) leave(state, v);
 }
 
 function closeMonth(state) {
@@ -864,7 +931,7 @@ function tick(state) {
   }
   if (!creator && minuteOfDay === CLOSE) closeDoors(state);
   if (!creator && minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
-  const elapsed = minuteOfDay - OPEN - 3;
+  const elapsed = minuteOfDay - FIRST_BOOKING;
   if (!creator && elapsed >= 0 && elapsed % 2 === 0 && isOpen(state)) tryArrival(state, elapsed);
   if (state.visitors.length) {
     syncVisitorRoutes(state);

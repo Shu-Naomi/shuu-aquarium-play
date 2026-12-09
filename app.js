@@ -1,5 +1,5 @@
 import { CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, nameAquarium, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, validateBuild, commitBuild, buildCost, upgrade, transfer, setTankWater } from './model.js';
-import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, setAdmission, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS } from './simulation.js';
+import { advance, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, setAdmission, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS, OPEN, CLOSE } from './simulation.js';
 import { isCreator } from './modes.js';
 import { chooseLegacyAdvisor, setAdvisorAdvice, systemWarnings, advisorConsultation, proactiveAdvice } from './advisor.js';
 import { monthlyCommerce, getFacilitySales } from './commercial-ledger.js';
@@ -116,6 +116,13 @@ let lastFrame = null, hudKey = '', draftKey = '', toastTimer, lastSave = 0, back
 const item = id => game.items.find(e => String(e.id) === String(id));
 const savedItem = id => game.stock.find(e => String(e.id) === String(id));
 const selected = () => item(view.selectedId);
+const readingReceptionResult = () => page==='director' && !game.directorShift && selected()?.type==='counter';
+function receptionEntryLabel() {
+  const time=game.minute%1440;
+  if(game.hasOpened && time<OPEN)return '9:00まで進めて受付に入る';
+  if(time>=CLOSE)return '本日の受付は終了（18:00閉館）';
+  return '館長が働く';
+}
 const tanks = () => game.items.filter(e => CATALOG[e.type]?.capacity);
 const preparing = () => !isCreator(game) && !game.hasOpened && !game.bankrupt;
 const funds = value => isCreator(game)?'∞':yen(value);
@@ -473,21 +480,26 @@ function navState(){
   const dbg=document.querySelector('[data-action="debug"]');if(dbg){dbg.classList.toggle('selected',view.debug);dbg.setAttribute('aria-pressed',String(view.debug));}
 }
 function setHud(){
-  const d=dateParts(game.minute),open=isOpen(game),locked=!slot||preparing(),missingAccess=!isCreator(game) && game.hasOpened && !!openingReadiness(game),speed=locked?0:skipTarget!==null?'skip':game.speed;
+  const readingResult=readingReceptionResult();
+  const d=dateParts(game.minute),open=isOpen(game),locked=!slot||preparing(),missingAccess=!isCreator(game) && game.hasOpened && !!openingReadiness(game),speed=locked||readingResult?0:skipTarget!==null?'skip':game.speed;
   const onDuty=!!game.directorShift;
-  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open,locked,missingAccess,game.bankrupt,onDuty].join('|');if(key===hudKey)return;hudKey=key;
+  const key=[game.minute,game.cash,game.profit,game.visitors.length,speed,open,locked,missingAccess,game.bankrupt,onDuty,readingResult].join('|');if(key===hudKey)return;hudKey=key;
+  if(page==='detail' && selected()?.type==='counter'){
+    const enter=$('panel').querySelector('[data-action="director-start"]');
+    if(enter)enter.textContent=receptionEntryLabel();
+  }
   $('date').textContent=d.year+'年 '+d.month+'月'+d.day+'日';
   $('time').textContent=String(d.hour).padStart(2,'0')+':'+String(d.minute).padStart(2,'0');
   $('cash').textContent=slot?funds(game.cash):'—';$('profit').textContent=isCreator(game)||!slot?'—':signedYen(game.profit);
   $('profit').classList.toggle('negative',game.profit<0);
   $('count').textContent=game.visitors.length+'人';$('open-status').textContent=!slot?'開始前':isCreator(game)?'制作中':game.bankrupt?'営業終了':missingAccess?'設備不足':locked?'開館準備':open?'営業中':'閉館中';
   $('open-status').classList.toggle('closed',!open);
-  document.querySelector('.pace [data-action="skip"]').disabled=locked || game.bankrupt || isCreator(game) || onDuty;
+  document.querySelector('.pace [data-action="skip"]').disabled=locked || game.bankrupt || isCreator(game) || onDuty || readingResult;
   const play=document.querySelector('.pace [data-speed="1"]');
   play.title=onDuty?'業務速度':'通常速度';play.setAttribute('aria-label',play.title);
   document.querySelectorAll('[data-speed]').forEach(b=>{
     const requested=Number(b.dataset.speed);
-    b.disabled=locked || game.bankrupt || (onDuty && requested>1);
+    b.disabled=locked || game.bankrupt || readingResult || (onDuty && requested>1);
     b.classList.toggle('selected',requested===speed);
     b.setAttribute('aria-pressed',String(requested===speed));
   });
@@ -656,7 +668,8 @@ function detail(e){
     }
   }
   if(!isCreator(game) && ['counter','shop','restaurant'].includes(e.type) && (tab==='sales' || e.type==='counter')){
-    body='<div class="care-buttons">'+btn('director-start',e.type==='restaurant'?'館長が厨房に入る':'館長が働く','primary')+'</div>'+body;
+    const label=e.type==='counter'?receptionEntryLabel():e.type==='restaurant'?'館長が厨房に入る':'館長が働く';
+    body='<div class="care-buttons">'+btn('director-start',label,'primary')+'</div>'+body;
   }
   return title(heading,body,'',returnButton||c.capacity||commercial?toolbar:'');
 }
@@ -1426,8 +1439,19 @@ function doAction(action,b){
     case 'director-start':{
       if(page!=='detail' || !e)break;
       primeDirectorAudio();
-      const problem=startDirectorShift(game,e.id);
-      if(problem){toast(problem);break;}
+      let morning;
+      const problem=startDirectorShift(game,e.id,{onAdvance(result){
+        morning=result;skipTarget=null;lastFrame=null;
+      }});
+      if(problem){
+        if(morning){
+          if(game.bankrupt)showClosure();
+          else if(morning.careEmergency){pauseForAlert(game);setPage('care-emergency');}
+          setHud();storeGame();
+        }
+        if(!morning?.careEmergency && !game.bankrupt)toast(problem);
+        break;
+      }
       skipTarget=null;lastFrame=null;page='director';renderPanel();setHud();storeGame();break;
     }
     case 'legacy-advisor':if(game.advisor?.choicePending)setPage('legacy-advisor');break;
@@ -1692,7 +1716,7 @@ document.addEventListener('click',ev=>{
     return;
   }
   if(b.hasAttribute('data-speed')){
-    if(preparing())return;
+    if(preparing() || readingReceptionResult())return;
     if(game.bankrupt){toast('この経営は終了しました');return;}
     if(game.directorShift && !['0','1'].includes(b.dataset.speed))return;
     skipTarget=null;game.speed=Number(b.dataset.speed);lastFrame=null;setHud();return;
@@ -1905,7 +1929,7 @@ function refreshFinanceLedger(){
 const ledgerMarkup=new WeakMap();
 function frame(now){
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
-  if(slot && !backgrounded && !game.bankrupt && (game.hasOpened || isCreator(game))){
+  if(slot && !backgrounded && !game.bankrupt && !readingReceptionResult() && (game.hasOpened || isCreator(game))){
     const onDuty=!!game.directorShift;
     const skipping=skipTarget!==null && !onDuty;
     const clockMode=onDuty?'director':walking?'walk':'management';
@@ -1913,6 +1937,7 @@ function frame(now){
     if(amount>0){
       const accelerated=skipping||game.speed>1;
       const res=advance(game,amount,{stopOnEvent:accelerated, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});
+      if(onDuty && readingReceptionResult())storeGame();
       if(res.careEmergency && (onDuty || accelerated) && !game.bankrupt){
         skipTarget=null;pauseForAlert(game);if(walking)exitWalk(false);setPage('care-emergency');storeGame();
       }else if(res.event){skipTarget=null;if(!game.bankrupt)toast(res.event);storeGame();}

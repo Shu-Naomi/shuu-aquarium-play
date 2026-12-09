@@ -219,3 +219,19 @@
   .dw-stat dt { line-height:1.05; }
   .dw-utils .dw-btn { min-height:24px; padding-block:2px; }
 }
+
+.dw-board[data-kind="counter"] .dw-portrait img {
+  height:clamp(45px,6.5cqw,66px);
+}
+.dw-board[data-kind="counter"] .dw-portrait { min-height:44px; }
+.dw-board[data-kind="counter"] .dw-accounts { padding-top:3px; }
+@container aquarium-game (max-height:380px) {
+  .dw-board[data-kind="counter"] .dw-dialog:has(.dw-accounts) { width:min(95%,580px); }
+  .dw-board[data-kind="counter"] .dw-dialog:has(.dw-accounts) .dw-record { margin:2px 0; }
+  .dw-board[data-kind="counter"] .dw-dialog .dw-score-grid { gap:2px 8px; margin:3px 0; }
+  .dw-board[data-kind="counter"] .dw-dialog .dw-final-sales { margin:3px 0; }
+}
+@container aquarium-game (max-height:320px) {
+  .dw-board[data-kind="counter"] .dw-total-label { float:none; margin:0; }
+  .dw-board[data-kind="counter"] .dw-score>strong { white-space:nowrap; }
+}

@@ -1,3 +1,4 @@
+import { visitorIsChild } from './visitor-age.js';
 import { staffSprite } from './staff-art.js';
 import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
@@ -604,7 +605,7 @@ function drawOrder(entries){
 function visitorEntry(v,fraction,lot,turn){
   const blend=(p,q)=>Number.isFinite(p)?p+(q-p)*fraction:q;
   const {x,y}=viewPoint(blend(v.prevX,v.x),blend(v.prevY,v.y),lot,turn);
-  const pt=project(x,y),child=v.skin===2||v.skin===6;
+  const pt=project(x,y),child=visitorIsChild(v);
   const direction=directions[(directions.indexOf(v.direction)+turn)&3];
   const screenLeft=direction==='west'||direction==='south',back=direction==='west'||direction==='north';
   const face=back?(screenLeft?'backLeft':'back'):(screenLeft?'left':'right');

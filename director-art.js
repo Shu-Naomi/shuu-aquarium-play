@@ -1,5 +1,6 @@
 // Service views use the same eight hair, coat and accessory palettes as the
 // guests in the gallery. Anchor at the feet so children stand on the same floor.
+import { visitorIsChild } from './visitor-age.js';
 import { R, polygon } from './venue-pixels.js';
 
 const looks = [
@@ -15,10 +16,10 @@ const looks = [
 const outline = '#202d3b';
 const portraits = new Map();
 const styleOf = v => Math.max(0,Math.min(7,Number(v?.skin)||0))|0;
-export const serviceGuestIsChild = v => v?.skin===2 || v?.skin===6;
+export { visitorIsChild as serviceGuestIsChild };
 
 function person(g,guest,mood,pose,phase) {
-  const k=styleOf(guest), child=serviceGuestIsChild(guest);
+  const k=styleOf(guest), child=visitorIsChild(guest);
   const [hair,hairLight,coat,coatLight,skin,shade,pants,accent]=looks[k];
   const p=(pts,c)=>polygon(g,pts,c), r=(x,y,w,h,c)=>R(g,x,y,w,h,c);
   // Head size stays the same while a younger visitor has shorter limbs and shoulders.
@@ -91,7 +92,7 @@ export function directorGuestIcon(visitor,expression='normal') {
   if(portraits.has(key)) return portraits.get(key);
   const canvas=document.createElement('canvas');canvas.width=24;canvas.height=22;
   const g=canvas.getContext('2d');g.imageSmoothingEnabled=false;
-  g.translate(-1,serviceGuestIsChild(visitor)?-6:0);
+  g.translate(-1,visitorIsChild(visitor)?-6:0);
   person(g,visitor,expression,'wait',.25);
   const url=canvas.toDataURL();portraits.set(key,url);return url;
 }

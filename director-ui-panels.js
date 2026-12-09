@@ -48,9 +48,24 @@ export function confirmPanel(type,game,item,list,order) {
   return heading('icon-facility',title,body+actions(button('cancel','業務に戻る'),button(act,primary,{order:order?.id??'',kind:'dw-accent',disabled})));
 }
 
-export function scorePanel(stats) {
+export function scorePanel(stats,kind) {
   const badges=[stats.newBestSales?'売上新記録':'',stats.newBestCombo?'コンボ新記録':''].filter(Boolean);
   const header=badges.length?'<p class="dw-record"><b>最高記録更新！</b> '+badges.join('・')+'</p>':'';
+  if(kind==='counter'){
+    const moneyOrUnknown=amount=>Number.isFinite(amount)?yen(amount):'旧版集計なし';
+    const count=value=>Number.isFinite(value)?value+'件':'—';
+    const title=stats.endReason==='closed'?'閉館 · 受付の成績':stats.endReason==='last-admission'?'本日の受付終了':'受付の成績';
+    const performance=detail('対応件数',count(stats.handled))+detail('成功件数',count(stats.passed))+
+      detail('失敗件数',count(stats.failed))+detail('成功率（手動）',pct(stats.successRate))+
+      detail('最高コンボ',stats.peakCombo??0)+detail('簡易対応',count(stats.skipped));
+    const accounts=detail('今回の売上（基準入場料）',moneyOrUnknown(stats.baseSales))+
+      detail('売上ボーナス',moneyOrUnknown(stats.salesBonus))+
+      detail('値引額',Number.isFinite(stats.discount)&&stats.discount>0?'−'+yen(stats.discount):moneyOrUnknown(stats.discount));
+    return heading('icon-coins',title,header+'<dl class="dw-score-grid">'+performance+'</dl>'+
+      '<dl class="dw-score-grid dw-accounts">'+accounts+'</dl>'+
+      '<p class="dw-final-sales">最終獲得金額 <strong>'+yen(stats.revenue)+'</strong></p>'+
+      actions(button('close-result','館内に戻る',{kind:'dw-accent'})));
+  }
   return heading('icon-coins','館長の業務成績',header+
     `<p class="dw-final-sales">今回の売上 <strong>${yen(stats.revenue)}</strong></p><dl class="dw-score-grid">${detail('対応件数',stats.served+'件')}${detail('成功率',pct(stats.successRate))}${detail('操作の正確率',pct(stats.accuracy))}${detail('今回の最大コンボ',stats.peakCombo)}${detail('過去最高コンボ',stats.bestCombo)}${detail('過去最高売上',yen(stats.bestSales))}</dl>`+
     actions(button('close-result','館内に戻る',{kind:'dw-accent'})));
