@@ -1,3 +1,4 @@
+import { drawAdmissionPops } from './admission-pop.js';
 import { visitorIsChild } from './visitor-age.js';
 import { staffSprite } from './staff-art.js';
 import { staffPose, staffPixel } from './staff-display.js';
@@ -822,6 +823,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       }else drawDraft(g,state,view.draft,anim,previewItems,null);
     }
     g.restore();
+    if(!view.draft && !view.debug){
+      drawAdmissionPops(g,state,t,c,desk=>itemRect(viewEquipment(desk,lot,cameraTurn)));
+    }
   }
   function drawDraft(ctx,s,d,now,previewItems,placementProblem,queued=false){
     const original=d.id ? s.items.find(e=>e.id===d.id)||s.stock?.find(e=>e.id===d.id) : null;

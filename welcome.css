@@ -1,0 +1,101 @@
+/* The new-game foyer uses the whole playfield, including on short displays. */
+#aquarium.foyer > :is(#hud,#dock,#draftbar),
+.foyer #world-wrap > :is(#world,.map-tools,#advisor-note,#start-building,#map-guide) { display:none; }
+.foyer #world-wrap {
+  background:#081d43 url(assets/shione-gallery.webp) no-repeat 11% center / cover;
+  overflow:hidden;
+}
+.foyer #world-wrap::before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(90deg,transparent 40%,#04132a18 55%,#030e2544 84%),
+             radial-gradient(ellipse 34% 25% at 12% 0,#031e44a6,transparent);
+}
+#foyer-brand, #foyer-version { display:none; }
+.foyer #foyer-version {
+  display:block; position:absolute; left:1%; bottom:2%; padding:3px 7px;
+  background:#032345bc; color:#e7fcff; border-radius:4px;
+  font:600 clamp(10px,1cqw,15px)/1.45 system-ui,sans-serif;
+}
+.foyer #foyer-version[href] { color:#fff1ad; padding:9px; }
+@container aquarium-game (max-aspect-ratio:1/1) {
+  .foyer #foyer-version { bottom:auto; top:1%; left:auto; right:1%; }
+}
+.foyer #foyer-brand {
+  display:block; position:absolute; top:6%; left:5%; color:#fff6d2; text-align:center;
+  text-shadow:0 2px #0a4666,0 3px #094366,0 0 10px #00365a;
+  font-family:"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",serif;
+}
+#foyer-brand strong { font-size:clamp(30px,min(5.7cqw,11.6cqh),96px); letter-spacing:.085em; font-weight:900; line-height:1.16; }
+#foyer-brand span { margin-top:.45em; font:700 clamp(9px,1.25cqw,21px)/1 system-ui,sans-serif; color:#dcffff; letter-spacing:.36em; display:block; }
+.foyer #panel {
+  --space:clamp(12px,1.8cqw,28px);
+  left:auto; right:max(3.2%,calc((39% - 520px) / 2));
+  width:min(35%,508px); max-height:94%; bottom:auto; top:50%; transform:translateY(-50%);
+  border:1px solid #98bbc4; outline:2px solid #011934; outline-offset:1px;
+  padding:var(--space); border-radius:10px; background:linear-gradient(140deg,#0e3457f7,#091d3bec);
+  box-shadow:inset 0 0 0 3px #0a2847,inset 0 0 0 4px #41859677,0 7px 0 #06162b8f;
+  animation:none !important;
+}
+.foyer #panel .panel-head {
+  padding:0 0 .64em; margin-bottom:1em; justify-content:center; border:0;
+  box-shadow:none; background:none; border-bottom:1px solid #618e9f77;
+}
+.foyer #panel .panel-title { font-size:clamp(17px,2.2cqw,31px); letter-spacing:.1em; color:#fff3cd; }
+.foyer .close { position:absolute; right:0; top:0; height:29px; }
+.foyer #panel .panel-body { padding:0; font-size:clamp(13px,1.35cqw,18px); }
+.foyer .mode-choices { display:grid; grid-template-columns:1fr; gap:clamp(6px,1.5cqh,18px); }
+.foyer .mode-choice {
+  display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto auto;
+  padding:clamp(8px,2cqh,19px) clamp(7px,1.1cqw,18px); color:#edf7ee; text-align:left; gap:2px .7em;
+  align-items:center; justify-items:start; border:1px solid #6dabb7; border-radius:6px;
+  background:linear-gradient(#1c516e,#143c59); box-shadow:inset 0 2px #ffffff19,0 3px #061a30;
+}
+.foyer .mode-choice:first-child { background:linear-gradient(#206871,#17515d); border-color:#f8d487; }
+.foyer .mode-choice:hover,.foyer .mode-choice:focus-visible { background:#286e80; }
+.foyer .mode-choice .sprite { grid-row:1/3; width:clamp(30px,4.4cqw,70px); }
+.foyer .mode-choice::after { content:"›";grid-row:1/3;grid-column:3;color:#ffd985;font-size:1.5em; }
+.foyer .mode-choice strong { grid-column:2; font-size:clamp(14px,1.67cqw,25px); color:#fff7d9; }
+.foyer .mode-choice small { grid-column:2; font-size:clamp(11px,1.23cqw,17px); line-height:1.45; font-weight:500; color:#e0f6fa; }
+.foyer .mode-note { color:#c6dfe6; text-align:center; margin:.8em 0; font-size:clamp(11px,1.19cqw,16px); }
+.foyer #panel[data-page=modes] .actions { margin:0; justify-content:center; }
+.foyer #panel[data-page=modes] .actions .btn { width:100%; min-height:36px; background:#0a223c; border-color:#46748c; font-size:inherit; }
+.foyer #panel:is([data-page=management-options],[data-page=maps],[data-page=restart]) { width:min(42%,530px); }
+.foyer .management-options { display:grid; grid-template-columns:1fr; gap:clamp(7px,1.7cqh,16px); }
+.foyer .management-options .note { line-height:1.36; color:#d3e7f0; font-size:clamp(11px,1.22cqw,16px); margin:.34em 0 0; }
+.foyer .option-pair label { display:flex; justify-content:center; gap:.42em; font-weight:650; }
+.foyer .option-pair label:has(input:checked) { background:#175963; border-color:#e7c884; }
+.foyer .setup-form input { height:clamp(38px,6cqh,52px); border-radius:4px; padding-left:10px; }
+.foyer :is(.management-options,.setup-form) .btn.primary { font-size:inherit; min-height:38px; }
+.foyer #panel[data-page=name] { width:min(36%,466px); }
+.foyer #panel[data-page=name] .setup-next { color:#d5ebef; font-size:clamp(11px,1.35cqw,16px); }
+@container aquarium-game (max-height:425px) {
+  .foyer #panel { --space:12px; }
+  .foyer #panel .panel-head { margin-bottom:7px; padding-bottom:6px; }
+  .foyer #panel:is([data-page=management-options],[data-page=maps],[data-page=restart]) { width:44%; }
+  .foyer #panel .panel-body { font-size:13px; }
+  .foyer .option-pair label { min-height:33px; padding:2px 4px; }
+  .foyer .management-options { gap:6px; }
+  .foyer .management-options legend { padding-bottom:2px; }
+  .foyer .management-options .note { font-size:11px; }
+  .foyer #panel .panel-head:has(.close) { padding-right:28px; }
+  .foyer .close { min-width:31px; height:27px; }
+  .foyer .mode-choice { column-gap:5px; padding:7px 5px; }
+  .foyer #panel[data-page=modes] { width:38%; }
+  .foyer .mode-choice strong { font-size:14px; }
+}
+@container aquarium-game (max-height:325px) {
+  .foyer #panel { --space:9px; max-height:97%; }
+  .foyer #panel .panel-head { padding-bottom:4px; margin-bottom:6px; }
+  .foyer .management-options .note { margin-top:2px; }
+  .foyer .management-options .btn.primary { min-height:33px; }
+  .foyer .mode-note { margin:6px 0; }
+}
+@container aquarium-game (max-aspect-ratio: 16/10) {
+  .foyer #world-wrap { background-size:auto 100%; background-position:20% 50%; }
+  .foyer #panel { width:46%; right:3%; }
+}
+@container aquarium-game (max-aspect-ratio: 1/1) {
+  .foyer #panel,.foyer #panel:is([data-page]) { width:min(94%,460px); right:50%; top:auto; bottom:4%; transform:translateX(50%); max-height:73%; }
+  .foyer #foyer-brand { left:8%; }
+  .foyer #world-wrap { background-position:10% top; }
+}

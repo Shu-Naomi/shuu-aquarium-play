@@ -1,0 +1,173 @@
+/* The money, clock and warnings stay in view while secondary controls are closed. */
+#hud {
+  z-index:7;
+  border-top:0; border-bottom:2px solid #7bbabd;
+  background:linear-gradient(#173b59,#102d48 60%,#102a45);
+  box-shadow:inset 0 1px #4e7c8c,0 2px #0b233d,0 4px 9px #08193952;
+  text-shadow:0 1px #061b31;
+}
+#hud .identity { flex:0 1 auto; min-width:0; }
+#hud .identity-type { min-width:0; }
+#hud .identity .sprite { flex:none; }
+#hud .hud-cell { flex-shrink:0; }
+#hud .stat strong { align-self:flex-start; letter-spacing:0; }
+#hud #cash { color:#ffe59a; }
+#hud #count { color:#d8f6f1; }
+#hud .hud-label { color:#b6d5dc; }
+#hud #notice-shortcut { align-items:flex-start; min-width:max-content; }
+#hud .pace { gap:4px; }
+#hud .pace > button, .map-tools > button {
+  display:flex; align-items:center; justify-content:center; gap:4px;
+  height:clamp(36px,4cqw,45px);
+  border:1px solid #6090a1; border-radius:6px; color:#ecf6e9;
+  background:linear-gradient(#22536d,#163a56);
+  box-shadow:inset 0 1px #3a7186,0 2px #092238;
+  font-size:clamp(12px,1.12cqw,16px); font-weight:750;
+}
+#hud .pace > button { min-width:clamp(36px,4cqw,45px); }
+#hud .pace > button:is([aria-expanded=true],.selected),
+.map-tools > button[aria-expanded=true] {
+  border-color:#f8d58d; color:#ffe6ae;
+  background:linear-gradient(#2e707d,#1b526c); box-shadow:inset 0 1px #68aaa5,0 2px #061e33;
+}
+#hud #speed-toggle { padding-inline:8px; white-space:nowrap; }
+#hud #speed-caption { font-size:inherit; }
+#hud #speed-toggle .menu-caret,.menu-caret { color:#95e1dc; font-size:12px; }
+[aria-expanded=true] > .menu-caret { transform:rotate(180deg); }
+
+#world-wrap { --palette-width:clamp(294px,31cqw,350px); }
+.map-tools {
+  --tool-height:clamp(36px,4cqw,45px);
+  top:var(--stage-inset); gap:5px; z-index:3; align-items:flex-end;
+  pointer-events:none;
+}
+.map-tools > * { pointer-events:auto; }
+#world-wrap:has(> #panel:not([hidden]):not(:empty)) .map-tools { display:none; }
+.map-tools > button, .map-tools #fullscreen-toggle { width:auto; padding:0 9px; white-space:nowrap; }
+.map-tools button .sprite { width:21px; }
+.sliders-icon {
+  width:15px; height:14px;
+  background:
+    linear-gradient(#f2d497,#f2d497) 3px 0/4px 6px,
+    linear-gradient(#f2d497,#f2d497) 9px 8px/4px 6px,
+    linear-gradient(#c1e8df,#c1e8df) 0 2px/100% 2px,
+    linear-gradient(#c1e8df,#c1e8df) 0 10px/100% 2px;
+  background-repeat:no-repeat;
+}
+.map-tools:has(#app-version[href]) #tools-toggle::after {
+  content:"更新"; margin-left:3px; padding:2px 4px;
+  border-radius:3px; background:#fada96; color:#102d48;
+}
+.map-popover {
+  position:absolute; z-index:1;
+  display:grid; gap:5px; padding:7px; border:1px solid #73b4bb; border-radius:8px;
+  box-shadow:inset 0 0 0 2px #204963,0 3px 0 #081f35,0 6px 14px #05223577;
+  background:#102e48; overflow:auto; overscroll-behavior:contain;
+}
+#speed-options {
+  top:calc(100% + 4px); right:0;
+  grid-template-columns:repeat(3,minmax(53px,1fr));
+}
+#speed-options [data-action=skip] { grid-column:1/-1; gap:8px; }
+#map-options {
+  bottom:calc(var(--tool-height) + 5px); left:0; width:var(--palette-width);
+  max-height:calc(100% - var(--tool-height) - 5px);
+}
+#map-options > div { display:flex; align-items:center; gap:4px; }
+#map-options button, #speed-options button {
+  display:flex; align-items:center; justify-content:center; gap:3px; flex:1 0 auto;
+  width:auto; height:clamp(37px,4.1cqw,44px); padding-inline:4px;
+  font-size:clamp(12px,1.05cqw,15px); font-weight:700;
+  background:#1c455f; border:1px solid #507d91; border-radius:5px;
+  color:#e5f6f0; box-shadow:inset 0 1px #39647c;
+}
+#map-options button[aria-pressed=true], #speed-options button[aria-pressed=true] {
+  background:#226464; color:#fff0bd; border-color:#ffdb94;
+}
+#map-options .save-controls { justify-content:space-between; }
+#map-options #map-switch { flex:0 0 auto; padding-inline:8px; color:#f8dfa0; }
+#map-options #app-version { text-align:right; font-size:11px; }
+#map-options #app-version[href] { font-size:12px; }
+/* A tap opens the full suggestion. Keep Shu's warning off the active floor. */
+#advisor-note {
+  left:auto; right:var(--stage-inset); top:var(--stage-inset); bottom:auto;
+  display:flex; align-items:center; justify-content:center; width:128px; max-width:none;
+  height:38px; font-size:0; padding:0 6px 0 3px;
+  background:#143851f7; border-color:#83bbbf; border-radius:6px;
+  box-shadow:inset 0 1px #3a6679,0 2px #0a263d;
+}
+#advisor-note::before {
+  content:""; width:32px; height:32px;
+  background:url("./assets/shu-close-00.png") -16px -17px / 256px 448px no-repeat;
+  image-rendering:pixelated;
+}
+#advisor-note::after {
+  content:"シュウの助言 ›"; font-size:12px; font-weight:bold; white-space:nowrap;
+}
+#world-wrap:has(#tools-toggle[aria-expanded=true]) #advisor-note { visibility:hidden; }
+#world-wrap:has(#tools-toggle[aria-expanded=true]) .map-tools { z-index:5; }
+#world-wrap:has(#tools-toggle[aria-expanded=true]) #toast {
+  left:auto; right:var(--stage-inset); transform:none;
+  max-width:calc(100% - var(--palette-width) - 3 * var(--stage-inset));
+}
+
+/* One shared dock, with one selected destination rather than six raised panels. */
+#dock {
+  --dock-pad:clamp(10px,3.4cqw,64px); gap:3px;
+  min-height:0; padding-block:5px 6px; border-top:2px solid #7cb2b3;
+  background:linear-gradient(#173d5b,#102b48);
+  box-shadow:inset 0 2px #234d66,0 -2px #0b2239;
+}
+#dock button {
+  border:1px solid transparent; border-radius:6px; background:transparent;
+  box-shadow:none; height:clamp(44px,7.7cqh,74px); text-shadow:0 2px #0a2135;
+  font-size:clamp(15px,1.5cqw,23px); gap:clamp(3px,.45cqw,9px);
+}
+#dock button .sprite { width:clamp(34px,4.6cqw,60px); }
+#dock button:not(:last-of-type)::after {
+  inset:15% -3px 15% auto; width:1px; background:#427086; border:0;
+}
+#dock button:last-of-type::after { content:none; }
+#dock button:is(.selected,[aria-pressed=true]) {
+  background:linear-gradient(#24576b,#1c485f); border-color:#82d2c7;
+  box-shadow:inset 0 -3px #64cec2; color:#fff0b6;
+}
+#dock .reef { opacity:.55; width:var(--dock-pad); }
+@media (hover:hover) {
+  #dock button:hover:not(:disabled) { background-color:#214b64; }
+}
+@container aquarium-game (max-height:480px) {
+  #dock { padding-block:3px 4px; }
+  #dock button { height:clamp(40px,11cqh,48px); }
+  #dock button .sprite { width:clamp(30px,4.5cqw,40px); }
+  #hud .pace > button { height:34px; min-width:35px; }
+  #aquarium:has(#panel[data-page="director"]:not([hidden])) #hud .pace > button { height:29px; }
+  #aquarium:has(#panel[data-page="director"]:not([hidden])) #hud #speed-toggle { display:none; }
+  .map-tools > button, .map-tools #fullscreen-toggle { padding-inline:7px; }
+  #map-options { gap:4px; padding:5px; }
+  #draftbar:not([hidden]) ~ #world-wrap #map-options {
+    grid-template-columns:max-content minmax(0,1fr); gap:5px;
+  }
+  #draftbar:not([hidden]) ~ #world-wrap .camera-controls { grid-column:1/-1; }
+  #draftbar:not([hidden]) ~ #world-wrap #map-options #app-version { display:none; }
+  #draftbar:not([hidden]) ~ #world-wrap #map-options #map-switch { flex:1; }
+  #map-options button { height:35px; }
+}
+@container aquarium-game (max-width:900px) {
+  #hud .stat strong { font-size:clamp(13px,1.94cqw,16px); }
+  #hud .hud-cell { padding-inline:clamp(5px,.98cqw,9px); }
+  #hud .identity-type .mode-label { max-width:100%; font-size:10px; overflow:hidden; text-overflow:ellipsis; }
+  #hud #venue-title { max-width:min(13.5cqw,8em); }
+  #hud .identity .sprite { width:33px; }
+  #hud .identity { padding-right:4px; }
+  #hud .pace { padding-left:7px; }
+  #dock { --dock-pad:1.8cqw; }
+}
+@container aquarium-game (max-width:720px) {
+  #hud .hud-label .sprite,#hud .calendar .sprite { display:none; }
+  #hud .identity .sprite { width:29px; }
+  #hud .pace { gap:3px; padding-left:4px; }
+  #hud #speed-toggle { padding-inline:6px; }
+  #dock { --dock-pad:5px; }
+  #dock button { font-size:14px; gap:2px; }
+}

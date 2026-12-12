@@ -1,17 +1,20 @@
 import { APP_VERSION, BUILD_ID } from './version.js';
 
-const badge = document.getElementById('app-version');
 const version = 'v' + APP_VERSION + (BUILD_ID === 'local' ? '' : ' · ' + BUILD_ID.slice(0, 7));
 function showVersion(waiting, published = '') {
-  if (!badge) return;
-  badge.textContent = waiting ? version + ' ↻ 更新する' : version;
-  badge.title = waiting ? '更新画面を開く' : '潮音水族館 v' + APP_VERSION + ' · ' + BUILD_ID;
-  badge.setAttribute('aria-label', waiting ? version + '。更新画面を開く' : badge.title);
-  if (waiting) {
-    const updateURL = new URL('./update.html', import.meta.url);
-    updateURL.searchParams.set('build', published || BUILD_ID);
-    badge.href = updateURL.href;
-  } else badge.removeAttribute('href');
+  for (const id of ['app-version', 'foyer-version']) {
+    const badge = document.getElementById(id);
+    if (!badge) continue;
+    const label = id === 'foyer-version' ? 'v' + APP_VERSION : version;
+    badge.textContent = waiting ? label + ' ↻ 更新する' : label;
+    badge.title = waiting ? '更新画面を開く' : '潮音水族館 v' + APP_VERSION + ' · ' + BUILD_ID;
+    badge.setAttribute('aria-label', waiting ? label + '。更新画面を開く' : badge.title);
+    if (waiting) {
+      const updateURL = new URL('./update.html', import.meta.url);
+      updateURL.searchParams.set('build', published || BUILD_ID);
+      badge.href = updateURL.href;
+    } else badge.removeAttribute('href');
+  }
 }
 showVersion(false);
 

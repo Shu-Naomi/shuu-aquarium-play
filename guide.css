@@ -1,0 +1,85 @@
+#map-guide {
+  position:absolute; top:var(--stage-inset); left:var(--stage-inset); display:flex;
+  align-items:stretch; min-height:46px; border:1px solid #9dbfbb;
+  border-radius:7px; background:#103650f7; box-shadow:0 2px #0b2538, inset 0 1px #517b87;
+}
+#map-guide button { border:0; border-radius:5px; color:#fff3cd; background:none; padding:0; min-height:43px; }
+#map-guide button:is(:hover,:focus-visible) { background:#1c5366; }
+#map-guide #stamp-toggle { display:grid; min-width:46px; padding:3px 6px; justify-items:center; align-content:center; gap:1px; }
+#stamp-toggle img { width:27px; height:27px; image-rendering:pixelated; }
+#stamp-toggle span { font:750 10px/1 system-ui; color:#e3eecf; }
+#map-guide #start-building {
+  position:relative; inset:auto; display:grid; align-content:center; justify-items:start; gap:1px;
+  min-width:118px; padding:4px 12px 6px; color:#fff1bd; border-radius:0 5px 5px 0;
+  text-shadow:0 1px #082737; font-size:clamp(14px,1.3cqw,19px); line-height:1.28;
+}
+#map-guide #start-building:not(:first-child) { border-left:1px solid #507483; }
+#map-guide #start-building span { color:#c3eee8; font-size:clamp(11px,1cqw,14px); font-weight:600; }
+#start-building strong { width:100%; display:flex; justify-content:space-between; gap:10px; align-items:center; white-space:nowrap; }
+#start-building strong b { font-size:1.25em; line-height:.8; color:#fdd17a; }
+#start-building::after {
+  content:""; position:absolute; bottom:3px; left:10px; right:11px; height:3px; border-radius:3px;
+  background:linear-gradient(90deg,#9ff3d1 var(--progress),#315976 var(--progress));
+}
+#map-guide #open-early { color:#d6e7e8; border-left:1px solid #5b8190; padding:0 9px; font-size:12px; }
+#world-wrap:has(#tools-toggle[aria-expanded=true]) #map-guide { visibility:hidden; }
+#panel[data-page=guide-fish] { width:min(480px,70cqw); bottom:auto; max-height:calc(100% - 2 * var(--stage-inset)); }
+.starter-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+.starter-option.btn { display:grid; gap:3px; align-content:center; padding:8px 2px; font-size:clamp(12px,1.45cqw,16px); }
+.starter-option small { color:#c9e8e9; font-size:clamp(11px,1.2cqw,13px); font-weight:500; }
+.starter-option b { color:#ffde98; }
+.starter-fish { position:relative; display:block; height:48px; overflow:hidden; }
+.starter-fish i { position:absolute; left:50%; top:50%; image-rendering:pixelated; }
+.starter-more { display:flex; justify-content:center; margin-top:10px; }
+.empty-fish p { color:#cbdfe4; }
+#panel[data-page=opening] .panel-body { padding-bottom:0; }
+#panel[data-page=opening] .open-actions {
+  position:sticky; bottom:0; z-index:1; padding:7px 0; margin:0;
+  background:linear-gradient(#112c48f5,#102742); border-top:1px solid #69909a;
+}
+#panel[data-page=opening] .open-actions .primary { flex:2; }
+#panel[data-page=opening] .opening-figures { margin-bottom:2px; }
+#panel[data-page=purchase] #fish-quote > .actions { flex-wrap:nowrap; }
+#panel[data-page=purchase] #fish-quote > .actions .primary { flex:1; }
+#panel[data-page=choose-display] .row .btn { flex-shrink:0; max-width:54%; }
+#panel[data-page=choose-display] #fish-quote .row { line-height:1.35; }
+@container aquarium-game (max-height:470px) {
+  #panel:is([data-page=opening],[data-page=purchase],[data-page=choose-display],[data-page=guide-fish],[data-page=noStaff],[data-page=bought],[data-page=empty-exhibit]) {
+    width:min(495px,73cqw); max-height:calc(100% - 2 * var(--stage-inset));
+  }
+  #panel:is([data-page=opening],[data-page=purchase],[data-page=choose-display],[data-page=guide-fish],[data-page=noStaff],[data-page=bought],[data-page=empty-exhibit]) .panel-head { padding:3px 9px; min-height:35px; }
+  #panel:is([data-page=opening],[data-page=purchase],[data-page=choose-display],[data-page=guide-fish],[data-page=noStaff],[data-page=bought],[data-page=empty-exhibit]) .panel-body { padding:6px 10px; font-size:13px; }
+  #panel:is([data-page=opening],[data-page=purchase],[data-page=choose-display]) .row { padding:3px 0; font-size:12px; }
+  #panel:is([data-page=opening],[data-page=purchase],[data-page=choose-display]) .btn { min-height:34px; padding-block:4px; font-size:13px; }
+  #panel[data-page=purchase] .panel-body { display:grid; grid-template-columns:1fr 1fr; gap:1px 14px; align-content:start; }
+  #panel[data-page=purchase] .panel-body > .row:first-child { grid-column:1/-1; color:#ffe7ac; }
+  #panel[data-page=purchase] .fish-quantity { grid-column:1; align-self:start; margin-block:6px; gap:3px; }
+  #panel[data-page=purchase] #fish-quote { grid-column:2; }
+  #panel[data-page=purchase] #fish-quote .actions { gap:5px; margin-top:5px; }
+  #panel[data-page=choose-display] .panel-body { display:grid; grid-template-columns:1fr 1fr; gap:3px 14px; align-content:start; }
+  #panel[data-page=choose-display] #fish-quote { grid-column:1/-1; }
+  #panel[data-page=choose-display] .fish-quantity { margin:0; }
+  #panel[data-page=choose-display] .back-btn { grid-area:3/2; margin:0; }
+  #panel[data-page=choose-display] [data-action=tank-catalog] { grid-column:1; }
+  #panel[data-page=opening] .opening-check { padding:3px 5px; }
+  #panel[data-page=opening] .opening-figures { margin-top:4px; gap:0 12px; }
+  #panel[data-page=opening] .opening-figures .row { padding:1px 0; }
+  #panel[data-page=opening] .open-actions { padding:4px 0; }
+  .starter-list { gap:5px; }
+  .starter-option.btn { gap:0; padding:3px 2px; }
+  .starter-more { margin-top:4px; }
+  .starter-more .btn { min-height:31px; padding:3px 12px; font-size:13px; }
+  .starter-fish { height:40px; }
+  #panel[data-page=guide-fish] .starter-option small { font-size:11px; }
+  #panel[data-page=animals]:has(.empty-fish) { width:min(462px,68cqw); }
+  #panel[data-page=animals]:has(.empty-fish) .panel-head { padding-block:2px; }
+  #panel[data-page=animals]:has(.empty-fish) .panel-body { padding-block:6px; }
+  .empty-fish p { margin:5px 0; font-size:12px; }
+}
+@container aquarium-game (max-height:335px) {
+  #panel[data-page=opening] .opening-figures .row { line-height:1.22; }
+  #panel[data-page=opening] .panel-body { padding-block:4px 0; }
+  #panel[data-page=purchase] .row { line-height:1.25; }
+  .starter-fish { height:36px; }
+  #panel[data-page=guide-fish] .panel-body { padding-block:4px; }
+}

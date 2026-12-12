@@ -17,6 +17,12 @@
   <link rel="stylesheet" href="./detail-status.css">
   <link rel="stylesheet" href="./species-browser.css">
   <link rel="stylesheet" href="./director-ui.css">
+  <link rel="stylesheet" href="./map-tools.css">
+  <link rel="stylesheet" href="./harbor-fx.css">
+  <link rel="stylesheet" href="./build-catalog.css">
+  <link rel="stylesheet" href="./welcome.css">
+  <link rel="stylesheet" href="./stamp-book.css">
+  <link rel="stylesheet" href="./guide.css">
 </head>
 <body>
   <div id="landscape-stage">
@@ -30,40 +36,60 @@
         <div><span class="sprite icon-calendar" aria-hidden="true"></span><span id="date">1年 1月1日</span></div>
         <div><span class="sprite icon-sun" aria-hidden="true"></span><strong id="time">09:00</strong></div>
       </div>
-      <div class="hud-cell stat money"><span class="hud-label"><span class="sprite icon-coins" aria-hidden="true"></span>現金残高</span><strong id="cash">—</strong></div>
+      <div class="hud-cell stat money"><span class="hud-label"><span class="sprite icon-coins" aria-hidden="true"></span>資金</span><strong id="cash">—</strong></div>
       <div class="hud-cell stat gain"><span class="hud-label"><span class="sprite icon-profit" aria-hidden="true"></span>当月利益</span><strong id="profit">—</strong></div>
-      <div class="hud-cell stat attendance"><span class="hud-label"><span class="sprite icon-people" aria-hidden="true"></span>来館者数</span><strong id="count">—</strong></div>
+      <div class="hud-cell stat attendance"><span class="hud-label"><span class="sprite icon-people" aria-hidden="true"></span>館内の人数</span><strong id="count">—</strong></div>
       <button type="button" class="hud-cell status-cell" id="notice-shortcut" data-action="notices" aria-controls="panel" disabled>
         <span class="hud-label" id="notice-count" aria-live="polite">営業状況</span><strong id="open-status">営業中</strong>
       </button>
       <div class="pace" role="group" aria-label="時間操作">
         <button type="button" data-speed="0" aria-label="一時停止" title="一時停止"><span class="pause-icon" aria-hidden="true"></span></button>
         <button type="button" data-speed="1" aria-label="通常速度" title="通常速度" aria-pressed="true"><span class="play-icon" aria-hidden="true"></span></button>
-        <button type="button" data-speed="2" aria-label="2倍速" title="2倍速">2<span>×</span></button>
-        <button type="button" data-speed="5" aria-label="5倍速" title="5倍速">5<span>×</span></button>
-        <button type="button" data-speed="10" aria-label="10倍速" title="10倍速">10<span>×</span></button>
-        <button type="button" data-action="skip" aria-label="指定日までスキップ" title="指定日までスキップ"><span class="skip-icon" aria-hidden="true"></span></button>
+        <button type="button" id="speed-toggle" aria-controls="speed-options" aria-expanded="false" disabled>
+          <span id="speed-caption">倍速</span><span class="menu-caret" aria-hidden="true">▾</span>
+        </button>
+        <div id="speed-options" class="map-popover" role="group" aria-label="時間の進め方" hidden>
+          <button type="button" data-speed="2" aria-label="2倍速">2倍</button>
+          <button type="button" data-speed="5" aria-label="5倍速">5倍</button>
+          <button type="button" data-speed="10" aria-label="10倍速">10倍</button>
+          <button type="button" data-action="skip" aria-label="指定日までスキップ"><span class="skip-icon" aria-hidden="true"></span>日付を指定</button>
+        </div>
       </div>
     </header>
     <section id="draftbar" aria-label="建築操作" hidden></section>
     <div id="world-wrap" aria-label="展示ホール">
       <canvas id="world" tabindex="0" aria-label="水族館の俯瞰画面。設備、職員、来館者をタップして選択">水族館を表示するにはCanvas対応ブラウザが必要だよ。</canvas>
-      <div class="map-plaque">
-        <button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">自分の水族館</span><span aria-hidden="true">▾</span></button>
-        <button id="dock-position" type="button" data-action="dock-position" aria-controls="dock" hidden>メニューを上へ</button>
-        <a id="app-version" aria-label="ゲームバージョン"></a>
+      <a id="foyer-version" aria-label="ゲームバージョン"></a>
+      <div id="foyer-brand"><strong>潮音水族館</strong><span>SHIONE AQUARIUM</span></div>
+      <div id="map-guide" hidden>
+        <button id="stamp-toggle" type="button" data-action="stamp-book" aria-controls="panel" aria-label="海のスタンプ帳"></button>
+        <button id="start-building" type="button" data-action="guide-next"></button>
+        <button id="open-early" type="button" data-action="opening" hidden>開館へ</button>
       </div>
-      <button id="start-building" type="button" class="btn primary" data-action="setup" hidden>館名を決める</button>
       <button id="advisor-note" type="button" data-action="advisor" aria-controls="panel" hidden></button>
-      <div class="map-tools toolbar" aria-label="表示と保存">
+      <div class="map-tools toolbar" role="group" aria-label="表示と保存">
+        <button type="button" id="tools-toggle" aria-controls="map-options" aria-expanded="false">
+          <span class="sliders-icon" aria-hidden="true"></span>視点・設定<span class="menu-caret" aria-hidden="true">▴</span>
+        </button>
+        <div id="map-options" class="map-popover" role="group" aria-label="視点と画面の設定" hidden>
+          <div class="camera-controls">
+            <button type="button" data-action="camera-left" class="camera-turn" aria-label="視点を左に90度回転"><span aria-hidden="true">↶</span>左回転</button>
+            <button type="button" data-action="camera-right" class="camera-turn" aria-label="視点を右に90度回転"><span aria-hidden="true">↷</span>右回転</button>
+            <button type="button" data-action="zoom-in"><span class="sprite icon-zoom-in" aria-hidden="true"></span>拡大</button>
+            <button type="button" data-action="zoom-out"><span class="sprite icon-zoom-out" aria-hidden="true"></span>縮小</button>
+          </div>
+          <div class="view-controls">
+            <button type="button" id="idle-view" data-action="idle-view" title="人物やシュウを隠す手前の壁を透過" aria-label="人物やシュウを隠す手前の壁を透過" aria-pressed="false" hidden>壁透過 OFF</button>
+            <button type="button" data-action="debug" title="通行できる場所と経路を表示" aria-pressed="false">通行マス</button>
+            <button id="dock-position" type="button" data-action="dock-position" aria-controls="dock" hidden>メニューを上へ</button>
+          </div>
+          <div class="save-controls">
+            <button id="map-switch" type="button" data-action="maps" aria-label="セーブデータを選ぶ" title="セーブデータを選ぶ"><span id="map-name">セーブ選択</span><span aria-hidden="true">›</span></button>
+            <a id="app-version" aria-label="ゲームバージョン"></a>
+          </div>
+        </div>
+        <button type="button" data-action="save"><span class="sprite icon-save" aria-hidden="true"></span>保存</button>
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
-        <button type="button" data-action="camera-left" class="camera-turn" aria-label="視点を左に90度回転" title="視点を左に90度回転"><span aria-hidden="true">↶</span><small>視点</small></button>
-        <button type="button" data-action="camera-right" class="camera-turn" aria-label="視点を右に90度回転" title="視点を右に90度回転"><span aria-hidden="true">↷</span><small>視点</small></button>
-        <button type="button" data-action="zoom-in" aria-label="拡大" title="拡大"><span class="sprite icon-zoom-in"></span></button>
-        <button type="button" data-action="zoom-out" aria-label="縮小" title="縮小"><span class="sprite icon-zoom-out"></span></button>
-        <button type="button" data-action="debug" aria-label="当たり判定表示" title="当たり判定表示"><span class="sprite icon-debug"></span></button>
-        <button type="button" id="idle-view" data-action="idle-view" title="人物やシュウを隠す手前の壁を透過" aria-label="人物やシュウを隠す手前の壁を透過" aria-pressed="false" hidden>壁透過 OFF</button>
-        <button type="button" data-action="save" aria-label="保存" title="保存"><span class="sprite icon-save"></span></button>
       </div>
       <aside id="panel" aria-label="操作パネル"></aside>
       <div id="walk-layer" hidden>
@@ -112,5 +138,6 @@
   <script type="module" src="./display.js"></script>
   <script type="module" src="./pwa.js"></script>
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./map-tools.js"></script>
 </body>
 </html>

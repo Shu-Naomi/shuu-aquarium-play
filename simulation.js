@@ -1,4 +1,5 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
+import { markAdmission } from './admission-pop.js';
 import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
 import { STAFF_TERMS, advanceStaffAttendance, forecastStaffPayroll, postStaffPayroll, staffShiftPhase } from './staff-conditions.js';
@@ -552,6 +553,7 @@ function payAtReception(state, v, alreadyAdmitted=false) {
 // Admission is settled only once as the guest transitions away from reception.
 export function completeAdmission(state,v,staffed,fare) {
   if (isCreator(state) || v.phase!=='reception') return;
+  markAdmission(state,v.receptionId,fare);
   delete v.receptionId;
   delete v.directorSelfPay;
   state.cash += fare;

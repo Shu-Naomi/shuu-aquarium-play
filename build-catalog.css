@@ -1,0 +1,150 @@
+/* The category stays beside the heading while the shelves scroll below it. */
+#panel[data-page=build] {
+  width:clamp(380px,53cqw,670px);
+}
+#panel[data-page=build] .panel-head {
+  padding:6px 9px 6px 14px;
+}
+#panel[data-page=build] .panel-body {
+  padding:8px 10px 14px;
+}
+#panel[data-page=build] .catalog-filter {
+  position:absolute;
+  z-index:2;
+  top:5px;
+  right:56px;
+  gap:6px;
+  margin:0;
+  font-size:12px;
+  color:var(--mist);
+}
+#build-category {
+  width:clamp(110px,15cqw,148px);
+  min-height:34px;
+  font-size:14px;
+  color:var(--pale);
+  background:#102f49;
+}
+.build-tabs {
+  grid-template-columns:1fr 1.22fr 1fr .84fr;
+  gap:5px;
+}
+.build-tabs .btn {
+  min-height:36px;
+  padding:3px;
+  font-size:clamp(12px,1.65cqw,15px);
+  white-space:nowrap;
+}
+#catalog-guide {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin:0 0 8px;
+  padding:5px 6px 5px 10px;
+  background:#164450;
+  border-inline-start:3px solid #94d5c0;
+}
+#catalog-guide :is(.section-title,.note,.build-hint) {
+  margin:0;
+  padding:0;
+  border:0;
+  color:#c6eee7;
+  font-size:13px;
+  line-height:1.35;
+}
+#catalog-guide .section-title:has(+ .note) { display:none; }
+#catalog-guide .btn {
+  flex-shrink:0;
+  min-height:36px;
+  background:linear-gradient(#ffe7a8,#e5bd77);
+  border-color:#ffeaba;
+  color:#183647;
+  font-size:13px;
+}
+#catalog-tiles { gap:6px; }
+#catalog-tiles .build-section {
+  grid-column:1/-1;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:5px 0 0;
+  font-size:13px;
+  color:#f3d99d;
+}
+#catalog-tiles .build-section::after {
+  content:"";
+  height:1px;
+  background:#528093;
+  flex:1;
+}
+#catalog-tiles .tile {
+  display:grid;
+  grid-template-columns:clamp(47px,7.4cqw,72px) 1fr;
+  grid-template-rows:auto auto;
+  gap:3px 8px;
+  text-align:left;
+  min-height:66px;
+  padding:5px 8px 5px 5px;
+  background:linear-gradient(105deg,#1b4763,#143751);
+  border-color:#416c84;
+  box-shadow:inset 0 1px #7ad2d117;
+}
+#catalog-tiles .tile:active { background:#28617b; border-color:#a4e7e1; }
+#catalog-tiles :is(.equipment-thumb,.floor-swatch) {
+  grid-row:1/-1;
+  width:100%;
+  height:clamp(40px,7.4cqh,58px);
+  margin:0;
+}
+#catalog-tiles .build-name {
+  align-self:end;
+  font-weight:750;
+  font-size:clamp(13px,1.68cqw,16px);
+  color:#eff9f5;
+}
+#catalog-tiles .build-water {
+  display:inline-block;
+  margin-left:5px;
+  color:#92ddd7;
+  font-size:.86em;
+  font-weight:600;
+}
+#catalog-tiles small {
+  display:flex;
+  flex-wrap:wrap;
+  align-self:start;
+  column-gap:4px;
+  justify-content:space-between;
+  font-size:clamp(12px,1.35cqw,14px);
+  color:var(--mist);
+}
+#catalog-tiles small b { color:#f9d597; }
+#draftbar .batch-copy strong { color:#fff0bc; }
+#draftbar .batch-copy > span { color:#ccdfdf; font-variant-numeric:tabular-nums; }
+#draftbar .batch-copy #draft-hint:not(.invalid), #draftbar .gate-guide #draft-hint:not(.invalid) { color:#a3ebde; }
+#draftbar .gate-ledger { gap:0 8px; }
+@container aquarium-game (max-height:390px) {
+  #panel[data-page=build] .panel-head { padding-block:4px; }
+  #panel[data-page=build] .panel-body { padding:5px 7px 10px; }
+  #panel[data-page=build] .catalog-filter { top:3px; }
+  #panel[data-page=build] .build-tabs { margin-bottom:5px; }
+  #catalog-guide { padding:3px 4px 3px 8px; margin-bottom:5px; }
+  #catalog-guide :is(.section-title,.note,.build-hint) { font-size:12px; }
+  #catalog-guide .btn { min-height:34px; padding:3px 7px; }
+  #catalog-tiles .tile { min-height:54px; gap:2px 5px; }
+  #catalog-tiles .equipment-thumb { height:40px; }
+  #catalog-guide:not([hidden]) + #catalog-tiles .build-section:first-child { display:none; }
+}
+@container aquarium-game (max-width:740px) {
+  #draftbar .batch-copy { column-gap:5px; }
+  #draftbar .batch-copy > span { font-size:11.5px; white-space:nowrap; }
+  #draftbar .placement-choice { padding-inline:5px; }
+  #draftbar .gate-style { padding-inline:4px; }
+  #draftbar .gate-ledger { font-size:11px; gap:0 5px; }
+}
+@container aquarium-game (max-width:400px) {
+  #catalog-tiles { grid-template-columns:1fr; }
+  #panel[data-page=build] .catalog-filter { font-size:0; }
+  #panel[data-page=build] .build-tabs { grid-template-columns:1fr 1fr; }
+}

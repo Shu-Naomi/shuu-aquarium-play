@@ -1,0 +1,54 @@
+#harbor-reward {
+  position:absolute; z-index:3; right:var(--stage-inset); bottom:var(--stage-inset);
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+  column-gap:7px; padding:5px 14px 5px 6px; max-width:min(43%,340px);
+  border:1px solid #e5bb6d; border-radius:6px;
+  background:linear-gradient(105deg,#1a576a,#103954 42%,#0c2a44);
+  box-shadow:0 2px 0 #122238,inset 0 1px #6f9694,inset 0 -2px #082338;
+  pointer-events:none; user-select:none; line-height:1.4;
+  animation:harbor-stamp var(--reward-duration) ease-out both;
+}
+.harbor-emblem {
+  position:relative; grid-row:1/3; width:52px; height:52px;
+  animation:harbor-lift .4s ease-out both;
+}
+.harbor-emblem > * { width:100%; height:100%; display:block; image-rendering:pixelated; }
+.harbor-emblem::before, .harbor-emblem::after {
+  content:''; position:absolute; width:10px; height:10px;
+  background:linear-gradient(90deg,transparent 40%,#fff6c0 40% 60%,transparent 60%),
+    linear-gradient(transparent 40%,#ffe383 40% 60%,transparent 60%);
+  animation:harbor-spark .55s steps(4) 3;
+}
+.harbor-emblem::before { left:-2px; top:4px; }
+.harbor-emblem::after { right:-3px; bottom:4px; animation-delay:.2s; }
+#harbor-reward strong, #harbor-reward span {
+  grid-column:2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#harbor-reward strong { color:#ffe197; font-size:clamp(14px,1.55cqw,18px); text-shadow:0 1px #071b32; }
+#harbor-reward strong:last-child { grid-row:1/3; }
+#harbor-reward span { color:#dcf3ed; font-size:clamp(12px,1.24cqw,15px); }
+/* An urgent notice or an opened panel always gets the map back immediately. */
+#world-wrap:has(#panel:not(:empty), #venue-honor:not([hidden]), #display-message:not([hidden]),
+  #tools-toggle[aria-expanded="true"], #walk-layer:not([hidden])) #harbor-reward,
+#draftbar:not([hidden]) ~ #world-wrap #harbor-reward { display:none; }
+@container aquarium-game (max-height:420px) {
+  #harbor-reward { padding:4px 10px 4px 4px; column-gap:5px; }
+  .harbor-emblem { width:40px; height:40px; }
+}
+@keyframes harbor-stamp {
+  0% { opacity:0; transform:translateY(7px); }
+  9%,84% { opacity:1; transform:translateY(0); }
+  100% { opacity:0; transform:translateY(-4px); }
+}
+@keyframes harbor-lift {
+  0% { transform:translateY(4px) scale(.64); }
+  48% { transform:translateY(-3px) scale(1.09); }
+  100% { transform:none; }
+}
+@keyframes harbor-spark {
+  0%,100% { transform:scale(.2); opacity:.4; }
+  45% { transform:scale(1.1); opacity:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #harbor-reward, .harbor-emblem, .harbor-emblem::before, .harbor-emblem::after { animation:none; }
+}
