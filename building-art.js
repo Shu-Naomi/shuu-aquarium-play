@@ -2,7 +2,9 @@ import { drawOverviewFish } from './fish-sprite.js';
 import { panelSwimmer } from './fish-swim.js';
 import { edgeBounds } from './edge-walls.js';
 
-export const floorFinishes = ['floorWood', 'floorCheck', 'floorSlate'];
+import {drawInlay, floorDesigns} from './inlay.js';
+import {drawMural, wallDesigns} from './porthole.js';
+export const floorFinishes = ['floorWood', 'floorCheck', 'floorSlate', ...Object.keys(floorDesigns)];
 const surfaces = new Map(), swatches = new Map();
 const staticFaces = new Map(), liveFaces = new WeakMap(), panels = new Map();
 const surface = (w, h) => Object.assign(document.createElement('canvas'), {width:w, height:h});
@@ -15,6 +17,8 @@ export function floorTexture(type, rotation = 0) {
   if (turn) {
     g.translate(24,24); g.rotate(turn*Math.PI/2);
     g.drawImage(floorTexture(type),-24,-24);
+  } else if (Object.hasOwn(floorDesigns,type)) {
+    drawInlay(g,type);
   } else if (type === 'floorWood') {
     rect(0,0,48,48,'#675041');
     for (let i=0;i<4;i++) {
@@ -58,6 +62,7 @@ function wallFace(type) {
   if(staticFaces.has(type))return staticFaces.get(type);
   const c=surface(72,112),g=c.getContext('2d');
   const rect=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h);};
+  if(Object.hasOwn(wallDesigns,type)){drawMural(g,type);staticFaces.set(type,c);return c;}
   rect(0,0,72,112,'#767f7a');
   rect(0,1,72,4,'#e4d6ae');rect(0,5,72,3,'#a8aaa0');
   for(let j=0;j<6;j++)for(let i=-1;i<3;i++){
@@ -99,7 +104,7 @@ function wallFace(type) {
 
 // The same framed viewing window is painted onto the long face in both cameras.
 export function wallFaceTexture(e, seconds=0) {
-  const base=wallFace(e.type);
+  const base=wallFace(e.finish||e.type);
   if(e.type!=='wallTank'||!e.fish?.length)return base;
   const stamp=Math.floor(seconds*9);
   let rec=liveFaces.get(e);
@@ -120,8 +125,8 @@ export function wallFaceTexture(e, seconds=0) {
 }
 
 const project=(x,y,z)=>[(x-y)*36,(x+y)*15-z*31];
-export function wallProjection(type,rotation,height) {
-  const key=type+'-'+(rotation&1)+'-'+height;
+export function wallProjection(type,rotation,height,finish) {
+  const key=(finish||type)+'-'+(rotation&1)+'-'+height;
   if(panels.has(key))return panels.get(key);
   const b=edgeBounds({x:0,y:0,type,edge:true,rot:rotation}),w=b.w,h=b.h;
   const topLeft=-Math.ceil(h*36)-1,top=-Math.ceil(height*31)-1;
@@ -136,7 +141,7 @@ export function wallProjection(type,rotation,height) {
   poly([...short.map(p=>pt(p,height)),...short.slice().reverse().map(p=>pt(p,0))],'#6f8583');
   const [a,c]=long.map(p=>pt(p,height)),d=pt(long[0],0);
   const matrix=[(c[0]-a[0])/72,(c[1]-a[1])/72,0,(d[1]-a[1])/112,a[0]-topLeft,a[1]-top];
-  g.save();g.translate(topLeft,top);g.transform(...matrix);g.drawImage(wallFace(type),0,0);g.restore();
+  g.save();g.translate(topLeft,top);g.transform(...matrix);g.drawImage(wallFace(finish||type),0,0);g.restore();
   poly(corners.map(p=>pt(p,height)),'#d9d4b5');
   g.strokeStyle='#787f74';g.lineWidth=.65;g.stroke();
   const result={image:img,left:topLeft,top,width,height:displayHeight,matrix};

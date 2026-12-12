@@ -73,13 +73,21 @@ export function swimSprite(id, bearing, elevation, phase) {
   const flip = signed < 0;
   // Reflect the tail beat, too. Its tip stays on the same side of the body
   // across the nose-on and tail-on seams of the mirrored angles.
-  const frame = ((Math.round(phase * STEPS / TAU) % STEPS + (flip && sheet.mirrorBeat ? STEPS / 2 : 0)) + STEPS) % STEPS;
   const view = pitch * 9 + direction;
-  const key = (view * STEPS + frame) * 2 + Number(flip);
+  const cell = swimLayout[id][view];
+  // The half-beat strips contain real intermediate poses. At grazing angles
+  // there are six key poses only. Each pose has the same projected anchor.
+  const count = cell.length === 6 ? STEPS * 2 : STEPS;
+  const beat = Math.round(phase * count / TAU) + (flip && sheet.mirrorBeat ? count / 2 : 0);
+  const frame = ((beat % count) + count) % count;
+  const key = (view * STEPS * 2 + frame) * 2 + Number(flip);
   let sprite = sheet.frames[key];
   if (!sprite) {
-    const [x, sy, sw, sh] = swimLayout[id][view];
-    sprite = {image: sheet.image, sx: x + sw * frame, sy, sw, sh, flip,
+    const [x, y, sw, sh, midX, midY] = cell;
+    const between = count > STEPS && (frame & 1);
+    const step = count > STEPS ? frame >> 1 : frame;
+    sprite = {image: sheet.image, sx: (between ? midX : x) + sw * step,
+              sy: between ? midY : y, sw, sh, flip,
               unitsWide: sw / PIXELS_PER_LENGTH, unitsHigh: sh / PIXELS_PER_LENGTH};
     sheet.frames[key] = sprite;
   }
@@ -89,9 +97,10 @@ export function swimSprite(id, bearing, elevation, phase) {
 
 // One small shared atlas for the isometric room and collection list. Decoding it
 // doesn't bring the full walk sheets or the underwater shading masks into RAM.
+const CELL = 56;
 const overviewIDs = Object.keys(swimLayout).sort();
 const overviewCells = new Map(overviewIDs.map((id, row) => [id, {
-  x: 12 * 64, y: row * 64, size: 64, width: 30 * 64, height: overviewIDs.length * 64,
+  x: 12 * CELL, y: row * CELL * 2, size: CELL, width: 30 * CELL, height: overviewIDs.length * CELL * 2,
   src: 'assets/swim-overview.png'
 }]));
 const overviewCache = new Map();
@@ -109,13 +118,13 @@ export function drawOverviewFish(g, id, bearing, phase, x, y, length) {
   const angle = yaw > Math.PI ? yaw - TAU : yaw < -Math.PI ? yaw + TAU : yaw;
   const direction = Math.round(Math.abs(angle) * 4 / Math.PI);
   const flip = angle < 0;
-  const beat = Math.round(phase * STEPS) + (flip && swimMirrorBeat.includes(id) ? STEPS / 2 : 0);
-  const frame = ((beat % STEPS) + STEPS) % STEPS;
+  const beat = Math.round(phase * STEPS * 2) + (flip && swimMirrorBeat.includes(id) ? STEPS : 0);
+  const frame = ((Math.floor(beat / 2) % STEPS) + STEPS) % STEPS;
   const size = length * row.size / 42;
   g.save();
   g.translate(x,y);
   if (flip) g.scale(-1,1);
-  g.drawImage(sheet.image,(direction * STEPS + frame) * row.size,row.y,row.size,row.size,
+  g.drawImage(sheet.image,(direction * STEPS + frame) * row.size,row.y + (beat & 1) * row.size,row.size,row.size,
     -size / 2,-size / 2,size,size);
   g.restore();
   return true;

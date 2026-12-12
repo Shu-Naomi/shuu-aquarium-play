@@ -7,6 +7,7 @@ import { residentShu, walkShuSprite } from './shu.js';
 import { walkDogFrame } from './walk-shu.js';
 import { walkShuLight, drawWalkShuShadow, shuShadowStamp, SHU_TILE_SCALE } from './walk-shu-light.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
+import { gardenSprite } from './garden.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureDrawOrder, staffedFixtures, furnitureBounds } from './fixture-art.js';
@@ -479,7 +480,12 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     }
     if(MODULAR.has(type)){drawFixture(e,group);return;}
     if(type==='plant'||type==='plantSmall'||type==='plantLarge'||type==='lamp'){
-      if(e.subcell)z*=.5;
+      if(e.subcell)z*=e.finish && e.type==='plantSmall' ? .72 : .5;
+      if(e.finish){
+        const tex=gardenSprite(e.finish,e.rot,true);
+        billboard(x+bw*.5,y+bh*.5,z,z*tex.width/tex.height,tex,type==='lamp'?e.finish:null);
+        return;
+      }
       billboard(x+bw*.5,y+bh*.5,z,type==='lamp'?.47*bw:z*.60,sprites[type==='lamp'?'lamp':'plant']);return;
     }
     if(type==='sign'){const inset=.18;x+=inset;y+=inset;bw-=inset*2;bh-=inset*2;z=1.04;}
@@ -540,13 +546,13 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     }
     if(eye>z)clippedPoly(pts,z,isEdgeWall(e)?'#d9d4b5':'#819aa0');
   }
-  function billboard(x,y,z,width,tex) {
+  function billboard(x,y,z,width,tex,light) {
     const p=camera(x,y);if(p.z<.14)return;
     const center=sx(p),base=sy(p,0),widthPx=width*focal/p.z,ht=z*focal/p.z;
     if(center+widthPx*.5<0||center-widthPx*.5>w||base<horizon-h*2 || base-ht>h)return;
-    if(tex===sprites.lamp){
-      const r=Math.min(52,widthPx*.9),ly=base-ht*.66;
-      if(r>1){const grad=g.createRadialGradient(center,ly,0,center,ly,r);grad.addColorStop(0,'#ffe09b72');grad.addColorStop(1,'#ffe09b00');g.fillStyle=grad;g.fillRect(center-r,ly-r,r*2,r*2);}
+    if(tex===sprites.lamp || light){
+      const r=Math.min(52,widthPx*.9)*(light?1+.1*Math.sin(sec*2+x-y):1),ly=base-ht*(light ? .8 : .66);
+      if(r>1){const grad=g.createRadialGradient(center,ly,0,center,ly,r);const hue=light==='medusa'?'#72f4ff':'#ffe09b';grad.addColorStop(0,hue+'72');grad.addColorStop(1,hue+'00');g.fillStyle=grad;g.fillRect(center-r,ly-r,r*2,r*2);}
     }
     const rect={x:Math.round(center-widthPx*.5),y:Math.round(base-ht),w:Math.max(1,Math.ceil(widthPx)),h:Math.max(1,Math.ceil(ht))};
     g.drawImage(tex,rect.x,rect.y,rect.w,rect.h);
@@ -567,7 +573,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
       mapFloor=new Uint8Array(land.w*land.h);
       for(const item of state.items){
         if(CATALOG[item.type]?.layer!=='floor')continue;
-        const finish=floorFinishes.indexOf(item.type);
+        const finish=floorFinishes.indexOf(item.finish||item.type);
         mapFloor[item.y*land.w+item.x]=finish>=0?firstFinish+finish*4+(item.rot&3)
           :item.type==='path'?(item.rot%2?pathAlong:pathAcross):mosaic;
       }

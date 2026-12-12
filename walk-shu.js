@@ -5,7 +5,7 @@ const FRAME_WIDTH = 168, FRAME_HEIGHT = 168;
 const TURN = Math.PI * 2, SECTORS = 16, ANGLE_STEP = TURN / SECTORS;
 const STRIDE_TILES = .78 * .59;
 const POSES = {walk:0, stand:8, sit:12, look:16, sniff:20, wag:24};
-const rests = ['look','sniff','sit','wag','stand'];
+const rests = ['look','wag','sniff','sit','stand'];
 const duration = {stand:2.1, look:1.45, sniff:1.65, sit:2.7, wag:1.4};
 const actors = new WeakMap();
 const atlases = new Map();
@@ -25,8 +25,13 @@ function restPose(action, elapsed, remaining) {
     if (elapsed>=1.53 && elapsed<1.64) return 2;
     return elapsed<.55 ? 0 : elapsed<1.64 ? 1 : 3;
   }
-  if (action === 'wag') return Math.floor(elapsed * 7) % 4;
-  return Math.min(3, Math.floor(4 * elapsed / duration[action]));
+  if (action === 'wag') return Math.floor(elapsed * 6) % 4;
+  // A quick glance followed by a tilted hold. Sniff twice before raising the
+  // muzzle. Use the lifting cel before a short rest ends so he can step off.
+  const t=elapsed/duration[action];
+  if (remaining<.18) return 3;
+  if (action==='sniff') return [0,1,2,1,2,2,1,3][Math.min(7,Math.floor(8*t))];
+  return t<.15 ? 0 : t<.32 ? 1 : t<.77 ? 2 : t<.9 ? 1 : 3;
 }
 
 // Visual state stays with this resident. Route choices, running speed, rest
@@ -39,7 +44,8 @@ export function walkDogPose(dog, sideways, toward, view) {
   let state = actors.get(dog);
   if (!state) {
     state = {heading:yaw, sector:Math.round(relative/ANGLE_STEP), last:view.now,
-      wasWalking:walking, idleTime:0, restIndex:0, action:view.distance<2.5?'look':'stand',
+      wasWalking:walking, idleTime:0, restIndex:!walking && view.distance<2.5 ? 1 : 0,
+      action:view.distance<2.5?'look':'stand',
       close:elevation > .39};
     actors.set(dog,state);
   }
@@ -59,6 +65,7 @@ export function walkDogPose(dog, sideways, toward, view) {
     action='walk';
     phase=Math.floor(dog.gait/STRIDE_TILES*8) % 8;
   } else {
+    const remaining=dog.canRoam && dog.rest>0 ? dog.rest : Infinity;
     if (state.wasWalking) {
       state.action=rests[state.restIndex++ % rests.length];
       state.idleTime=0;
@@ -66,15 +73,25 @@ export function walkDogPose(dog, sideways, toward, view) {
     if (!view.paused) state.idleTime+=dt;
     if (state.idleTime >= duration[state.action]) {
       state.idleTime-=duration[state.action];
-      state.action=rests[state.restIndex++ % rests.length];
+      const next=rests[state.restIndex%rests.length];
+      if (next==='sit' && remaining<1.20) state.action='stand';
+      else { state.action=next; state.restIndex++; }
     }
     action=state.action;
-    const remaining=dog.canRoam && dog.rest>0 ? dog.rest : Infinity;
     phase=restPose(action,state.idleTime,remaining);
   }
   state.wasWalking=walking;
   return {action, phase, index:POSES[action]+phase, heading:state.heading,
     direction:(state.sector+SECTORS)%SECTORS, close:state.close};
+}
+
+// Same feet, ears and expression on both sides of the camera switch. The
+// overview's eight directions use every second walk-sector angle.
+export function mapDogPose(dog, sideways, toward) {
+  const pose=walkDogPose(dog,sideways,toward,{
+    now:dog.last/1000, distance:4, paused:dog.paused, viewElevation:Math.asin(15/36)
+  });
+  return {...pose,direction:Math.round(pose.direction/2)%8};
 }
 
 function sheet(direction, close) {

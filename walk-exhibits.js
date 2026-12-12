@@ -120,13 +120,18 @@ export function fishViewAxes(fish,cam,eye,rightX,rightY,p) {
   // A jelly's bell stays above its oral arms even while it pulses upwards.
   const pitch=fish.species==='jelly'?0:Math.atan2(fish.dz,horizontal);
   const tilt=Math.sin(pitch), level=Math.cos(pitch);
-  const forward=hx*vx+hy*vy, side=hx*vy-hy*vx;
-  const nose=level*forward+tilt*vz, dorsal=level*vz-tilt*forward;
+  // Roll around the spine. Both the camera-relative sprite view and its
+  // projected plane must use the banked dorsal axis, even when nose-on.
+  const bank=fish.species==='jelly'?0:(fish.bank??0);
+  const cb=Math.cos(bank), sb=Math.sin(bank);
+  const forward=hx*vx+hy*vy, across=hx*vy-hy*vx;
+  const nose=level*forward+tilt*vz, up=level*vz-tilt*forward;
+  const side=cb*across-sb*up, dorsal=sb*across+cb*up;
   const bearing=Math.atan2(side,nose), elevation=Math.atan2(dorsal,Math.hypot(side,nose));
 
   // Tangents to the atlas plane in world space. R = sight × dorsal, D = sight × R.
-  const ux=-tilt*hx, uy=-tilt*hy;
-  let rx=vy*level-vz*uy, ry=vz*ux-vx*level, rz=vx*uy-vy*ux;
+  const ux=-tilt*hx*cb-hy*sb, uy=-tilt*hy*cb+hx*sb, uz=level*cb;
+  let rx=vy*uz-vz*uy, ry=vz*ux-vx*uz, rz=vx*uy-vy*ux;
   const norm=Math.hypot(rx,ry,rz);
   if (norm>1e-6) {rx/=norm;ry/=norm;rz/=norm;}
   else {rx=rightX;ry=rightY;rz=0;}

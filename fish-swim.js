@@ -31,7 +31,13 @@ function strokeClock(style, seconds, offset) {
   const tick = seconds + style.surge * wave / frequency;
   const paceFactor = 1 + style.surge * speed;
   const steadyFins = style.style === 'scull' || style.style === 'station';
-  const strokes = style.beat * (steadyFins ? seconds : seconds * .34 + tick * .66);
+  // A folded caudal fin trails a dart, then swings through quickly for
+  // thrust. Paired sculling fins beat steadily even while holding position.
+  let strokes = style.beat * (steadyFins ? seconds : seconds * .34 + tick * .66);
+  if (!steadyFins) {
+    const coast = style.style === 'dart' ? .47 : style.style === 'pulse' ? .24 : .16;
+    strokes += coast*Math.sin(strokes*TAU + offset)/TAU;
+  }
   return {tick, paceFactor, activity: paceFactor / (1 + style.surge * peak), strokes};
 }
 
@@ -201,7 +207,21 @@ function makeCourse(species, id, tank, s, animal, schoolIndex) {
     for(let j=0;j<3;j++)axes[3*i+j]=knots[after+j]-knots[before+j];
   }
   const rate=style.pace*(school?1:.86+.26*second);
-  return {id,seed,species,length,style,knots,axes,rate,
+  // Bank into each bend around the long body axis. Use a short stretch of
+  // real path on either side, so a station keeper or a fish reversing in a
+  // thin wall window never rolls in place. A broad ray leans more than a
+  // bottom swimmer with paired fins planted just above the sand.
+  const banks=new Float32Array(KNOTS);
+  const bankLimit=pulse||s.wall?0:style.style==='bottom'?.064:style.style==='glide'?.32:
+    style.style==='cruise'?.17:style.style==='station'?.085:.24;
+  if(bankLimit)for(let i=0;i<KNOTS;i++){
+    const before=3*((i-3)&(KNOTS-1)),after=3*((i+3)&(KNOTS-1));
+    const ax=axes[before],ay=axes[before+1],bx=axes[after],by=axes[after+1];
+    const span=Math.hypot(ax,ay)*Math.hypot(bx,by);
+    const turn=(ax*by-ay*bx)/(span+.065*length*length);
+    banks[i]=bankLimit*Math.tanh(turn*2.25);
+  }
+  return {id,seed,species,length,style,knots,axes,banks,rate,
     start:school?tankSeed+cohort*.381966+(signature-.5)*.012:signature,
     pitchLimit:s.wall||pulse?Infinity:style.style==='glide'?.49:style.style==='cruise'?.57:.88,
     beatPhase:second,tempo:(school?tankSeed:second)*TAU,
@@ -229,7 +249,9 @@ function sample(course, seconds) {
   if(Number.isFinite(rise))dz=clamp(dz,-rise,rise);
   const norm=Math.hypot(dx,dy,dz)||1;
   dx/=norm;dy/=norm;dz/=norm;
-  return {species:course.species,id:course.id,seed:course.seed,length:course.length,x,y,z,dx,dy,dz,phase,activity};
+  const lean=course.banks;
+  const bank=(wa*lean[a/3]+wb*lean[b/3]+wc*lean[c/3]+wd*lean[d/3])*direction*(.35+.65*activity);
+  return {species:course.species,id:course.id,seed:course.seed,length:course.length,x,y,z,dx,dy,dz,phase,activity,bank};
 }
 
 export function exhibitSwimmers(tank, shape, seconds, animals=[]) {
@@ -306,8 +328,9 @@ export function panelSwimmer(species, seed, seconds) {
   const turn=Math.cos(theta);
   const center=style.style==='station'?.54*Math.sin(offset*.7):.07*Math.sin(offset*.7);
   const along=center+style.span*Math.sin(theta);
+  const phase=unit(seed*.013+strokes);
+  const lift=style.style==='pulse'?.083*Math.sin(phase*TAU):0;
   const level=clamp(style.level+style.climb*.48*Math.sin(theta*1.7+offset)
-    + .07*Math.sin(offset),.04,.96);
-  return {along, level, bearing:Math.atan2(turn,.42*Math.sin(theta)),
-    phase:unit(seed*.013+strokes), length:style.length};
+    + .07*Math.sin(offset)+lift,.04,.96);
+  return {along, level, bearing:Math.atan2(turn,.42*Math.sin(theta)),phase,length:style.length};
 }

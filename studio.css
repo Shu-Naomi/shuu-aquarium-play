@@ -1,0 +1,66 @@
+/* One row of persistent categories leaves two rows of swatches on short phones. */
+#panel[data-page=build] .build-tabs { grid-template-columns:1.12fr 1fr 1.22fr .91fr .78fr; }
+#panel[data-page=build] .build-tabs [data-action=studio] {
+  background:linear-gradient(#236e70,#16465d); color:#ffecb2; border-color:#c2ac71;
+}
+#panel[data-page=studio] {
+  right:var(--stage-inset); top:var(--stage-inset); bottom:var(--stage-inset);
+  width:min(790px,79cqw); height:auto; max-height:min(520px,calc(100% - var(--stage-inset)*2));
+  padding:0; display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden;
+  color:#f6eed7; border:1px solid #94bdb7; box-shadow:0 4px #041d31aa, inset 0 0 0 3px #315972;
+  background:linear-gradient(135deg,#0d2a46,#0a2237);
+}
+.studio-bar, .studio-groups, .studio-size { display:flex; align-items:center; gap:5px; }
+.studio-bar { padding:7px 10px; border-bottom:1px solid #416278; background:#133451; }
+.studio-bar h2 { margin:0 12px 0 3px; font-size:clamp(15px,2cqw,23px); color:#fff3ce; }
+.studio-bar .close { margin-left:auto; }
+.studio-groups { flex:1; margin-right:6px; }
+.studio-groups strong { color:#aee2dc; font-size:clamp(12px,1.5cqw,16px); }
+:is(.studio-groups,.studio-size,.studio-swatches,.studio-preview) button {
+  padding:3px; font:650 clamp(13px,1.43cqw,18px)/1.25 system-ui,sans-serif;
+  min-height:36px; border-radius:5px; background:#143853; border:1px solid #426a83;
+  box-shadow:0 2px 0 #031b2b; color:#d1eaee; flex:1;
+}
+:is(.studio-groups,.studio-size,.studio-swatches,.studio-preview) button[aria-pressed=true] {
+  color:#fff5ca; background:#1c6269; border-color:#ffd887; box-shadow:inset 0 0 0 1px #eaba68,0 2px #031b2b;
+}
+.studio-content { display:grid; grid-template-columns:minmax(0,1fr) 30%; gap:12px; padding:12px; min-height:0; overflow:auto; grid-template-rows:minmax(0,1fr); }
+.studio-swatches { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); grid-auto-rows:minmax(65px,1fr); gap:7px; }
+.studio-swatches button { display:grid; grid-template-rows:minmax(0,1fr) auto; place-items:center; gap:6px; padding:7px 2px; background:linear-gradient(#28516a,#153653); }
+.studio-swatches button span { font-size:clamp(11px,1.35cqw,16px); white-space:nowrap; letter-spacing:-.035em; }
+.studio-content img { display:block; image-rendering:pixelated; width:100%; height:100%; object-fit:contain; min-height:0; pointer-events:none; }
+.studio-content[data-group=floor] .studio-swatches img { max-height:105px; }
+.studio-preview .floor-swatch,.studio-preview .equipment-thumb { width:70%; height:90%; max-width:90px; max-height:90px; }
+.studio-preview { display:flex; flex-direction:column; gap:7px; min-width:0; }
+.studio-piece {
+  flex:1 1 0; min-height:42px; display:grid; grid-template-rows:minmax(0,1fr); place-items:center;
+  padding:7px; border-radius:5px; background:radial-gradient(ellipse at 50% 68%,#305671,#10283d);
+  border:1px solid #466479; box-shadow:inset 0 0 0 3px #0a233755;
+}
+.studio-preview > button { flex:none; }
+.studio-preview [data-action=studio-apply] { font-size:clamp(14px,1.7cqw,20px); background:linear-gradient(#ffe4a2,#e1ad63); color:#122f44; border:1px solid #fce9aa; font-weight:800; min-height:44px; }
+.studio-preview [data-action=studio-apply] small { display:block; font-size:clamp(11px,1.24cqw,15px); margin-top:2px; }
+.studio-preview [data-action=studio-apply]:disabled { filter:saturate(.35); opacity:.72; }
+@container aquarium-game (max-height:400px) {
+  .studio-bar { padding:4px 7px; }
+  .studio-bar h2 { margin-right:6px; }
+  .studio-content { padding:6px; gap:6px; }
+  .studio-swatches,.studio-preview { gap:5px; }
+  .studio-swatches button { padding:4px 1px; gap:3px; }
+  .studio-piece { padding:3px; }
+  .studio-size button,.studio-preview > [data-action=studio-swatch],.studio-groups button { min-height:32px; }
+}
+@container aquarium-game (max-width:760px) {
+  #panel[data-page=studio] { width:calc(100% - 2 * var(--stage-inset)); }
+  #panel[data-page=build] .build-tabs { gap:3px; }
+  #panel[data-page=build] .build-tabs .btn { font-size:12px; padding-inline:1px; }
+}
+@container aquarium-game (max-width:500px) {
+  .studio-content { grid-template-columns:1fr; grid-template-rows:2fr 1fr; }
+  .studio-swatches { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .studio-bar h2 { font-size:13px; }
+  .studio-bar .close { min-width:30px; }
+}
+.studio-preview,.studio-swatches { min-height:0; }
+.studio-content img { min-width:0; }
+.studio-piece,.studio-swatches button { grid-template-columns:minmax(0,1fr); }

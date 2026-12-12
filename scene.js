@@ -1,3 +1,4 @@
+import { gardenDesigns, gardenSprite } from './garden.js';
 import { drawAdmissionPops } from './admission-pop.js';
 import { visitorIsChild } from './visitor-age.js';
 import { staffSprite } from './staff-art.js';
@@ -33,8 +34,9 @@ const edgeSlope={
   wall:.297,'wall-tile':.297,door:.202,plant:.347,lamp:.307
 };
 const edgeArt=(type,edge)=>edge!==false && (type==='wallTile'||type==='wallTank');
-export function equipmentArtKey(type,rot=0,doorStyle,edge){
+export function equipmentArtKey(type,rot=0,doorStyle,edge,finish){
   const turn=positiveRotation(rot);
+  if(finish)return type+'-'+finish+'-'+turn;
   if(edgeArt(type,edge))return type+'-edge-'+turn;
   if(type==='door'&&hasEntranceArt(doorStyle))return 'door-'+doorStyle+'-'+turn;
   if(modular.has(type)||isJoint(type))return type+'-'+turn;
@@ -52,22 +54,23 @@ for(const type of Object.keys(CATALOG)){
     return {key,flip,shear};
   }));
 }
-export function equipmentView(type,rot=0,doorStyle,edge){
-  if(edgeArt(type,edge))return {key:equipmentArtKey(type,rot,doorStyle,edge),flip:false,shear:0};
+export function equipmentView(type,rot=0,doorStyle,edge,finish){
+  if(finish || edgeArt(type,edge))return {key:equipmentArtKey(type,rot,doorStyle,edge,finish),flip:false,shear:0};
   if(type==='door'&&hasEntranceArt(doorStyle))return {key:equipmentArtKey(type,rot,doorStyle),flip:false,shear:0};
   return viewsByType.get(type)[positiveRotation(rot)];
 }
-function generatedSprite(type,rot,doorStyle,mask=0,edge){
-  if(edgeArt(type,edge))return wallProjection(type,rot,CATALOG[type].height).image;
+function generatedSprite(type,rot,doorStyle,mask=0,edge,finish){
+  if(edgeArt(type,edge))return wallProjection(type,rot,CATALOG[type].height,finish).image;
+  if(Object.hasOwn(gardenDesigns,finish))return gardenSprite(finish,rot);
   const turn=positiveRotation(rot);
   if(type==='door'&&hasEntranceArt(doorStyle))return entranceSprite(doorStyle,turn);
   if(isJoint(type))return jointSprite(type,turn,mask);
   return modular.has(type)?fixtureSprite(type,turn):null;
 }
-export function equipmentAsset(type,rot=0,doorStyle,edge){
-  const key=equipmentArtKey(type,rot,doorStyle,edge);
-  if(!edgeArt(type,edge)&&!modular.has(type)&&!isJoint(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
-  if(!thumbnailURLs.has(key))thumbnailURLs.set(key,generatedSprite(type,rot,doorStyle,0,edge).toDataURL());
+export function equipmentAsset(type,rot=0,doorStyle,edge,finish){
+  const key=equipmentArtKey(type,rot,doorStyle,edge,finish);
+  if(!finish&&!edgeArt(type,edge)&&!modular.has(type)&&!isJoint(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
+  if(!thumbnailURLs.has(key))thumbnailURLs.set(key,generatedSprite(type,rot,doorStyle,0,edge,finish).toDataURL());
   return thumbnailURLs.get(key);
 }
 // Coordinates are local to the sprite before its translation onto the floor.
@@ -305,7 +308,7 @@ function physicalBounds(e){
 function itemRect(e,record){
   const {w,h}=rotatedSize(e);
   const center=project(e.x+w/2,e.y+h/2);
-  const view=equipmentView(e.type,e.rot,e.doorStyle,isEdgeWall(e));
+  const view=equipmentView(e.type,e.rot,e.doorStyle,isEdgeWall(e),e.finish);
   if(openVenues.has(e.type)){
     // Open furniture seldom fills its rectangular parcel. Its projected world
     // origin keeps each register, seat and doorway on its own floor position.
@@ -314,7 +317,7 @@ function itemRect(e,record){
     return {x:origin.x+shape.left,y,w:shape.width,h:shape.height,originY:y,spriteHeight:shape.height,view};
   }
   if(isEdgeWall(e)){
-    const b=edgeBounds(e), origin=project(b.x,b.y), shape=wallProjection(e.type,e.rot,CATALOG[e.type].height);
+    const b=edgeBounds(e), origin=project(b.x,b.y), shape=wallProjection(e.type,e.rot,CATALOG[e.type].height,e.finish);
     const originY=origin.y+shape.top;
     return {x:origin.x+shape.left,y:originY,w:shape.width,h:shape.height,originY,spriteHeight:shape.height,view};
   }
@@ -328,6 +331,14 @@ function itemRect(e,record){
     // Shared world-space registration keeps the water and rims continuous for every bend.
     const origin=project(e.x,e.y),originY=origin.y-38.5;
     return {x:origin.x-36,y:originY,w:72,h:70,originY,spriteHeight:70,view};
+  }
+  if(Object.hasOwn(gardenDesigns,e.finish) && record?.image?.height){
+    // The small plinths fit a quarter tile. Give their silhouettes
+    // enough pixels to keep the glasswork and leaves legible at 1×.
+    const sh=e.subcell ? (e.type==='lamp'?45:23) : CATALOG[e.type].height*39;
+    const sw=sh*record.image.width/record.image.height;
+    const originY=center.y-sh+Math.min(w,h)*6;
+    return {x:center.x-sw/2,y:originY,w:sw,h:sh,originY,spriteHeight:sh,view};
   }
   const sw=(w+h)*HALF_W*(artSpec[e.type]?.width??1);
   const image=record?.image;
@@ -438,10 +449,10 @@ function drawAccentedTile(g,e){
 }
 const isSurface=item=>CATALOG[item.type]?.layer==='floor';
 function drawSurface(g,e){
-  if(floorFinishes.includes(e.type)){
+  if(floorFinishes.includes(e.finish||e.type)){
     const p=project(e.x,e.y);
     g.save();g.transform(HALF_W/48,HALF_H/48,-HALF_W/48,HALF_H/48,p.x,p.y);
-    g.drawImage(floorTexture(e.type,e.rot),0,0);g.restore();return;
+    g.drawImage(floorTexture(e.finish||e.type,e.rot),0,0);g.restore();return;
   }
   if(e.type!=='path'){drawAccentedTile(g,e);return;}
   const turn=positiveRotation(e.rot);
@@ -477,13 +488,16 @@ function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=
   g.save();g.transform(sign,sign*view.shear,0,1,rect.x+origin.x,rect.originY+origin.y);
   g.drawImage(record.image,0,0,w,spriteHeight);
   if(isEdgeWall(e) && life && e.type==='wallTank' && e.fish?.length){
-    const shape=wallProjection(e.type,e.rot,CATALOG[e.type].height);
+    const shape=wallProjection(e.type,e.rot,CATALOG[e.type].height,e.finish);
     g.save();g.transform(...shape.matrix);g.drawImage(wallFaceTexture(worldItem,t/1000),0,0);g.restore();
   }else if(!isEdgeWall(e) && (e.type==='wall'||e.type==='wallTile'))drawWallFitting(g,e,rect);
   if(life&&isJoint(e.type))drawJointFish(g,worldItem,items,seconds,turn);
   else if(life&&e.type==='large')drawDeepReefLife(g,e,t);
   else if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
-  if(life&&e.type==='lamp')glow(g,w/2,spriteHeight*.23,18,19,'rgba(255,222,149,.38)');
+  if(life&&e.type==='lamp'){
+    const radius=e.finish?15+2*Math.sin(t*.002+e.x-e.y):18;
+    glow(g,w/2,spriteHeight*.23,radius,radius+1,e.finish==='medusa'?'rgba(114,251,255,.42)':'rgba(255,222,149,.38)');
+  }
   g.restore();
 }
 // Wall-mounted brass sconces, wave panels and whale pennants follow the wall's transform.
@@ -554,17 +568,17 @@ function fetchArt() {
       }
       return records.get(key);
     },
-    get(type,rot,doorStyle,mask=0,edge){
-      const key=equipmentArtKey(type,rot,doorStyle,edge)+(mask?'-ports-'+mask:'');
+    get(type,rot,doorStyle,mask=0,edge,finish){
+      const key=equipmentArtKey(type,rot,doorStyle,edge,finish)+(mask?'-ports-'+mask:'');
       if(!records.has(key)){
         const record={};records.set(key,record);
-        record.image=generatedSprite(type,rot,doorStyle,mask,edge);
+        record.image=generatedSprite(type,rot,doorStyle,mask,edge,finish);
         if(record.image){
           measure(record,key);
         }else{
           record.image=new Image();
           record.image.onload=()=>measure(record,key);
-          record.image.src=equipmentAsset(type,rot,doorStyle,edge);
+          record.image.src=equipmentAsset(type,rot,doorStyle,edge,finish);
         }
       }
       return records.get(key);
@@ -694,7 +708,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(isSurface(item))return null;
     const ports=jointMask(items,worldItem);
     const mask=((ports<<cameraTurn)|(ports>>(4-cameraTurn)))&15;
-    return assets.get(item.type,item.rot,item.doorStyle,mask,isEdgeWall(item));
+    return assets.get(item.type,item.rot,item.doorStyle,mask,isEdgeWall(item),item.finish);
   }
   function previewLayout(state,view){
     const d=view.draft,staged=view.batchDrafts||[];
@@ -739,7 +753,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       if(!overlap(visible,rr))continue;
       const pt=project(size.x+size.w/2,size.y+size.h/2);
       if(tankTypes.has(item.type))glow(g,pt.x,pt.y+11,(size.w+size.h)*16,(size.w+size.h)*6,'rgba(113,223,238,.41)');
-      if(item.type==='lamp')glow(g,pt.x,pt.y,38,17,'rgba(255,218,133,.74)');
+      if(item.type==='lamp')glow(g,pt.x,pt.y,38,17,item.finish==='medusa'?'rgba(94,242,255,.56)':'rgba(255,218,133,.74)');
       if(!openVenues.has(item.type)){
         g.save();g.translate(5,3);poly(g,floorPoly(size.x+.035,size.y+.035,Math.max(.03,size.w-.07),Math.max(.03,size.h-.07)),'rgba(43,58,69,.23)');g.restore();
       }
@@ -771,7 +785,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       const {x,y}=viewPoint(shu.position.x,shu.position.y,lot,cameraTurn),pt=project(x,y);
       const delta=viewPoint(shu.dx,shu.dy,zero,cameraTurn);
       const image=shuSprite(shu,delta.x-delta.y,delta.x+delta.y);
-      const rect={x:pt.x-20,y:pt.y-35,w:40,h:37};
+      const rect={x:pt.x-23,y:pt.y-36,w:46,h:46};
       if(overlap(rect,visible)){
         flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
         entries.push({shu:true,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});

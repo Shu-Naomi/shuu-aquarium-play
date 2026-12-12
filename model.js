@@ -1,4 +1,5 @@
 import { SPECIES } from './species-catalog.js';
+import { acceptsFinish } from './finishes.js';
 // The floor, placement geometry, solid cells, visitor access points and drawing height
 // are independent. All cameras and visitors use these world coordinates.
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
@@ -485,6 +486,12 @@ export function createSampleGame() {
   for (const [x,y] of [[3,9],[4,9],[7,9],[8,9],[9,9],[10,7],[10,8]]) place('floor', x, y);
   // Append the desk so all original sample equipment keeps its ID.
   place('counter', 11, 2);
+  // Decorate only a freshly created sample. Players' saved designs are never reset.
+  for(const e of state.items){
+    if(e.type==='plant')e.finish=e.x===5?'bloom':e.x===9?'palm':'coral';
+    if(e.type==='lamp')e.finish=e.x===10?'beacon':'medusa';
+    if(e.type==='floor')e.finish=e.x===8?'floorCompass':'floorWave';
+  }
   return state;
 }
 
@@ -573,6 +580,10 @@ function candidate(state, draft) {
   const item = src ? { ...src, x: draft.x, y: draft.y, rot: quarterTurn(draft.rot ?? src.rot) }
     : defaultItem('eq-' + state.nextId, type, draft.x, draft.y, quarterTurn(draft.rot || 0), draft.doorStyle);
   if (isEdgeType(type)) item.edge = true;
+  if (!src && draft.finish) {
+    if (!acceptsFinish(item,draft.finish)) return { error: 'この設備には使えないデザインだよ。' };
+    item.finish=draft.finish;
+  }
   if (compact) item.subcell = true;
   if (!src && isCreator(state)) item.purchasePrice = 0;
   if (item.type === 'door') delete item.legacyInward;
@@ -583,7 +594,8 @@ function candidate(state, draft) {
     const insertPrice = src ? src.purchasePrice : buildCost(state, draft).cost;
     Object.assign(item, { id: mount.id, x: mount.x, y: mount.y, rot: mount.rot,
       purchasePrice: wallPrice + insertPrice,
-      wallBase: { level: mount.level, durability: mount.durability, purchasePrice: wallPrice } });
+      wallBase: { level: mount.level, durability: mount.durability, purchasePrice: wallPrice,
+        ...(mount.finish?{finish:mount.finish}:{}) } });
     delete item.insertOnly;
     return { items: [...items.filter(e => e !== mount), item], src, item, mount };
   }
@@ -943,6 +955,8 @@ function decodeSave(raw, slot) {
   initializeStaffPeople(state);
   if (!isCreator(state)) bindDifficulty(state, state.difficulty);
   for (const item of [...state.items, ...state.stock]) {
+    if (item.finish !== undefined && !acceptsFinish(item,item.finish)) delete item.finish;
+    if (item.wallBase?.finish && !acceptsFinish({type:'wallTile'},item.wallBase.finish)) delete item.wallBase.finish;
     if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
     if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }

@@ -60,14 +60,16 @@ export function residentShu(state, now) {
   if (state.mode === 'creator' || state.advisor?.joined !== true) return null;
   let dog = residents.get(state);
   if (!dog) {
-    dog = {version: -1, last: now, dx: .5, dy: 0, gait: 0, steps: 0};
+    dog = {version: -1, last: now, dx: .5, dy: 0, gait: 0, steps: 0, activeSeconds: 0};
     residents.set(state, dog);
   }
   if (dog.version !== state.layoutVersion) refreshLayout(state, dog);
   const dt = Math.min(.08, Math.max(0, (now - dog.last) / 1000));
   dog.last = now;
   if (!dog.position) return null;
-  if (!state.speed || !dog.canRoam) return dog;
+  dog.paused=!state.speed;
+  if (!dog.paused) dog.activeSeconds=(dog.activeSeconds??0)+dt;
+  if (dog.paused || !dog.canRoam) return dog;
   if (dog.rest > 0) {
     dog.moving = false;
     dog.rest -= dt;

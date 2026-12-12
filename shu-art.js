@@ -1,3 +1,37 @@
+import { SHU_MAP_CELL, shuMapPath } from './shu-sheets.js';
+import { mapDogPose } from './walk-shu.js';
+
+// A native 46px overhead cel uses the same rig, paw positions and animation
+// clock as the ground camera. No per-frame pixel reads or full-atlas copies.
+const mapImages=new WeakMap();
+let mapSheet;
+export function shuSprite(dog, screenRight=1, towardCamera=1) {
+  if (!mapSheet) {
+    mapSheet=new Image();
+    mapSheet.src=new URL(shuMapPath,import.meta.url).href;
+  }
+  const {direction,index}=mapDogPose(dog,screenRight,towardCamera);
+  const size=SHU_MAP_CELL;
+  if (mapSheet.naturalWidth!==8*size || mapSheet.naturalHeight!==28*size)
+    return loadingSprite(dog,screenRight,towardCamera);
+  let frame=mapImages.get(dog);
+  if (!frame) {
+    const image=document.createElement('canvas');
+    image.width=image.height=size;
+    frame={image,cel:-1};
+    mapImages.set(dog,frame);
+  }
+  const cel=index*8+direction;
+  if (frame.cel!==cel) {
+    const ctx=frame.image.getContext('2d');
+    ctx.clearRect(0,0,size,size);
+    ctx.drawImage(mapSheet,direction*size,index*size,size,size,0,0,size,size);
+    frame.cel=cel;
+  }
+  return frame.image;
+}
+
+// Hand-inked fallbacks while a sheet is loading or unavailable offline.
 // Each frame is painted on an integer pixel grid. The cream cheeks, eyebrows,
 // chest, inside legs and underside of the curled tail are the Shiba's urajiro.
 const palette = {
@@ -163,13 +197,13 @@ export function shuFrame(dog, screenRight, towardCamera) {
     depth < sideways*.414 ? 'side' : towardCamera<0?'away':'near';
   const walking=dog.canRoam && dog.rest<=0 && !!dog.moving;
   const phase=walking ? Math.floor(dog.gait*13)%8 : 0;
-  const clock=dog.last*.001;
+  const clock=dog.activeSeconds ?? dog.last*.001;
   const blink=!walking && clock%3.8>3.60;
   const wag=walking ? (phase<4?0:1) : clock%4.5<1.8 ? Math.round(Math.sin(clock*9)) : 0;
   return {direction, flip:screenRight<0 && direction!=='front' && direction!=='back', walking, phase, blink, wag};
 }
 
-export function shuSprite(dog, screenRight=1, towardCamera=1) {
+function loadingSprite(dog, screenRight, towardCamera) {
   const {direction,flip,walking,phase,blink,wag}=shuFrame(dog,screenRight,towardCamera);
   const id=[direction,flip,walking,phase,blink,wag].join('/');
   if(cache.has(id))return cache.get(id);
