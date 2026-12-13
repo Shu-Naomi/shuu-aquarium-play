@@ -8,7 +8,7 @@ import { recordCommercialSale, recordDirectorAdmission } from './commercial-ledg
 import { facilityStaff } from './staff-assignments.js';
 import { staffAtPost } from './staff-work.js';
 import { staffStationReachable, stationPose } from './staff-stations.js';
-import { KITCHEN_RECIPES, kitchenOffer, kitchenGrade, finishKitchenOrder, resetKitchenCombo, validKitchenOrder } from './kitchen.js';
+import { KITCHEN_RECIPES, kitchenOffer, kitchenCapacity, sameDish, readyDishes, plateKey, plateKitchenDish, kitchenGrade, finishKitchenOrder, resetKitchenCombo, validKitchenOrder } from './kitchen.js';
 
 import { SERVICE_GRADES, newReceptionTotals, recordReceptionPayout, serviceGrade, servicePayout, validReceiptBonus, markServiceAction, finishServiceScore, serviceSummary, closeServiceScore,
   validShiftScore, validServiceRecords } from './service-performance.js';
@@ -22,7 +22,7 @@ const whole = n => Number.isSafeInteger(n) && n>=0;
 const shiftItem = state => state.items.find(item => item.id === state.directorShift?.facilityId);
 const matches = (shift,item) => !!shift && !!item && shift.facilityId === item.id && shift.pose === stationPose(item);
 export const directorAt = (state,item) => matches(state.directorShift,item);
-export const reservedStock = (state,item) => directorAt(state,item) ? state.directorShift.orders.length : 0;
+export const reservedStock = (state,item) => directorAt(state,item) ? state.directorShift.orders.length+(state.directorShift.held?.length??0)+(state.directorShift.surplus?.length??0) : 0;
 
 // v0.4.25 could save a running shift at any management speed.
 export function restoreDirectorClock(state) {
@@ -123,8 +123,9 @@ export function queueDirectorGuest(state,item,v) {
     const settings=commerceSettings(item), reserve=employeeOrder?.facilityId===item.id?1:0;
     if (item.type==='shop') offer=shopOffer(state,item,v,employeeOrder);
     else {
-      if (settings.stock <= shift.orders.length+reserve) return false;
       offer=kitchenOffer(state,item,v,shift.orders);
+      const kept=shift.held?.some(d=>sameDish(d,{recipeId:offer.id,visitorId:v.id}));
+      if (!kept && settings.stock <= reservedStock(state,item)+reserve) return false;
     }
     if (!offer || (offer.cost>offer.price && state.cash<offer.cost-offer.price)) return false;
   }
@@ -136,20 +137,40 @@ export function queueDirectorGuest(state,item,v) {
     name:offer.name,price:offer.price,cost:offer.cost,startedAt:state.minute,
     ...(item.type==='restaurant'?{}:{stage:item.type==='counter'?'issue':'pick'}),
     eligibleAt:state.minute+(item.type==='restaurant'?5:2),expiresAt:state.minute+patience});
+  assignKeptMeals(shift);
   v.thought=offer.name+'をお願い！';
   return true;
+}
+
+// A completed plate can outlive its original visitor. It continues to reserve
+// exactly one portion until collected by a matching ticket or written off.
+function assignKeptMeals(shift){
+  if(!shift.held?.length)return;
+  for(const order of shift.orders){
+    if(order.kitchen)continue;
+    const i=shift.held.findIndex(d=>sameDish(order,d));
+    if(i<0)continue;
+    const [dish]=shift.held.splice(i,1);
+    order.kitchen=dish.kitchen;
+    order.mistakes=Math.max(order.mistakes??0,dish.mistakes??0);
+  }
 }
 
 function unlinkOrder(shift,order) {
   shift.orders.splice(shift.orders.indexOf(order),1);
 }
 
-function cancelOrder(state,shift,item,order) {
+function cancelOrder(state,shift,item,order,keep=false) {
   unlinkOrder(shift,order);
   const v=state.visitors.find(guest=>guest.id===order.visitorId);
   if (v) {
     if (shift.type==='counter') v.directorSelfPay=true;
     else if (!v.directorDeclined?.includes(shift.type)) (v.directorDeclined??=[]).push(shift.type);
+  }
+  if(keep && order.kitchen?.phase==='stock'){
+    order.kitchen.plateId??=order.id;
+    (shift.held??=[]).push(order);
+    return;
   }
   // A walkaway still in line has no transaction and does not break the run.
   if (order.kitchen || order.mistakes || ['scan','hand'].includes(order.stage)) {
@@ -158,6 +179,10 @@ function cancelOrder(state,shift,item,order) {
     finishServiceScore(shift,'waste');
   }
   if (!order.kitchen) return;
+  chargeWaste(state,shift,item,order);
+}
+
+function chargeWaste(state,shift,item,order){
   // Moving/selling a facility ends its shift before inventory leaves the floor.
   const store=item??state.stock.find(e=>e.id===shift.facilityId);
   if (store) {
@@ -174,6 +199,7 @@ export function endDirectorShift(state,endReason) {
   if (!shift) return '';
   const item=shiftItem(state);
   for (const order of [...shift.orders]) cancelOrder(state,shift,item,order);
+  for(const dish of [...(shift.held??[]),...(shift.surplus??[])])chargeWaste(state,shift,item,dish);
   if (shift.type==='restaurant') resetKitchenCombo(item);
   state.speed = state.bankrupt ? 0 : (shift.previousSpeed ?? state.speed);
   closeServiceScore(state,endReason);
@@ -188,8 +214,9 @@ export function maintainDirectorShift(state,{finishReception=true}={}) {
   if (!matches(shift,item) || shiftProblem(state,item)) { endDirectorShift(state); return; }
   for (const order of [...shift.orders]) {
     const guest=state.visitors.find(v=>v.id===order.visitorId);
-    if (state.minute>=order.expiresAt || !guestAtFacility(state,item,guest)) cancelOrder(state,shift,item,order);
+    if (state.minute>=order.expiresAt || !guestAtFacility(state,item,guest)) cancelOrder(state,shift,item,order,true);
   }
+  assignKeptMeals(shift);
   if (finishReception && shift.type==='counter' && !shift.orders.length &&
       !state.visitors.some(v=>v.phase==='reception' && v.receptionId===item.id) &&
       !hasFutureReceptionArrivals(state)) {
@@ -260,10 +287,82 @@ export function directorSummary(state,item,order=null) {
   return {...summary,projectedMultiplier:grade?servicePayout(state.directorShift,order.price,grade.grade).multiplier:null};
 }
 
+export function clearHeldPlates(state){
+  const shift=state.directorShift,item=shiftItem(state);
+  if(shift?.type!=='restaurant'||!item||!shift.held?.length)return '保管中の料理はないよ';
+  assignKeptMeals(shift);
+  for(const dish of shift.held.splice(0))chargeWaste(state,shift,item,dish);
+  return '';
+}
+
+export function kitchenRecipient(state,plateId){
+  const shift=state.directorShift;
+  if(shift?.type!=='restaurant')return null;
+  const dish=readyDishes(shift).find(o=>plateKey(o)===plateId);
+  if(!dish)return null;
+  const item=shiftItem(state);
+  // Array order breaks ties when a group arrives in the same simulated minute.
+  return shift.orders.filter(o=>sameDish(o,dish) && state.minute<o.expiresAt &&
+    guestAtFacility(state,item,state.visitors.find(v=>v.id===o.visitorId)))
+    .sort((a,b)=>a.startedAt-b.startedAt)[0]??null;
+}
+
+// A finishing tap and its sale form one UI action. Keep stock support for
+// saved plates and failed payments. Never retry a stale finishing tap.
+export function finishKitchenStep(state,item,order,choice){
+  if(state.speed===0 || !order || order.kitchen?.phase!=='finish')
+    return {error:'盛り付け中の料理を選んでね。'};
+  maintainDirectorShift(state);
+  const error=plateKitchenDish(state,item,order,choice);
+  if(error || order.kitchen.phase!=='stock')return {error};
+  const key=plateKey(order),recipient=kitchenRecipient(state,key);
+  if(!recipient)return {error:'この料理は保管中。同じ注文を待とう。'};
+  const failure=serveReadyDish(state,key);
+  return failure?{error:failure}:{error:'',recipient};
+}
+
+export function serveReadyDish(state,plateId){
+  if(!state.directorShift || state.speed===0)return '再開してから提供しよう';
+  maintainDirectorShift(state);
+  const target=kitchenRecipient(state,plateId);
+  if(!target)return '該当する注文なし。料理は提供台で保管中';
+  const shift=state.directorShift, source=readyDishes(shift).find(o=>plateKey(o)===plateId);
+  if(source===target)return completeDirectorOrder(state,target,'manual');
+  // Only the cooking job follows the plate. The customer, price, timer and
+  // position in line stay on the ticket. Keep any second job in progress.
+  const previous=target.kitchen, mistakes=target.mistakes;
+  target.kitchen=source.kitchen;
+  target.mistakes=source.mistakes??0;
+  const error=completeDirectorOrder(state,target,'manual');
+  if(error){
+    if(previous)target.kitchen=previous;else delete target.kitchen;
+    if(mistakes!==undefined)target.mistakes=mistakes;else delete target.mistakes;
+    return error;
+  }
+  const held=shift.held?.indexOf(source)??-1;
+  if(previous){
+    if(previous.phase==='stock')previous.plateId??=target.id;
+    source.kitchen=previous;
+    source.mistakes=mistakes??0;
+  }else{
+    delete source.kitchen;
+    delete source.mistakes;
+  }
+  if(held>=0 && previous?.phase!=='stock'){
+    shift.held.splice(held,1);
+    // All compatible guests already had food cooking when this guest left.
+    // Any surplus started portion still owes its ingredient cost at close.
+    if(previous)(shift.surplus??=[]).push(source);
+  }
+  assignKeptMeals(shift);
+  return '';
+}
+
 export function settleDirectorOrder(state,id,mode) {
   const order=directorOrders(state).find(entry=>entry.id===id);
   if (!order || !['manual','skip'].includes(mode)) return 'この注文は終了しているよ。';
   if (mode==='manual' && state.directorShift.type!=='restaurant') return '商品か入場券を用意して、お客さんに手渡してね。';
+  if(mode==='manual')return serveReadyDish(state,plateKey(order));
   return completeDirectorOrder(state,order,mode);
 }
 
@@ -341,8 +440,23 @@ export function validDirectorService(state) {
       const recipe=KITCHEN_RECIPES[o.recipeId];
       if (!recipe || o.cost!==recipe.cost || o.price>Math.round(MAX_COMMERCE_PRICE*recipe.price/PRODUCTS.restaurant.price)) return false;
     }
-    if (shift.type==='restaurant' ? !validKitchenOrder(o,state.minute) : o.kitchen!==undefined) return false;
+    if (shift.type==='restaurant' ? !validKitchenOrder(o,state.minute,shift.startedAt) : o.kitchen!==undefined) return false;
     ids.add(o.visitorId);
+  }
+  for(const key of ['held','surplus']){
+    if(shift[key]===undefined)continue;
+    if(shift.type!=='restaurant'||!Array.isArray(shift[key])||shift[key].length>50)return false;
+    for(const dish of shift[key]){
+      if(!dish || !whole(dish.visitorId) || dish.facilityId!==shift.facilityId ||
+        dish.id!==shift.facilityId+'/'+dish.visitorId || !whole(dish.startedAt) || dish.startedAt>state.minute ||
+        !dish.kitchen || (dish.kitchen.phase==='stock')!==(key==='held') ||
+        !validKitchenOrder(dish,state.minute,shift.startedAt))return false;
+    }
+  }
+  if(shift.type==='restaurant'){
+    const plates=readyDishes(shift),item=shiftItem(state);
+    if(new Set(plates.map(plateKey)).size!==plates.length || (item && (plates.length>Math.max(Math.min(4,1+item.level),kitchenCapacity(item).stock)
+      || reservedStock(state,item)>commerceSettings(item).stock)))return false;
   }
   const r=shift.lastResult;
   return r===undefined || (!!r && ['manual','skip','waste'].includes(r.mode) && typeof r.name==='string' &&

@@ -1,13 +1,14 @@
-import { drawServiceVisitor } from './director-art.js';
-import { availableRecipes, KITCHEN_RECIPES, kitchenProgress } from './kitchen.js';
+import { foodTile, grillIndex, pantryFood, garnishFood } from './kitchen-food.js';
+import { availableRecipes, kitchenSpace, kitchenCapacity, sameDish, readyDishes, plateKey, kitchenRequest, KITCHEN_RECIPES, kitchenProgress } from './kitchen.js';
+import { drawPlate } from './kitchen-plates.js';
 import { drawKitchenIcon } from './kitchen-art.js';
 
 // Rectangles and all pixels share the bitmap's logical coordinates. UI hit targets scale with the drawing.
-export const KITCHEN_SIZE = Object.freeze({width:520, height:184});
+export const KITCHEN_SIZE = Object.freeze({width:520, height:172});
 export const KITCHEN_SPOTS = [
-  ['pantry',3,4,103,174,'食材棚'], ['stove',110,27,88,69,'コンロ'], ['fryer',199,32,82,64,'フライヤー'],
-  ['drink',282,8,70,88,'ドリンク機'], ['grill',110,98,135,82,'グリル'], ['prep',247,99,105,81,'盛り付け台'],
-  ['stock',354,102,163,78,'できたての料理'], ['pass',354,5,163,94,'お渡し口']
+  ['pantry',0,125,432,47,'食材'],['grill',0,0,168,63,'フライパン'],['fryer',286,0,146,63,'フライヤー'],
+  ['stove',0,63,168,62,'鍋'],['drink',286,63,146,62,'ドリンク機'],
+  ['prep',168,0,118,125,'盛り付け台'],['stock',432,17,88,154,'お届け記録・保管皿']
 ].map(([id,x,y,w,h,label])=>Object.freeze({id,x,y,w,h,label}));
 const spots = Object.fromEntries(KITCHEN_SPOTS.map(s=>[s.id,s]));
 const P = {ink:'#202c38', darkest:'#1b2530', navy:'#34465a', blue:'#4b6371', metal:'#70868c', silver:'#9aaead',
@@ -33,9 +34,6 @@ function corner(g,x,y,w,h,color) {
 function letters(g,text,x,y,color=P.cream,size=9,align='center') {
   g.font=`bold ${size}px sans-serif`;g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;g.fillText(text,x,y);
 }
-function plaque(g,text,x,y,w) {
-  bevel(g,x,y,w,12,P.deepTeal,P.gold,P.darkest);letters(g,text,x+w/2,y+6.4,P.white,9);
-}
 function sprite(g,id,x,y,phase='stock') {
   g.save();g.translate(Math.round(x)-16,Math.round(y)-12);drawKitchenIcon(g,id,phase);g.restore();
 }
@@ -53,199 +51,8 @@ function steel(g,x,y,w,h) {
   rect(g,x+3,y+2,w-6,2,P.silver);rect(g,x+4,y+h-4,w-8,1,P.blue);
   for(let i=0;i<w-8;i+=13)rect(g,x+5+i,y+4,Math.min(9,w-6-i),1,P.silver);
 }
-function gearFront(g,x,y,w,h,label) {
-  steel(g,x,y,w,h);rect(g,x+1,y+5,w-2,h-6,P.blue);rect(g,x+2,y+6,w-4,1,P.silver);
-  if(label)plaque(g,label,x+4,y+8,Math.min(w-22,57));
-  const n=w>=80?3:2;
-  for(let i=0;i<n;i++){const k=x+w-8-i*7;oval(g,k,y+9,2,2,P.navy);rect(g,k,y+7,1,2,P.light);}
-  for(let j=0;j<Math.floor((w-12)/5);j++)rect(g,x+5+j*5,y+h-5,3,1,P.ink);
-}
-function tileWall(g) {
-  rect(g,0,0,520,184,P.darkest);
-  for(let y=0;y<107;y+=12)for(let x=-16+(y%24?16:0);x<520;x+=32) {
-    const tone=['#507c7d','#588181','#628782','#4b797c'][Math.abs(x*3+y)%7%4];
-    rect(g,x+1,y+1,31,11,tone);rect(g,x+2,y+2,28,1,'#759690');rect(g,x+2,y+11,29,1,'#44686b');
-  }
-  for(let y=112;y<184;y+=9)for(let x=-11+(y%2?10:0);x<520;x+=21){rect(g,x,y,20,8,P.blue);rect(g,x+1,y,18,1,P.metal);}
-}
-function pantryFrame(g) {
-  rect(g,1,2,106,180,P.darkest);timber(g,3,4,101,175);rect(g,7,9,93,161,P.darkWood);
-  rect(g,8,9,91,157,'#4f4540');rect(g,9,10,88,156,'#604d40');
-  for(let x=10;x<98;x+=13){rect(g,x,12,1,150,'#735b45');rect(g,x+1,13,1,146,'#554337');}
-  for(let row=0;row<4;row++) {
-    const y=41+row*36;
-    rect(g,6,y,95,7,P.darkWood);timber(g,6,y,95,4);rect(g,7,y+1,93,1,P.honey);
-    rect(g,8,y+5,91,2,P.ink);
-  }
-  timber(g,3,4,4,165);timber(g,100,4,5,165);timber(g,1,3,105,5);
-  timber(g,2,162,104,18);plaque(g,'食材棚',27,165,51);
-  for(const x of [10,96]){rect(g,x,167,2,2,P.gold);rect(g,x,174,2,2,P.darkWood);}
-}
-function hood(g) {
-  steel(g,136,0,30,15);steel(g,238,0,27,15);
-  for(let y=2;y<14;y+=4){rect(g,137,y,28,1,P.blue);rect(g,239,y,25,1,P.blue);}
-  for(let y=0;y<13;y++){const lip=Math.floor(y*.9);rect(g,119-lip,7+y,152+lip*2,1,y<3?P.silver:y<7?P.metal:P.blue);}
-  rect(g,106,20,179,7,P.navy);rect(g,106,20,179,2,P.light);rect(g,108,25,175,2,P.ink);
-  for(let x=122;x<277;x+=5)rect(g,x,23,3,2,P.metal);
-  for(const x of [117,263]){rect(g,x,27,11,2,P.brass);rect(g,x+1,27,8,1,P.cream);}
-  rect(g,182,29,2,9,P.ink);oval(g,183,39,3,3,P.metal);rect(g,189,28,2,7,P.copper);rect(g,187,35,5,4,P.silver);
-}
-function range(g) {
-  steel(g,109,77,90,10);gearFront(g,109,83,90,17);plaque(g,'コンロ',111,86,44);
-  steel(g,112,56,84,25);rect(g,117,59,75,17,P.ink);rect(g,121,62,66,11,P.navy);
-  for(const x of [130,171]) {
-    oval(g,x,68,15,5,P.metal);oval(g,x,68,11,4,P.darkest);oval(g,x,68,7,2,P.blue);
-    for(const k of [-11,10]){rect(g,x+k,62,2,12,P.navy);rect(g,x+k,63,1,3,P.silver);}
-    rect(g,x-16,68,32,2,P.navy);
-  }
-  // A blue enamel stockpot and copper lid rest on the back burner when no ticket is cooking.
-  oval(g,151,64,20,4,P.darkest);rect(g,131,45,40,17,P.deepTeal);rect(g,133,45,36,17,'#598b8b');
-  rect(g,136,47,4,12,'#92b9a7');rect(g,162,47,6,14,P.teal);oval(g,151,61,19,4,P.teal);
-  rect(g,125,47,8,5,P.navy);rect(g,170,47,8,5,P.navy);rect(g,126,47,7,1,P.light);rect(g,171,47,6,1,P.light);
-  oval(g,151,45,21,5,P.navy);oval(g,151,44,19,4,P.silver);oval(g,151,43,15,3,P.light);
-  rect(g,148,39,8,4,P.navy);rect(g,149,39,6,1,P.cream);
-}
-function fryer(g) {
-  steel(g,199,55,81,40);gearFront(g,200,79,80,21);plaque(g,'フライヤー',202,85,61);
-  for(const x of [204,241]){
-    bevel(g,x,56,33,22,P.darkest,P.light,P.blue);bevel(g,x+2,58,29,17,'#a87b39',P.navy,P.gold);
-    for(let j=0;j<21;j+=5)rect(g,x+5+j,59,1,13,P.honey);
-    for(let j=0;j<10;j+=4)rect(g,x+4,61+j,24,1,P.brass);
-    rect(g,x+12,45,2,15,P.light);rect(g,x+16,45,2,15,P.silver);bevel(g,x+11,34,8,15,P.rust,P.wood,P.ink);
-  }
-  steel(g,200,48,80,6);rect(g,203,49,11,3,'#495958');rect(g,206,50,3,1,P.lime);rect(g,217,49,2,2,P.coral);
-}
-function dispenser(g) {
-  rect(g,285,85,65,11,P.ink);bevel(g,289,13,58,76,P.deepTeal,P.silver,P.darkest);
-  bevel(g,291,15,54,23,P.teal,P.light,P.navy);rect(g,295,19,31,15,'#65aba8');rect(g,297,21,25,2,'#a8d3b7');
-  for(let i=0;i<6;i++)rect(g,297+i*4,30-Math.round(Math.sin(i)*2),4,2,'#447d95');
-  oval(g,334,25,6,7,P.brass);oval(g,334,24,4,5,P.cream);rect(g,333,22,2,4,P.blue);
-  bevel(g,293,40,50,35,P.navy,P.ink,P.metal);rect(g,294,42,2,31,P.blue);
-  for(const x of [305,328]) {
-    rect(g,x-4,40,8,6,P.silver);rect(g,x-2,46,4,6,P.darkest);rect(g,x+3,45,2,10,P.metal);
-    rect(g,x+3,52,5,3,P.light);
-  }
-  steel(g,287,77,61,7);for(let x=292;x<344;x+=4)rect(g,x,79,2,2,P.navy);
-  plaque(g,'ドリンク機',287,86,61);
-}
-function grill(g) {
-  const x=110,y=100;steel(g,x,y,135,42);bevel(g,x+4,y+3,127,36,P.navy,P.ink,P.silver);
-  for(let i=0;i<121;i+=5){rect(g,x+7+i,y+5,2,31,'#48535a');rect(g,x+7+i,y+6,1,29,'#657077');}
-  rect(g,x+4,y+36,127,2,P.ink);rect(g,x+5,y+38,125,1,P.blue);
-  gearFront(g,x,141,135,38,'グリル');
-  for(let i=0;i<3;i++) {const k=190+i*16;oval(g,k,158,5,5,P.ink);oval(g,k,157,4,4,P.metal);rect(g,k,154,2,4,P.white);}
-  rect(g,118,168,53,2,P.darkest);rect(g,119,168,50,1,P.silver);
-}
-function prep(g) {
-  timber(g,247,100,106,77);bevel(g,248,99,104,39,P.light,P.white,P.darkWood);
-  timber(g,251,102,98,32);bevel(g,254,103,88,26,'#cca673','#e4c397',P.oak);
-  for(const [x,y,w] of [[262,110,16],[286,106,20],[312,119,13],[264,122,13],[296,124,12]])rect(g,x,y,w,1,'#b78a60');
-  rect(g,343,108,4,17,P.navy);rect(g,342,102,5,9,P.silver);rect(g,341,102,2,10,P.white);
-  timber(g,248,136,103,41);rect(g,248,138,102,2,P.darkWood);plaque(g,'盛り付け台',252,142,61);
-  bevel(g,252,158,96,16,P.oak,P.honey,P.darkWood);rect(g,286,161,27,3,P.darkWood);rect(g,288,161,22,1,P.brass);
-  for(let x=320;x<347;x+=8){rect(g,x,141,5,13,P.cream);rect(g,x,143,5,2,P.coral);}
-}
-function passWindow(g) {
-  rect(g,354,4,164,99,P.ink);timber(g,356,6,160,87);bevel(g,361,11,149,69,P.darkest,P.honey,P.brass);
-  rect(g,364,13,143,63,'#537d83');rect(g,365,14,141,2,'#7eaaa3');
-  // Dining room beyond the hatch: stained glass water, warm booth seats and hanging lanterns.
-  for(let i=0;i<4;i++){
-    const x=370+i*34;bevel(g,x,18,29,26,'#679d9b','#aac3a7',P.deepTeal);
-    rect(g,x+2,21,25,3,'#81b6ab');rect(g,x+4,26+i%2*2,14,1,'#a0c9b7');rect(g,x+18,33-i,7,2,'#609496');
-    rect(g,x+4,38,2,4,P.teal);rect(g,x+7,36,2,6,P.teal);rect(g,x+8,39,4,3,P.teal);
-  }
-  rect(g,364,47,143,4,'#ac845e');rect(g,364,51,143,21,'#58797a');
-  for(const x of [379,466]) {rect(g,x,57,29,10,'#a5745c');rect(g,x+1,56,27,2,'#d2a579');rect(g,x-3,65,36,3,'#d3bc91');rect(g,x+11,68,4,7,P.darkWood);}
-  for(const x of [382,488]){rect(g,x,13,1,5,P.navy);oval(g,x,19,6,3,P.brass);rect(g,x-6,19,13,2,P.cream);}
-  timber(g,354,75,163,12);rect(g,355,75,161,2,P.cream);rect(g,355,85,161,3,P.darkWood);
-  timber(g,358,89,155,11);plaque(g,'お渡し口',400,88,70);
-  // Glass cloche with brass handle at the hatch.
-  oval(g,487,77,13,4,P.darkWood);oval(g,487,75,12,3,P.gold);
-  for(let i=0;i<8;i++){const w=Math.min(21,4+i*3);rect(g,487-Math.floor(w/2),66+i,w,1,i<4?P.cream:P.brass);}
-  rect(g,485,64,5,3,P.gold);rect(g,479,70,3,2,P.white);
-}
-function heatedShelf(g) {
-  timber(g,354,104,162,75);rect(g,357,106,156,45,P.ink);bevel(g,359,107,152,41,'#6b594c',P.gold,P.darkWood);
-  for(let x=361;x<509;x+=8){rect(g,x,113,1,25,'#785f4c');}
-  rect(g,360,109,149,2,P.cream);rect(g,360,112,149,2,P.brass);rect(g,360,139,149,7,P.silver);
-  for(const x of [370,406,442,478]){oval(g,x+9,138,11,3,P.blue);oval(g,x+9,137,10,2,P.light);}
-  rect(g,356,147,158,4,P.honey);timber(g,356,151,158,26);plaque(g,'できたて',359,156,58);
-  for(const x of [424,455,485]){bevel(g,x,155,25,16,P.oak,P.honey,P.darkWood);rect(g,x+8,158,9,2,P.ink);rect(g,x+9,158,7,1,P.gold);}
-}
-
-function aquariumGlass(g) {
-  // Behind the pickup window, blue water recedes into indigo above a planted reef.
-  for(let pane=0;pane<4;pane++){
-    const x=372+pane*34;
-    for(const [dy,h,c] of [[0,4,'#8fc7bb'],[4,6,'#70aeb0'],[10,5,'#659da6'],[15,7,'#51858e']]) rect(g,x,20+dy,25,h,c);
-    rect(g,x+1,21,17,1,'#b4d9c7');rect(g,x+14,25,9,1,'#8ebeb7');rect(g,x+2,27,9,1,'#87b7b2');
-    for(let j=0;j<3;j++) {const px=x+3+j*7,yy=36+(pane+j)%3;
-      rect(g,px,yy,2,41-yy,'#466f79');rect(g,px-1,yy+2,2,2,'#578779');rect(g,px+2,yy+1,2,2,'#5b9682');}
-    rect(g,x+21,33,2,1,'#c4d6be');rect(g,x+20,29,1,1,'#d4dfc4');
-    const fishX=x+7+(pane*5)%12,fishY=29+pane%3;
-    oval(g,fishX,fishY,4,2,'#446d80');rect(g,fishX+3,fishY,4,1,'#477381');rect(g,fishX+6,fishY-2,1,4,'#568893');
-    rect(g,fishX-2,fishY-1,4,1,pane%2?'#9ab9a0':'#a3b5a0');rect(g,fishX-2,fishY,1,1,P.navy);
-  }
-  for(const x of [379,466]) {
-    rect(g,x+2,58,25,1,'#bb8d68');rect(g,x+3,62,23,1,'#915e4a');
-    for(let k=6;k<29;k+=9)rect(g,x+k,58,1,6,'#a16e54');
-    rect(g,x+1,67,29,1,'#a68e71');rect(g,x+4,70,2,4,'#526668');
-    rect(g,x+16,62,4,3,'#aeccba');rect(g,x+17,60,1,3,'#9ca595');
-  }
-}
-function workshopDetails(g) {
-  aquariumGlass(g);
-  // Copper ticket rail on the pass, worn brass corner plates and a dish cloth on its lip.
-  rect(g,367,47,32,2,P.darkWood);rect(g,368,47,30,1,P.gold);
-  for(let i=0;i<3;i++){const x=370+i*9;rect(g,x,49,6,8+i%2,P.cream);rect(g,x+1,51,4,1,P.metal);rect(g,x+1,53,3,1,P.brass);}
-  for(const x of [357,508]) {rect(g,x,7,6,2,P.gold);rect(g,x,7,2,6,P.brass);rect(g,x+1,8,1,1,P.light);}
-  for(let i=0;i<6;i++){const x=369+i*3;rect(g,x,76,3,9+(i%2),i%2?'#a4b6a6':'#ccceaf');rect(g,x,81,3,2,i%2?'#528083':'#658f88');}
-  // Warm lamps put a pool of light over each plate on the shelf.
-  for(const x of [380,418,456,494]) {
-    rect(g,x-3,109,7,2,P.navy);rect(g,x-4,111,9,2,P.brass);rect(g,x-4,113,9,1,P.cream);
-    for(let j=0;j<4;j++){const yy=117+j*4;rect(g,x-3-j*2,yy,1,1,'#9f8059');rect(g,x+4+j*2,yy+1,1,1,'#9b7954');}
-  }
-  bevel(g,422,156,21,9,P.navy,P.metal,P.darkWood);rect(g,425,159,9,2,P.coral);rect(g,437,158,3,3,P.lime);
-  for(const wallX of [108,350]){rect(g,wallX,29,2,62,'#39555c');rect(g,wallX,35,1,37,'#9aa99a');rect(g,wallX-1,52,4,3,P.metal);}
-  for(let i=0;i<9;i++){const x=113+i*18;
-    rect(g,x,17,13,1,'#7e9698');rect(g,x+2,18,7,1,'#697f84');
-    if(i%2===0)rect(g,x+3,9,4,1,'#a5b6ad');}
-  // Pot fittings, lid rings and tiny specular edges delineate curved enamel.
-  rect(g,136,47,21,1,'#95b4a5');rect(g,136,50,2,6,'#c1cbbc');rect(g,140,54,2,3,'#85a99b');
-  rect(g,159,49,2,9,'#4c8584');rect(g,163,50,3,8,'#427274');rect(g,139,61,20,1,'#5f9083');
-  for(const x of [134,167]){rect(g,x,48,2,2,P.silver);rect(g,x,48,1,1,P.white);}
-  rect(g,138,44,10,1,P.white);rect(g,153,41,6,1,P.silver);rect(g,143,46,14,1,P.metal);
-  // Slotted skimmer and stirrer hang under the hood beside the pot.
-  rect(g,115,30,1,16,P.ink);rect(g,114,30,1,14,P.brass);oval(g,115,49,4,4,P.silver);
-  for(let i=0;i<3;i++)rect(g,113+i*2,48+i%2,1,2,P.blue);
-  for(const x of [216,253]){rect(g,x,35,3,11,'#755045');rect(g,x,36,1,5,'#c28f64');rect(g,x+1,43,2,1,P.darkWood);}
-  bevel(g,274,52,5,4,P.navy,P.light,P.blue);rect(g,276,53,1,2,P.fire);
-  // Engraved wave and dolphin mark on the drink carafe, with a polished pull lever below.
-  for(const [x,y,w] of [[303,23,7],[300,24,12],[298,25,13],[301,26,9],[306,27,3],[312,23,6],[316,21,3]])rect(g,x,y,w,1,'#376b7d');
-  rect(g,303,24,1,1,P.white);rect(g,327,42,5,2,P.cream);rect(g,309,51,2,4,'#c2b090');
-  for(const x of [292,340]){rect(g,x,42,2,30,'#789a9a');rect(g,x,45,1,9,'#b3c1b1');}
-  // Raised griddle bars cast short shadows onto the iron; the trough catches drippings.
-  for(let i=0;i<17;i++) {const x=117+i*7,y=109+(i*17)%21;
-    rect(g,x,y,2,1,'#8b7866');if(i%3===0)rect(g,x-1,y+1,1,1,'#655e56');}
-  rect(g,116,137,120,1,'#887765');for(const x of [120,199,232])rect(g,x,136,5,1,'#9a886e');
-  bevel(g,119,168,46,4,'#38474a',P.silver,P.navy);rect(g,125,169,24,1,P.ink);
-  for(let i=0;i<4;i++){rect(g,191+i*3,167,1,3,P.silver);rect(g,207+i*3,167,1,3,P.silver);}
-  // Joinery and handles ground the wooden workstations in the same fitted counter.
-  for(const x of [249,348,355,513]){rect(g,x,151,1,23,P.honey);rect(g,x+1,151,1,23,'#77503d');}
-  for(const x of [278,321,367,465]) {rect(g,x,173,12,1,'#a6764e');rect(g,x+4,174,13,1,'#926849');}
-}
-
-function paintRoom(g) {
-  tileWall(g);pantryFrame(g);hood(g);range(g);fryer(g);dispenser(g);grill(g);prep(g);passWindow(g);heatedShelf(g);workshopDetails(g);
-  rect(g,0,181,520,3,P.darkest);
-}
-
-function tin(g,x,y,style) {
-  const tint=[P.teal,P.copper,P.blue][style%3];
-  oval(g,x,y+3,7,2,P.ink);rect(g,x-7,y-8,14,12,tint);rect(g,x-5,y-7,2,10,P.silver);
-  rect(g,x-5,y-3,10,4,P.cream);rect(g,x-2,y-2,5,2,tint);oval(g,x,y-8,7,2,P.light);rect(g,x-5,y-9,9,1,P.metal);
-}
 function rawIngredient(g,id,x,y) {
+  if(pantryFood(g,id,x,y-2,38,26))return;
   // Each ingredient keeps its own wrapping or container on the shelf.
   if(id==='deep-blue-soda') {
     rect(g,x-6,y-7,13,16,P.navy);rect(g,x-5,y-6,11,14,'#548cad');
@@ -278,26 +85,6 @@ function rawIngredient(g,id,x,y) {
       for(let j=0;j<3;j++){rect(g,xx-4+j*3,yy-2+j%2,2,1,j%2?'#aa6859':'#e1a28a');}}
   } else {sprite(g,id,x,y,'waiting');}
 }
-function ingredientRack(g,item,selected,order,hits) {
-  const pantry=availableRecipes(item);
-  const labels={'aquarium-curry':'カレー鍋',hamburger:'パティ',fries:'ポテト','deep-blue-soda':'シロップ',hotdog:'ソーセージ',ramen:'生麺','paw-pancake':'生地'};
-  for(let i=0;i<8;i++) {
-    const x=8+(i%2)*45, y=9+Math.floor(i/2)*36, recipe=pantry[i];
-    if(!recipe){
-      // Supplies that are not yet on the menu are ordinary shelf dressing, with no input target.
-      if(i%3===0){for(let j=0;j<3;j++){oval(g,x+20,y+24-j*3,14,3,P.navy);oval(g,x+20,y+23-j*3,13,2,P.light);}}
-      else {tin(g,x+13,y+21,i);tin(g,x+29,y+23,i+1);}
-      continue;
-    }
-    const chosen=recipe.id===selected;
-    oval(g,x+22,y+25,17,3,P.darkest);
-    rawIngredient(g,recipe.id,x+23,y+13);
-    bevel(g,x+1,y+23,43,8,'#b18658',P.honey,P.darkWood);
-    rect(g,x+5,y+24,35,6,chosen?P.gold:'#cbb288');letters(g,labels[recipe.id],x+22,y+27.5,P.darkest,8);
-    if(chosen)corner(g,x+1,y,44,32,P.gold);
-    hits.push({action:'ingredient',value:recipe.id,order:order?.id??'',x,y,w:45,h:34,label:recipe.ingredient+'を取る'});
-  }
-}
 function wisp(g,x,y,t,smoke=false) {
   // The plume repeats from the food, travelling upwards through four actual animation cels.
   const col=smoke?'#797278':'#d6e1d4';
@@ -315,179 +102,543 @@ function bubbles(g,x,y,w,t,liquid) {
     else {rect(g,px,py,1,1,colors[0]);rect(g,px+3,py-1,1,1,colors[1]);}
   }
 }
-function protein(g,x,y,id,ratio,burnt,turned) {
-  const colors=id==='paw-pancake'?['#e9d5a1','#eab979','#d49858','#a9653c']:
-    ['#d48b78','#c16c56','#ad603d','#8d4b35'];
-  const cooked=colors[Math.min(3,Math.floor(ratio*4))];
-  const rx=id==='hotdog'?13:10,ry=id==='hotdog'?3:6;
-  oval(g,x+1,y+2,rx+1,ry,P.darkest);oval(g,x,y,rx,ry,burnt?'#332c30':P.rust);
-  oval(g,x,y-1,rx-1,ry-1,burnt?'#4a3935':cooked);
-  for(let i=-1;i<=1;i++){
-    const px=x+i*4;rect(g,px-1,y-2,2,2,burnt?P.darkest:ratio<.4?'#e99c83':'#8b533d');
-    rect(g,px,y,2,1,burnt?P.darkest:ratio<.6?'#e7a07b':'#734330');
-  }
-  if(turned && !burnt)rect(g,x-rx+3,y+1,7,1,P.gold);
-}
-function simmer(g,x,y,recipe,ratio,burnt,t) {
-  oval(g,x,y+4,15,3,P.ink);rect(g,x-13,y-6,27,10,P.teal);oval(g,x,y+3,13,3,P.teal);
-  rect(g,x-10,y-4,3,6,'#90ac9a');rect(g,x+8,y-4,3,6,P.deepTeal);
-  rect(g,x-17,y-6,5,3,P.navy);rect(g,x+13,y-6,5,3,P.navy);
-  oval(g,x,y-7,15,4,P.navy);oval(g,x,y-8,14,4,P.light);
-  const noodles=recipe.id==='ramen';oval(g,x,y-8,12,3,burnt?P.darkWood:noodles?'#c1a05e':ratio<.5?'#b16e3f':'#914b30');
-  for(let i=0;i<3;i++){rect(g,x-8+i*6,y-8+i%2,noodles?7:3,1,noodles?P.cream:'#eda64e');}
-  bubbles(g,x-10,y-7,20,t,'soup');wisp(g,x,y-10,t,burnt);
-}
-function cookPortion(g,station,x,y,order,p,t) {
-  const ratio=Math.max(0,Math.min(1,p.progress)), burnt=p.phase==='burnt';
-  if(station==='grill') {
-    protein(g,x,y,order.recipeId,ratio,burnt,order.kitchen?.turnedAt!==undefined);
-    if(ratio>.2 || burnt)wisp(g,x,y-5,t,burnt);
-    if(!burnt && t%5<2){rect(g,x-12,y+2,2,1,P.gold);rect(g,x+11,y,1,2,P.fire);}
-  } else if(station==='fryer') {
-    const c=burnt?P.darkWood:ratio<.45?'#dfc781':ratio<.8?P.gold:'#efa94d';
-    for(let i=0;i<5;i++){rect(g,x-10+i*4,y-4+i%2,3,8-i%3,P.brass);rect(g,x-10+i*4,y-4+i%2,2,7-i%3,c);}
-    bubbles(g,x-12,y+2,21,t,'oil');wisp(g,x,y-3,t,burnt);
-  } else if(station==='stove') {
-    simmer(g,x,y,KITCHEN_RECIPES[order.recipeId],ratio,burnt,t);
-  } else {
-    rect(g,x-5,y-2,10,12,P.silver);rect(g,x-4,y-1,8,10,'#9cb9c1');
-    const fill=Math.max(1,Math.round(9*ratio));rect(g,x-4,y+9-fill,8,fill,'#51aabd');
-    rect(g,x-5,y-3,10,2,P.cream);rect(g,x-4,y-1,1,8,P.white);
-    if(!burnt && ratio<1)rect(g,x,y-15,2,12,t%3?'#53bac9':P.ice);
-    if(burnt){rect(g,x+4,y,2,11,P.ice);oval(g,x+4,y+10,8,2,'#58a4ad');}
-    else if(fill>3)bubbles(g,x-3,y+8-fill,6,t,'drink');
+// A single worktop. All drawing and picking use the same logical pixels.
+function strip(g,x,y,w,h,colors){
+  for(let i=0;i<colors.length;i++){
+    const start=Math.floor(i*h/colors.length);
+    rect(g,x,y+start,w,Math.floor((i+1)*h/colors.length)-start,colors[i]);
   }
 }
-function stationWork(g,station,layout,t,hits) {
-  const region=spots[station], active=layout.orders.filter(o=>o.kitchen?.phase==='heat' && KITCHEN_RECIPES[o.recipeId]?.station===station);
-  const selected=layout.selectedOrder, ingredient=KITCHEN_RECIPES[layout.selectedIngredient];
-  hits.push({action:'station',value:station,order:selected?.id??'',label:region.label+'を使う',x:region.x,y:region.y,w:region.w,h:region.h});
-  if(ingredient?.station===station && selected && !selected.kitchen) corner(g,region.x+1,region.y+1,region.w-2,region.h-2,P.gold);
-  const points={grill:[[129,123],[161,123],[193,123],[225,123]],stove:[[144,62],[177,69]],fryer:[[220,68],[258,68]],drink:[[305,67],[328,67]]}[station];
-  // A lone steak uses the middle of the griddle, with separate physical space for every additional dish.
-  active.forEach((o,i)=>{
-    const p=layout.phaseFor(o), anchor=(station==='grill'&&active.length===1)?[174,124]:points[i];
-    if(!anchor)return;
-    const [x,y]=anchor;
-    cookPortion(g,station,x,y,o,p,t+o.visitorId);
-    const badge=p.phase==='burnt'?'×':p.phase==='turn'?'↺':p.phase==='ready'?'✓':'';
-    const tagColor=p.phase==='burnt'?P.coral:badge?P.lime:P.gold;
-    if(badge){bevel(g,x+5,y-17,13,11,P.navy,tagColor,P.ink);letters(g,badge,x+11,y-11.2,tagColor,10);}
-    rect(g,x-11,y+8,23,3,P.darkest);rect(g,x-10,y+9,Math.max(1,Math.round(21*p.progress)),1,tagColor);
-    if(o.id===selected?.id)corner(g,x-13,y-11,27,23,P.cream);
-    // While carrying an ingredient, even tapping a pan that already holds food targets the
-    // appliance. The cooking engine decides whether there is another free burner.
-    if(ingredient && selected && !selected.kitchen)return;
-    const half=active.length===1?19:station==='drink'?11:15;
-    hits.push({action:'work',order:o.id,value:station,label:o.name+'・'+p.label,x:x-half,y:y-17,w:half*2,h:32});
+function nameplate(g,x,w,label,n){
+  bevel(g,x,1,w,15,'#122b47','#f4cb81','#0b182b');
+  strip(g,x+2,3,w-4,11,['#426582','#305372','#213f61','#1c3650']);
+  for(const u of [x+4,x+w-6]){rect(g,u,7,2,2,P.brass);rect(g,u,7,1,1,P.white);}
+  letters(g,label,x+w/2,9,'#ffefc4',10);
+  if(n)for(let k=-5;k<=5;k++)rect(g,x+w-Math.abs(k)-1,8+k,4,1,k<0?'#ffe693':'#e6892c');
+}
+function plate(g,x,y,w){
+  const r=Math.round(w/2),h=Math.round(w*.16);
+  for(const [d,off,c] of [[3,0,'#392535'],[2,1,'#8a8990'],[0,1,'#fff8e3'],[0,4,'#c2d1d1'],[1,6,'#efe8d2']])
+    oval(g,x,y+d,r-off,Math.max(1,h-Math.floor(off/2)),c);
+}
+// The foreground trays are fixed for each kitchen level, including when idle.
+function tray(item,index){
+  const count=availableRecipes(item).length;
+  const x=2+Math.floor(index*428/count);
+  return {x,y:127,w:2+Math.floor((index+1)*428/count)-x,h:44};
+}
+function pantry(g,d,hits){
+  timber(g,0,125,432,47);
+  rect(g,0,125,432,2,'#ffcd79');
+  const names=['カレー鍋','パティ','ポテト','シロップ','ソーセージ','生麺','生地'];
+  availableRecipes(d.item).forEach((r,i)=>{
+    const {x,y,w,h}=tray(d.item,i),cx=x+w/2;
+    const need=d.orders.filter(o=>o.recipeId===r.id&&!o.kitchen).length;
+    const open=need&&!kitchenSpace(d.item,d.orders,r.station);
+    bevel(g,x,y,w-1,h,'#905837','#efbd74','#492732');
+    bevel(g,x+2,y+2,w-5,31,'#b6a483','#54332f','#f4dca9');
+    strip(g,x+4,y+4,w-9,27,['#77513e','#9a6747','#b88456','#c89664','#e1ad71']);
+    oval(g,cx,y+24,Math.min(28,Math.floor(w*.38)),5,'#774129');
+    if(!pantryFood(g,r.id,cx,y+15,Math.min(w-3,68),39))rawIngredient(g,r.id,cx,y+14);
+    bevel(g,x+3,y+31,w-7,12,open?'#ffe4a4':'#513437',open?'#fff4d7':'#ba8959','#35212a');
+    letters(g,names[i],cx,y+37,open?'#472931':'#efd7b3',9);
+    if(need){
+      oval(g,x+w-9,y+8,7,7,'#402936');
+      oval(g,x+w-9,y+8,6,6,open?'#097762':'#85502f');
+      letters(g,String(need),x+w-9,y+8,P.white,9);
+    }
+    hits.push({action:'ingredient',value:r.id,x,y,w,h,label:r.ingredient+'・'+r.name+'を調理開始'});
   });
 }
-function garnishIcon(g,text,x,y) {
-  if(/バンズ|ロールパン/.test(text)){
-    oval(g,x,y+1,10,5,P.oak);oval(g,x,y-1,10,4,P.gold);rect(g,x-6,y-3,5,1,P.cream);rect(g,x+2,y-2,3,1,P.cream);
-  } else if(/レタス|福神漬け|青ネギ|らっきょう|トマト|のり/.test(text)){
-    oval(g,x,y+3,12,4,P.silver);oval(g,x,y+2,11,3,P.white);
-    const green=/レタス|青ネギ/.test(text),pickle=/福神漬け|トマト/.test(text),nori=/のり/.test(text);
-    for(let i=0;i<5;i++){const xx=x-7+i*3,yy=y-(i*3)%5;
-      oval(g,xx,yy,3,2,green?'#5c8c54':pickle?'#bb5943':nori?P.deepTeal:'#d6c592');rect(g,xx-1,yy-1,2,1,green?'#b2c976':pickle?'#ec966b':P.light);}
-  } else if(/氷|塩|粉糖/.test(text)){
-    if(text==='氷'){for(let i=0;i<3;i++){const xx=x-9+i*6,yy=y-(i%2)*3;bevel(g,xx,yy,7,7,P.ice,P.white,P.blue);}}
-    else {rect(g,x-5,y-4,11,11,P.silver);rect(g,x-3,y-3,7,9,P.white);bevel(g,x-6,y-8,13,5,P.metal,P.light,P.navy);for(let i=0;i<3;i++)rect(g,x-3+i*3,y-6,1,1,P.ink);}
-  } else if(/ごはん|皿|器/.test(text)){
-    oval(g,x,y+3,12,4,P.blue);oval(g,x,y+1,12,4,P.light);oval(g,x,y,9,2,P.white);
-    if(/ごはん/.test(text)) {oval(g,x-1,y-2,7,3,P.cream);rect(g,x-4,y-3,3,1,P.white);}
-  } else {
-    const color=/マスタード|メープル|はちみつ/.test(text)?P.gold:/スープ|ソース|ケチャップ/.test(text)?'#b95839':'#64bcca';
-    rect(g,x-5,y-4,11,12,P.darkWood);rect(g,x-4,y-5,9,12,color);rect(g,x-2,y-9,5,5,color);rect(g,x-3,y-10,7,3,P.cream);
-    rect(g,x-2,y,6,4,P.cream);rect(g,x-3,y-3,1,3,P.white);
+
+// Keep a pan in its own physical spot when another ticket is freed or
+// delivered out of order. Older saves can reconstruct slots from active jobs.
+function positionJobs(jobs,count,slotByJob){
+  const placed=Array(count),pending=[];
+  for(const o of jobs){
+    const i=slotByJob.get(o.kitchen);
+    if(i<count && !placed[i])placed[i]=o;
+    else pending.push(o);
+  }
+  for(const o of pending){
+    const i=placed.findIndex(v=>!v);
+    slotByJob.set(o.kitchen,i);placed[i]=o;
+  }
+  return placed;
+}
+function ring(g,x,y,r,on,t){
+  oval(g,x,y+3,r+2,Math.ceil(r*.5)+1,'#0d1420');
+  oval(g,x,y,r,Math.ceil(r*.5),'#6c7275');
+  oval(g,x,y,r-2,Math.ceil(r*.5)-1,'#171826');
+  for(let j=0;j<16;j++){
+    const u=x+Math.cos(j*Math.PI/8)*(r-3),v=y+Math.sin(j*Math.PI/8)*r*.44;
+    rect(g,u-1,v-1,3,2,on?'#58bfff':'#807775');
+    if(on){rect(g,u,v-2-(j+t)%4,2,4,'#168df4');rect(g,u,v-2,1,3,'#8dfbff');}
   }
 }
-function prepCounter(g,layout,hits) {
-  const finishing=layout.orders.filter(o=>o.kitchen?.phase==='finish');
-  const o=finishing.find(o=>layout.selectedOrder?.id===o.id)??finishing[0];
-  if(!o){
-    oval(g,293,119,17,5,P.oak);oval(g,293,118,16,5,P.light);oval(g,293,117,12,3,P.white);
-    for(const [x,c] of [[257,'#a74e30'],[265,P.gold]]){rect(g,x,106,4,5,c);rect(g,x+1,103,2,4,P.cream);}
+function vessel(g,x,y,w,pot){
+  const r=Math.round(w*.4),h=Math.round(w*.145);
+  if(pot)for(const sign of [-1,1])bevel(g,x+sign*r-4,y-4,9,6,P.ink,P.silver,P.navy);
+  else {
+    g.save();g.translate(x+r-4,y);g.rotate(-.48);
+    bevel(g,0,-2,Math.ceil(w*.21),5,P.ink,P.silver,'#0b101d');rect(g,2,-1,5,2,P.metal);g.restore();
+  }
+  const body=pot?['#374a57','#789aa4','#d9e3de','#93aeba','#4a6172','#243a4b']:['#4c3937','#9a6652','#412933','#191724'];
+  for(let j=body.length-1;j>=0;j--)oval(g,x,y+j*(pot?2:1),r,h,body[body.length-1-j]);
+  oval(g,x,y,r,h,'#dcd6c1');oval(g,x,y,r-1,h-1,'#080e1c');oval(g,x,y+1,r-3,h-2,pot?'#508293':'#282533');
+  rect(g,x-r/2,y-h+3,r*.6,1,pot?'#99ced0':'#554954');
+  // Vertical specular bands follow the curve of the copper or steel wall.
+  for(let j=1;j<2*r-1;j++){
+    const sy=Math.round(h*Math.sqrt(1-((j-r)/r)**2));
+    const k=j/(2*r);
+    if(k<.11||k>.85)rect(g,x-r+j,y+sy+1,1,pot?7:2,'#302938');
+    if(k>.18&&k<.32 || k>.68&&k<.73)rect(g,x-r+j,y+sy+1,1,pot?7:2,pot?'#bee2e8':'#dfa06c');
+    if(k>.22&&k<.26)rect(g,x-r+j,y+sy+1,1,pot?7:2,P.white);
+  }
+  for(const sign of [-1,1]){
+    rect(g,x+sign*(r-3),y-2,2,2,'#a3afbc');
+    rect(g,x+sign*(r-3),y-2,1,1,P.white);
+  }
+  if(pot){
+    rect(g,x-r*.6,y-2,r*.36,1,'#92d4e0');
+    rect(g,x+r*.2,y+1,r*.46,1,'#69aabd');
+  }else{
+    for(let j=0;j<6;j++)rect(g,x-r*.52+j*r*.19,y-h*.35+Math.abs(3-j),2,1,'#675350');
+  }
+}
+function basket(g,x,y,w){
+  bevel(g,x-w/2,y-15,w,34,'#433336',P.light,P.ink);
+  strip(g,x-w/2+3,y-12,w-6,28,['#8e471e','#bc671b','#dc8d21','#ad5814']);
+  for(let j=0;j<w-8;j+=4)rect(g,x-w/2+4+j,y-11,1,27,'#efbb65');
+  for(let j=0;j<7;j++)rect(g,x-w/2+3,y-10+j*4,w-6,1,'#865333');
+  bevel(g,x-3,y-24,7,13,'#352631',P.light,P.darkest);
+  for(let i=0;i<9;i++)rect(g,x-w/2+4+i*7%(w-9),y-8+(i*7)%21,3,1,'#ffce55');
+  steel(g,x-w/2,y+15,w,6);
+  rect(g,x-w/2+1,y+15,w-2,1,P.white);
+  for(const side of [-1,1])rect(g,x+side*(w/2-3),y-12,2,26,'#adb4af');
+}
+function nozzle(g,x,y,w){
+  bevel(g,x-w/2,y-24,w,49,P.blue,P.silver,P.ink);
+  rect(g,x-w/2+3,y-17,w-6,39,'#193348');
+  strip(g,x-w/2+3,y-23,w-6,10,['#8ee8e2','#2f9fc5','#195c88']);
+  for(let j=0;j<w-9;j+=4)rect(g,x-w/2+5+j,y+16,2,5,'#788c96');
+  bevel(g,x-6,y-13,12,5,P.silver,P.light,P.metal);rect(g,x-2,y-9,5,4,P.ink);
+  for(let j=0;j<3;j++)bevel(g,x-w/2+3,y-22+j*3,4,2,['#f59551','#7effe6','#fff8b8'][j],P.white,P.navy);
+  rect(g,x-1,y-9,1,4,P.white);
+  glass(g,x,y+7,0,false,0);
+}
+function vesselFood(g,o,p,x,y,width,t){
+  const station=KITCHEN_RECIPES[o.recipeId].station,burn=p.phase==='burnt';
+  if(station==='grill'){
+    const flipped=o.kitchen.turnedAt!==undefined;
+    foodTile(g,'griddle',grillIndex(o.recipeId,p,flipped),x,y,width*.83,width*.53);
+    if(!burn && p.progress>.12){
+      for(let j=0;j<4;j++){
+        const dx=(j-1.5)*width*.108,dy=width*.095+Math.sin(t*.6+j)*1.6;
+        oval(g,dx,dy,2,1,'#c8682d');
+        rect(g,dx-1,dy-1,2,1,'#ffdf7e');
+        if((t+j)%5===0)rect(g,dx,dy-2,1,1,P.white);
+      }
+    }
+    if(!burn)for(let i=0;i<10;i++){
+      const a=(t+i*3)%10,dx=(i%2?1:-1)*(width*.27+a*.48);
+      if(a<6)rect(g,x+dx,y+6-a*1.4-i%4,1+(a<2),2,a<3?'#ffcc50':'#fff1b2');
+    }
+  }else{
+    const scale=Math.min(width/79,station==='drink'?.55:.95);
+    g.save();g.translate(x,y);g.scale(scale,scale);g.translate(-404,-139);
+    liveDetail(g,o,p,t);
+    g.restore();
+  }
+  if(station!=='drink'){g.save();g.globalAlpha=.74;wisp(g,x-5,y-10,t,burn);wisp(g,x+9,y-8,t+7,burn);g.restore();}
+}
+function stationWork(g,id,d,t,hits){
+  const zone=spots[id],{x,y,w,h}=zone, jobs=d.orders.filter(o=>o.kitchen?.phase==='heat'&&KITCHEN_RECIPES[o.recipeId].station===id);
+  const count=Math.max(d.capacity.stations[id],jobs.length),pot=id==='stove',hot=pot||id==='grill';
+  steel(g,x,y,w,h);
+  strip(g,x+3,y+3,w-6,h-6,['#152232','#283748','#2e4356','#26374a','#172333']);
+  for(const side of [x+4,x+w-9])for(let j=0;j<5;j++){
+    rect(g,side,y+7+j*8,5,2,'#101926');rect(g,side+1,y+9+j*8,4,1,'#415066');
+  }
+  for(let j=0;j<9;j++)rect(g,x+w-43+4*j,y+4,3,2,j<jobs.length*2?'#ffaa40':'#141f30');
+  hits.push({action:'station',value:id,label:zone.label,x,y,w,h});
+  const placed=positionJobs(jobs,count,d.slotByJob);
+  const cw=(w-6)/count,ch=h-4;
+  for(let i=0;i<count;i++){
+    const o=placed[i],p=o&&d.phaseFor(o),left=x+3+i*cw,top=y+2;
+    const cx=left+cw/2,cy=top+22,size=Math.min(cw-3,hot?76:71);
+    g.save();g.beginPath();g.rect(left,top,cw,ch);g.clip();
+    if(hot){
+      for(const sign of [-1,1]){
+        const tx=cx+sign*size*.37;
+        bevel(g,tx-2,cy-9,4,25,'#1a1b27','#8c8685','#0a0d18');
+      }
+      ring(g,cx,cy+8,Math.floor(size*.39),!!o,t);vessel(g,cx,cy,size,pot);}
+    else{
+      g.save();g.translate(cx,cy);g.scale(1,.87);
+      if(id==='fryer')basket(g,0,0,size-3);else nozzle(g,0,0,Math.min(size,57));
+      g.restore();
+    }
+    if(p){
+      d.anchors.set(o.id,[cx,cy]);
+      const flip=d.effect?.orderId===o.id && d.effect.type==='collect' && o.kitchen.phase==='heat';
+      const f=flip?(d.now-d.effect.startedAt)/360:1;
+      g.save();g.translate(cx,cy);
+      if(f<1 && id==='grill'){g.translate(0,-11*Math.sin(Math.PI*f));g.scale(1,Math.max(.12,Math.abs(Math.cos(Math.PI*f))));}
+      if(!d.launches?.has(o.id))vesselFood(g,o,p,0,0,size,t);
+      g.restore();
+      if(f<1 && pot){g.save();g.translate(cx+9*Math.cos(f*7),cy);g.rotate(.55);rect(g,-2,-24,4,25,'#cc8d47');oval(g,0,0,4,2,P.brass);g.restore();}
+      hits.push({action:'work',value:id,order:o.id,label:o.name+'・'+p.label,x:left,y:top,w:cw,h:ch});
+    }
+    const action=p&&['turn','ready'].includes(p.phase), danger=action&&p.remaining<=4, burnt=p?.phase==='burnt';
+    const color=burnt?'#8e7c78':danger?'#ff5434':action?'#ffb53d':'#71e3b1';
+    if(action || burnt)corner(g,left,top,cw-1,ch-1,danger&&t%4<2?P.white:color);
+    const text=!p?(cw<50?'パン':zone.label):burnt?'廃棄':(p.phase==='turn'?(pot?'混ぜ':'返す'):action?(id==='drink'?'止め':'取る'):p.label)+' '+Math.ceil(p.remaining);
+    const by=top+ch-13;
+    bevel(g,left+1,by,cw-2,14,danger?'#9a251a':action?'#87431c':'#11263b',action?color:'#5b7883',P.ink);
+    const label=cw<50?text.replace('焼き中','焼').replace('取る','取').replace('返す','返'):text;
+    letters(g,label,cx,by+5.5,action||danger?P.white:p?'#f8eaca':'#bfd2da',cw<58?8:9);
+    if(p){
+      oval(g,left+9,top+9,7,7,action?color:'#fce9b3');
+      letters(g,String(d.orders.indexOf(o)+1),left+9,top+9,P.ink,9);
+    }
+    if(p)rect(g,left+3,by+10,(cw-6)*(action?p.remaining/(p.phase==='turn'?KITCHEN_RECIPES[o.recipeId].window+Math.floor(KITCHEN_RECIPES[o.recipeId].minutes/2):KITCHEN_RECIPES[o.recipeId].window):p.progress),3,color);
+    g.restore();
+  }
+}
+function prepCounter(g,d,t,hits){
+  const prep=d.orders.filter(o=>o.kitchen?.phase==='finish');
+  const focus=prep.find(o=>o===d.selectedOrder)??prep[0],n=Math.max(d.capacity.prep,prep.length);
+  const cx=227,h=82/n;
+  timber(g,168,0,118,125);
+  bevel(g,171,1,112,83,'#12534f','#f2bf72','#422330');
+  for(let i=0;i<n;i++){
+    const o=prep[i],y=2+i*h,cy=y+h/2;
+    bevel(g,173,y,108,h-1,'#13776c','#51bbb0','#0d3a40');
+    for(let j=0;j<h-6;j+=5)rect(g,175,y+3+j,104,1,'#198074');
+    if(o){
+      plate(g,cx,cy+5,n===1?88:66);
+      const transitioning=d.effect?.orderId===o.id && d.now-d.effect.startedAt<330;
+      if(!transitioning || (d.effect.type!=='collect' && !(d.effect.type==='plate'&&o.recipeId==='hamburger'))){
+        const scale=n===1?2.65:1.57;
+        g.save();g.translate(cx,cy-2);g.scale(scale,scale);
+        const assembling=transitioning && d.effect.type==='plate';
+        preparedFood(g,assembling?{...o,kitchen:{finishStep:0}}:o,0,0);g.restore();
+      }
+      if(o===focus)corner(g,173,y,108,h-1,P.gold);
+      hits.push({action:'select',value:'prep',order:o.id,label:o.name+'を盛り付ける',x:173,y,w:108,h:h-1});
+      const index=d.orders.indexOf(o)+1;
+      oval(g,185,cy,8,8,o===focus?'#ffc059':'#cce7ce');
+      letters(g,String(index),185,cy,P.ink,10);
+      garnishFood(g,kitchenRequest(o),266,cy,22,19);
+      d.anchors.set(o.id,[cx,cy]);
+    }else if(prep.length){
+      letters(g,'空き',cx,cy,P.ice,9);
+    }
+  }
+  // The ticket owns the reference image. Only real work goes on the counter.
+  if(!prep.length){
+    const a=d.selectedOrder,phase=a&&d.phaseFor(a).phase;
+    const action=phase==='stock'?'保管皿は右 →':phase==='waiting'?'手前の食材を選ぶ':
+      phase==='heating'?'調理中':phase==='turn'?'器具をタップ':
+      phase==='ready'?'器具から取り出す':phase==='burnt'?'器具を片付ける':'注文待ち';
+    bevel(g,173,2,108,81,'#125852','#63bfab','#133b41');
+    corner(g,176,5,101,74,'#84ccaf');
+    letters(g,'盛り付け台',cx,16,'#bcead8',10);
+    rect(g,186,25,82,1,'#65ab99');
+    if(a){
+      const title=a.name??KITCHEN_RECIPES[a.recipeId].name;
+      letters(g,title,cx,39,P.white,title.length>8?9:10);
+    }
+    letters(g,action,cx,55,'#ffe49c',10);
+  }
+  if(focus){
+    d.phaseFor(focus).choices.forEach((choice,i)=>{
+      const x=171+i*56,y=85;
+      bevel(g,x,y,55,39,P.darkWood,P.honey,P.ink);
+      plate(g,x+27,y+16,41);garnishFood(g,choice,x+27,y+12,39,29);
+      const label=({'バンズにはさむ':'バンズ','ごはんにかける':'ごはん','肉球の型で粉糖':'肉球粉糖','レモン炭酸水':'レモン炭酸','しょうゆスープ':'しょうゆ','カレーソース':'カレー'})[choice]??choice.replace('を振る','');
+      letters(g,label,x+27,y+32,P.white,label.length>5?8:9);
+      hits.push({action:'plate',value:choice,order:focus.id,x,y,w:55,h:39,label:choice+'・'+focus.name});
+    });
+  }else{
+    bevel(g,171,85,112,39,'#164451',P.honey,P.ink);
+    const a=d.selectedOrder;
+    if(a){
+      const p=d.phaseFor(a);
+      if(!a.kitchen){
+        pantryFood(g,a.recipeId,198,104,51,37);
+        letters(g,'仕上げ',253,94,P.cream,8);
+        garnishFood(g,kitchenRequest(a),253,109,37,26);
+        hits.push({action:'detail',value:a.recipeId,order:a.id,x:171,y:85,w:55,h:39,label:KITCHEN_RECIPES[a.recipeId].ingredient+'で調理開始'});
+      }else{
+        letters(g,p.label,cx,97,P.cream,9);
+        letters(g,p.remaining?'あと '+p.remaining+'分':p.phase==='stock'?'右の皿をタップ':'器具をタップ',cx,112,P.white,9);
+      }
+    }else letters(g,'盛り付け台',cx,104,P.cream,10);
+  }
+}
+function passAndStock(g,d,t,hits){
+  const stock=readyDishes(d.state.directorShift??{orders:d.orders});
+  timber(g,432,17,88,154);
+  if(!stock.length){
+    // No serving target in normal play. The slip records only completed sales.
+    const shift=d.state.directorShift,latest=shift?.lastResult;
+    nameplate(g,432,88,'お届け記録',false);
+    bevel(g,434,18,84,150,'#143b4a','#c69453','#322533');
+    strip(g,437,21,78,36,['#75d5d6','#39b6c7','#2783a0','#1f657e']);
+    for(let i=0;i<5;i++){
+      const x=443+(i*31+Math.floor(t/(2+i%2)))%66,y=27+i*6+Math.round(Math.sin(t*.27+i));
+      rect(g,x-5,y-2,2,5,'#155674');oval(g,x,y,4,2,'#155674');
+      rect(g,x-2,y-1,4,1,'#9ad8d3');rect(g,x+2,y,1,1,P.white);
+    }
+    bevel(g,439,59,74,40,'#0a483e','#5ca186','#102733');
+    letters(g,'提供済み',476,70,'#c4edd6',9);
+    letters(g,(shift?.served??0)+' 件',476,87,'#fff3ae',14);
+    rect(g,439,102,74,62,'#ffe9bd');
+    for(let x=440;x<512;x+=6)rect(g,x,162,3,3,'#143b4a');
+    letters(g,'直前の伝票',476,113,'#6c4431',9);
+    for(let x=444;x<509;x+=5)rect(g,x,120,3,1,'#b8895e');
+    if(latest?.mode==='manual'||latest?.mode==='skip'){
+      letters(g,latest.name,476,132,P.ink,latest.name.length>=9?7:8);
+      letters(g,'¥'+latest.revenue.toLocaleString('ja-JP'),476,149,'#13564b',11);
+    }else{
+      letters(g,latest?'未提供':'仕上げで',476,133,P.ink,9);
+      letters(g,latest?'—':'自動お届け',476,149,'#13564b',10);
+    }
     return;
   }
-  const p=layout.phaseFor(o);
-  const left=251;
-  sprite(g,o.recipeId,298,113,o.kitchen.finishStep?'stock':'ready');
-  // The garnish bowls are actual choices from this ticket; no inventory is implied by shelf decoration.
-  p.choices.forEach((choice,i)=>{
-    const x=left+i*49,y=124;
-    timber(g,x,y,47,37);oval(g,x+24,y+17,18,6,P.darkWood);oval(g,x+23,y+14,17,6,P.blue);
-    oval(g,x+23,y+12,17,6,P.light);oval(g,x+23,y+12,13,4,'#92a6a0');
-    garnishIcon(g,choice,x+23,y+11);
-    bevel(g,x+1,y+23,45,12,P.deepTeal,P.brass,P.darkWood);letters(g,choice.replace('する','').replace('を振る',''),x+23,y+29,P.white,choice.length>7?7:8);
-    hits.push({action:'plate',value:choice,order:o.id,x,y,w:47,h:38,label:choice+'・'+o.name});
-  });
-  if(o.id===layout.selectedOrder?.id)corner(g,248,101,103,63,P.gold);
-}
-function passAndStock(g,layout,t,hits) {
-  const waiting=layout.selectedOrder;
-  const effect=layout.effect;
-  const delivering=effect?.type==='serve' && effect.success!==false && layout.now-effect.startedAt<750;
-  const visitor=(delivering && effect.visitor) || layout.state?.visitors?.find(v=>v.id===waiting?.visitorId) || waiting?.visitor;
-  if(visitor){
-    g.save();g.beginPath();g.rect(364,14,143,61);g.clip();
-    drawServiceVisitor(g,442,101,visitor,{mood:delivering?'happy':'normal',pose:delivering?'receive':'wait',phase:t%20/20,scale:2,face:'left'});g.restore();
-  }
-  const stock=layout.orders.filter(o=>o.kitchen?.phase==='stock');
-  const chosen=stock.find(o=>o.id===layout.selectedDishId);
-  if(chosen) {corner(g,358,9,155,79,P.gold);rect(g,405,70,17,4,P.cream);letters(g,'→',414,71,P.navy,8);}
-  const pass=spots.pass;
-  hits.push({action:'serve',value:chosen?.id??'',order:waiting?.id??'',x:pass.x,y:pass.y,w:pass.w,h:pass.h,label:'お渡し口で料理を提供'});
-  stock.forEach((o,i)=>{
-    const x=360+i*37;
-    sprite(g,o.recipeId,x+18,129);rect(g,x+5,143,27,9,P.cream);letters(g,'#'+o.visitorId,x+18,147.5,P.navy,8);
-    if(o.id===chosen?.id)corner(g,x,107,36,46,P.gold);
-    hits.push({action:'stock',value:o.id,order:o.id,x,y:106,w:37,h:48,label:o.name+'・伝票'+o.visitorId+'を提供台から取る'});
-  });
-}
-function cookingAction(g,layout) {
-  const effect=layout.effect, id=effect?.recipeId;
-  if(!effect || !KITCHEN_RECIPES[id] || effect.success===false) return;
-  const span=effect.type==='serve'?650:430, age=layout.now-effect.startedAt;
-  if(age<0 || age>=span) return;
-  const progress=age/span, ease=1-(1-progress)**2;
-  const station=KITCHEN_RECIPES[id].station;
-  const hot={grill:[174,123],fryer:[219,66],stove:[144,55],drink:[305,64]}[station];
-  let from,to;
-  if(effect.type==='start'){
-    const index=availableRecipes(layout.item).findIndex(r=>r.id===id);
-    from=[31+45*(index%2),22+Math.floor(index/2)*36];to=hot;
-  } else if(effect.type==='serve') {from=[411,133];to=[432,65];}
-  else if(effect.type==='collect') {
-    const order=layout.orders.find(o=>o.id===effect.orderId);
-    from=hot;to=order?.kitchen?.phase==='heat'?[hot[0]+2,hot[1]]:[299,109];
-  } else if(effect.type==='plate') {
-    // A pinch of garnish falls from the chef's fingertips onto the plate.
-    for(let i=0;i<8;i++){const xx=290+(i*7)%22,yy=94+ease*16+(i%3)*2;rect(g,xx,yy,2,1,i%2?P.lime:P.gold);}
-    rect(g,300,91,10,3,P.cream);rect(g,298,93,6,3,'#daaa86');return;
-  } else return;
-  const x=Math.round(from[0]+(to[0]-from[0])*ease),y=Math.round(from[1]+(to[1]-from[1])*ease-8*Math.sin(progress*Math.PI));
-  if(effect.type==='start') rawIngredient(g,id,x,y);
-  else {
-    sprite(g,id,x,y,effect.type==='serve'?'stock':'ready');
-    if(effect.type==='serve'){rect(g,x+6,y+5,7,3,'#cb9275');rect(g,x+11,y+6,5,4,'#e0ad89');rect(g,x+15,y+7,7,5,P.light);rect(g,x+17,y+8,6,3,P.white);}
+  nameplate(g,432,88,'保管皿',false);
+  const n=Math.max(d.capacity.stock,stock.length),h=152/n;
+  for(let i=0;i<n;i++){
+    const o=stock[i],y=18+i*h,cy=y+h/2;
+    bevel(g,434,y,84,h-2,o?'#16634c':'#52352c',o?'#8bffb7':'#d39358','#2b2030');
+    strip(g,437,y+3,78,h-9,o?['#52c984','#26936b','#135549']:['#492e30','#6d4334','#955837']);
+    rect(g,438,y+3,76,2,o?'#fff7b4':'#c48652');
+    if(o){
+      const match=d.orders.find(a=>sameDish(a,o));
+      const key=plateKey(o);
+      const age=d.effect?.type==='plate' && d.effect.orderId===o.id?d.now-d.effect.startedAt:1000;
+      const width=Math.min(79,(h-14)/.75);
+      if(age<330){
+        const u=age/330;
+        const start=d.effect.origin?.[1]??74,base=start+(cy-start)*u;
+        g.save();g.translate(227+249*u,base-17*Math.sin(Math.PI*u));
+        g.scale(1.7,1.7);preparedFood(g,{...o,kitchen:{finishStep:1}},0,0);g.restore();
+        garnishFood(g,kitchenRequest(o),227+249*u,base-27*(1-u)-16*Math.sin(Math.PI*u),32,22);
+      }else{
+        drawPlate(g,o,476,cy-5,width);
+        if(o.recipeId!=='deep-blue-soda'){g.save();g.globalAlpha=.58;wisp(g,477,cy-h*.28,t);g.restore();}
+        const q=t%18;
+        if(q<5){rect(g,489,cy-14,1,6,P.white);rect(g,487,cy-12,5,1,P.white);}
+      }
+      const held=!match;
+      bevel(g,437,y+h-15,78,13,held?'#463349':'#07402d',held?'#d1af9a':'#abffba',P.ink);
+      letters(g,held?'注文待ち':'タップで提供',476,y+h-9,P.white,10);
+      hits.push({action:'stock',value:key,order:o.id,x:434,y,w:84,h:h-2,label:o.name+'・'+kitchenRequest(o)+(held?' 注文待ち':' 自動提供')});
+    }else{
+      // A blue aquarium window is visible behind each empty shelf.
+      strip(g,437,y+5,78,h-11,['#55bbc8','#3f9cba','#297f9b','#206787','#19486c']);
+      for(let j=0;j<4;j++){
+        const fx=441+(i*21+j*13+Math.floor(t/3))%65,fy=y+10+j*4;
+        oval(g,fx,fy,3,1,'#1a5774');rect(g,fx-4,fy-1,1,3,'#195270');
+        rect(g,fx+1,fy-1,1,1,'#b4ebd9');
+        rect(g,441+j*20,y+6,13,1,'#86d9d9');
+      }
+      for(const pos of [439,506]){
+        for(let j=0;j<4;j++){
+          const height=4+(j*7+i*5)%11;
+          rect(g,pos+j*2,y+h-7-height,2,height,j%2?'#397c76':'#39947c');
+          rect(g,pos+j*2-1,y+h-7-height,1,3,'#72b294');
+        }
+      }
+      bevel(g,457,cy-7,38,14,'#16485c','#5596a8','#10384b');
+      letters(g,'空き',476,cy,'#b7e2e5',9);
+    }
   }
 }
-let room;
-export function paintKitchenScene(ctx,layout) {
-  if(!room){
-    const canvas=ctx.canvas?.ownerDocument?.createElement('canvas')??(typeof OffscreenCanvas==='function'?new OffscreenCanvas(520,184):null);
-    if(canvas){canvas.width=520;canvas.height=184;const brush=canvas.getContext('2d');if(brush){paintRoom(brush);room=canvas;}}
+function cookingAction(g,d){
+  const e=d.effect,age=d.now-(e?.startedAt??0),o=d.orders.find(a=>a.id===e?.orderId);
+  if(!o||age<0||age>330)return;
+  const u=age/330,[x,y]=d.anchors.get(o.id)??[227,42];
+  if(e.type==='plate' && o.kitchen?.phase==='finish'){
+    if(o.recipeId==='hamburger'){
+      // Slide the bun under the hot patty, then settle the patty on top.
+      garnishFood(g,e.value,x+31*(1-u),y+6,52,33);
+      foodTile(g,'griddle',2,x,y-6-14*Math.sin(u*Math.PI),46,27);
+    }else garnishFood(g,e.value,x,y-34*(1-u),54,36);
+  }else if(e.type==='collect' && o.kitchen?.phase==='finish'){
+    const z=spots[KITCHEN_RECIPES[o.recipeId].station];
+    const [sx,sy]=e.origin??[z.x+z.w/2,z.y+32];
+    g.save();g.translate(sx+(x-sx)*u,sy+(y-sy)*u-20*Math.sin(Math.PI*u));
+    g.scale(1.6,1.6);preparedFood(g,o,0,0);g.restore();
   }
-  ctx.save();ctx.imageSmoothingEnabled=false;
-  if(room)ctx.drawImage(room,0,0);else paintRoom(ctx);
-  const hits=[];
-  const data={...layout,orders:layout.orders??[],phaseFor:layout.phaseFor??(o=>kitchenProgress(layout.state,o))};
-  // Pause the motion with the aquarium, including bubbles and the order at the pass.
-  const t=Math.floor(data.state?.speed===0?(data.state.minute??0)*3:(data.now??0)/130);
-  ingredientRack(ctx,data.item,data.selectedIngredient,data.selectedOrder,hits);
-  for(const id of ['stove','fryer','drink','grill'])stationWork(ctx,id,data,t,hits);
-  prepCounter(ctx,data,hits);passAndStock(ctx,data,t,hits);cookingAction(ctx,data);
-  ctx.restore();return hits;
+}
+export function paintKitchenScene(g,layout){
+  const d={...layout,slotByJob:layout.slotByJob??new WeakMap(),anchors:layout.anchors??new Map(),orders:layout.orders??[],capacity:kitchenCapacity(layout.item),
+    phaseFor:layout.phaseFor??(o=>kitchenProgress(layout.state,o))};
+  g.save();g.imageSmoothingEnabled=false;
+  const hits=[],t=Math.floor((d.now??0)/95);
+  rect(g,0,0,520,172,'#152338');
+  pantry(g,d,hits);
+  for(const id of ['grill','fryer','stove','drink'])stationWork(g,id,d,t,hits);
+  prepCounter(g,d,t,hits);passAndStock(g,d,t,hits);
+  const used=d.orders.filter(o=>o.kitchen?.phase==='heat'&&['stove','grill'].includes(KITCHEN_RECIPES[o.recipeId].station)).length;
+  if(!d.orders.some(o=>o.kitchen?.phase==='finish')){
+    bevel(g,218,72,60,10,'#194c52','#e8bd75','#142532');
+    letters(g,'コンロ '+used+'/'+d.capacity.burners,248,77,P.white,8);
+  }
+  for(const [id,start] of d.launches??[]){
+    const o=d.orders.find(t=>t.id===id),to=d.anchors.get(id);
+    if(!to||o?.kitchen?.phase!=='heat')continue;
+    const i=availableRecipes(d.item).findIndex(r=>r.id===o.recipeId);
+    if(i<0)continue;
+    const box=tray(d.item,i),sx=box.x+box.w/2,sy=box.y+16;
+    const f=Math.min(1,(d.now-start)/260),u=1-(1-f)**2;
+    const x=sx+(to[0]-sx)*u,y=sy+(to[1]-sy)*u-22*Math.sin(Math.PI*f);
+    const tile=grillIndex(o.recipeId,{progress:0});
+    if(!foodTile(g,'griddle',tile,x,y,52,34))pantryFood(g,o.recipeId,x,y,55,39);
+  }
+  cookingAction(g,d);
+  g.restore();return hits;
 }
 export const drawKitchenScene=paintKitchenScene;
+
+function preparedFood(g,o,x,y){
+  const id=o.recipeId,assembled=o.kitchen?.finishStep>0;
+  if(assembled){
+    const stage={hamburger:8,hotdog:9,'aquarium-curry':10,ramen:11,'deep-blue-soda':14,'paw-pancake':15};
+    if(foodTile(g,'prep',stage[id],x,y,32,24))return;
+  }
+  if(id==='ramen' && foodTile(g,'prep',13,x,y,32,24))return;
+  if(id==='fries'){
+    if(!foodTile(g,'griddle',12,x,y,30,24))sprite(g,id,x,y,'ready');
+  }else if(KITCHEN_RECIPES[id].station==='grill'){
+    if(!foodTile(g,'griddle',grillIndex(id,{phase:'ready'}),x,y,32,24))sprite(g,id,x,y,'ready');
+  }else if(id==='deep-blue-soda'){
+    glass(g,x,y,1,false,0);
+  }else if(!pantryFood(g,id,x,y,32,25))sprite(g,id,x,y,'ready');
+}
+function glass(g,x,y,ratio,overflow,t){
+  // Curved meniscus, light refracted by the base and a moving stream of bubbles.
+  g.save();g.translate(x,y);g.scale(.5,.5);
+  oval(g,0,17,20,6,'#081b35');oval(g,0,16,17,6,'#6aabc3');
+  oval(g,0,16,16,5,'#dcffff');oval(g,0,16,14,4,'#3470be');
+  const top=15-Math.round(30*ratio);
+  const blue=['#192a8d','#1237ba','#134dde','#046df5','#008dfa','#00aafa','#06caef','#3ae9ff'];
+  for(let yy=-16;yy<=15;yy++){
+    const w=15+Math.floor((16-yy)/7);
+    rect(g,-w,yy,2*w+1,1,'#c2eaf6');
+    rect(g,-w+1,yy,2*w-1,1,yy>=top?blue[(15-yy)>>2]:'#49718a');
+    rect(g,-w+2,yy,2,1,yy>=top?'#288fee':'#213c57');
+    rect(g,-w+5,yy,2,1,yy<4?'#e9ffff':'#60caff');
+    rect(g,w-4,yy,2,1,yy<top?'#9ddae5':'#368de6');
+  }
+  oval(g,0,-16,19,5,'#f6ffff');oval(g,0,-16,17,4,'#76bdcc');
+  oval(g,0,-16,15,3,'#213c57');
+  if(ratio>0){
+    oval(g,0,top,14,3,'#b2ffff');oval(g,0,top,13,2,'#10d5f9');
+    rect(g,-10,top,6,1,P.white);
+  }
+  for(let i=0;i<15;i++){
+    const j=(t*2+i*7)%29;
+    if(j>=ratio*30-2)continue;
+    const bx=-10+(i*13)%21;
+    if(i%3===0){oval(g,bx,15-j,2,2,'#95f8ff');oval(g,bx,15-j,1,1,'#078be3');}
+    rect(g,bx-1,14-j,1,1,P.white);
+  }
+  if(overflow){rect(g,12,-16,5,34,'#179cff');oval(g,14,18,15,4,'#20aeff');}
+  g.restore();
+}
+function liveDetail(g,o,p,t){
+  const id=o.recipeId,r=KITCHEN_RECIPES[id],x=404,y=139;
+  const burnt=p.phase==='burnt',ratio=p.progress;
+  if(r.station==='stove'){
+    if(id==='aquarium-curry'){
+      pantryFood(g,id,x,y,82,70);
+      for(let i=0;i<6;i++){
+        const k=(t+i*5)%9;
+        if(k>3)oval(g,x-20+i*8,y-5+i%3*2,2,1,k>5?'#ffd379':'#d67429');
+      }
+    }else{
+      foodTile(g,'prep',13,x,y,84,67);
+      bubbles(g,x-15,y-5,30,t,'soup');bubbles(g,x-12,y,24,t+3,'oil');
+    }
+    if(burnt)oval(g,x,y-4,25,8,'#51312b');
+  }else if(r.station==='fryer'){
+    bevel(g,x-37,y-20,75,42,P.metal,P.light,P.darkest);
+    rect(g,x-34,y-17,69,35,burnt?'#4a2726':'#d77722');
+    for(let i=0;i<15;i++)rect(g,x-33+i*5,y-17,1,35,P.brass);
+    if(!burnt && ratio>=.45)foodTile(g,'griddle',12,x,y-1,69,53);
+    else for(let j=0;j<10;j++){
+      const xx=x+j*6-29,yy=y-13+(j*7)%9;
+      g.save();g.translate(xx,yy);g.rotate(Math.sin(j*4)*.25);
+      rect(g,0,0,6,23,burnt?'#341e1d':'#db7b1d');
+      rect(g,0,0,4,21,burnt?'#543123':'#ffe79a');
+      rect(g,0,0,3,3,burnt?'#704026':'#fff6cd');
+      rect(g,0,6,1,12,burnt?'#47282b':'#ffca43');g.restore();
+    }
+    if(!burnt){
+      for(let j=0;j<5;j++)bubbles(g,x-30,y+13-j*6,61,t+j*7,'oil');
+      for(let j=0;j<40;j++){
+        const k=(t*2+j*5)%11,xx=x-31+(j*17)%63,yy=y+17-(j*11)%29-k*.35;
+        if(k<5 && j%3===1){
+          oval(g,xx,yy,2,2,'#ffbd3a');oval(g,xx,yy,1,1,'#cb6219');
+        }
+        if(k<8)rect(g,xx-1,yy-1,2,1,'#fffce4');
+      }
+    }
+  }else{
+    g.save();g.translate(x,y);g.scale(2,2);
+    glass(g,0,0,ratio,burnt,t);
+    if(ratio<1){
+      rect(g,-1,-16,3,24-Math.round(16*ratio),'#179bff');
+      rect(g,0,-16,1,24-Math.round(16*ratio),'#90ffff');
+    }
+    g.restore();
+  }
+  if(r.station!=='drink'){
+    g.save();g.globalAlpha=.74;
+    for(let i=0;i<3;i++)wisp(g,x-14+i*14,y-14,t+i*3,burnt);
+    g.restore();
+  }
+}
+
+// Behind the diners, the display tank and brass lamps span the entire counter.
+export function paintDiningWindow(g,now){
+  const t=Math.floor(now/135),h=g.canvas.height,floor=h-7;
+  strip(g,0,0,520,h,['#154478','#227fa2','#40bacc','#269fba','#148baa','#166e94','#1b5074','#123650']);
+  for(let i=0;i<22;i++){
+    const x=(i*71+t%6)%520;
+    rect(g,x,8+(i*3)%5,8+i%8,1,'#88e1db');
+    for(let j=0;j<9;j++)rect(g,x+13-j*2,10+j*2,9,2,'#99ecfa25');
+  }
+  for(let i=0;i<25;i++){
+    const dir=i%3===0?-1:1;
+    const x=(i*197+t*(1+i%2))%554-17,y=14+(i*37+i*i*3)%(floor-18)+Math.round(Math.sin(i+t*.28)*1.5);
+    g.save();g.translate(dir===1?x:520-x,y);g.scale(dir,1);
+    const r=4+i%3,tail=(i+t)%4===0?2:3;
+    const shade=i%4?'#114e77':'#176589';
+    rect(g,-r-1,-1,3,3,shade);
+    for(let k=0;k<tail;k++)rect(g,-r-1-k,-1-k,1,3+2*k,shade);
+    rect(g,-2,-3,3,2,shade);oval(g,0,0,r,2,shade);
+    rect(g,-2,-2,4,1,'#78cad0');rect(g,r-2,-1,1,1,'#ecf4d0');
+    rect(g,-2,1,3,1,'#378baa');g.restore();
+  }
+  for(let j=0;j<=4;j++){
+    const x=j*130;
+    for(let i=-7;i<=7;i++){
+      const h=4+(i*i+2*j)%11;
+      rect(g,x+i*2,floor-h,2,h,i%2?'#1f886f':'#176760');rect(g,x+i*2,floor-h,1,3,'#94c476');
+    }
+    bevel(g,x-3,0,7,floor+2,'#633e37','#efb555','#291f32');rect(g,x-1,1,1,floor-1,'#a86938');
+    for(const dx of [-9,9]){
+      const u=x+dx;
+      rect(g,u,0,1,8,'#483546');
+      oval(g,u,11,7,6,'#ffb46240');oval(g,u,11,4,3,'#ffe784');oval(g,u,11,2,2,'#ffffd1');
+      rect(g,u-4,7,9,2,'#813834');rect(g,u-2,6,5,2,'#e39041');
+    }
+  }
+  strip(g,0,0,520,4,['#392736','#aa6634','#f9c674','#864132']);
+  strip(g,0,floor,520,7,['#522c32','#fdcf85','#cc7b40','#814231','#291f2b']);
+}

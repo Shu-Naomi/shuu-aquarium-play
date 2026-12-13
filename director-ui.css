@@ -235,3 +235,151 @@
   .dw-board[data-kind="counter"] .dw-total-label { float:none; margin:0; }
   .dw-board[data-kind="counter"] .dw-score>strong { white-space:nowrap; }
 }
+
+/* The guide shares the exact focus rectangle with each touch target. */
+.dw-hit[data-focus]:not(:disabled) {
+  outline:2px solid #ffdf73; outline-offset:-2px;
+  box-shadow:inset 0 0 0 3px #482711ad,inset 0 0 12px #ffcf4e6b,0 0 6px #ffbd4380;
+}
+.dw-hit[data-focus]:not(:disabled)::after {
+  content:""; position:absolute; left:50%; top:-3px; transform:translateX(-50%);
+  border:7px solid transparent; border-top:9px solid #ffeb86; filter:drop-shadow(0 2px 0 #663619);
+  animation:dw-point .72s ease-in-out infinite alternate; pointer-events:none;
+}
+@keyframes dw-point { to { transform:translate(-50%,-5px); } }
+.dw-board[data-kind="restaurant"] .dw-status { font-size:clamp(12px,1.67cqw,17px); font-weight:650; color:#ffe6a3; }
+.dw-board[data-kind="restaurant"] .dw-bubble small { letter-spacing:-.02em; }
+.dw-board[data-kind="restaurant"] .dw-guest:is([data-phase="turn"],[data-phase="ready"]) .dw-bubble {
+  background:#ffda92; box-shadow:inset 0 -4px #ec763c;
+}
+.dw-board[data-kind="restaurant"] .dw-guest[data-phase="stock"] .dw-bubble { background:#c9f0c4; }
+.dw-board[data-kind="restaurant"] .dw-guest[data-phase="heating"] .dw-bubble { background:#c3e1e2; }
+.dw-board[data-kind="restaurant"] .dw-guest[data-current="true"] .dw-bubble {
+  outline:2px solid #ffdc6a; box-shadow:inset 0 0 0 2px #ad5519;
+}
+@media (prefers-reduced-motion:reduce) { .dw-hit[data-focus]::after { animation:none !important; } }
+.dw-board[data-kind="restaurant"] .dw-guest[data-urgent="true"] .dw-bubble { background:#ffd6c0; }
+.dw-board[data-kind="restaurant"] .dw-guest[data-urgent="true"] [data-phase] { background:#aa321c; color:white; padding-inline:2px; border-radius:2px; }
+.dw-board[data-kind="restaurant"] .dw-guest[data-phase="burnt"] .dw-bubble { background:#dabaad; }
+/* The kitchen has two texture samples per game pixel. Downsample only on low-DPI displays. */
+@media (max-resolution:1.5dppx) {
+  .dw-board[data-kind="restaurant"] .dw-image canvas { image-rendering:auto; }
+}
+
+/* The restaurant shares the top clock and keeps the complete worktop in one row. */
+#aquarium:has(.dw-tally) > #dock, #hud:has(.dw-tally) :is(.stat,#speed-toggle) { display:none; }
+#aquarium > #hud:has(.dw-tally) {
+  display:flex; flex-wrap:nowrap; align-items:center; gap:4px;
+  height:clamp(34px,8.8cqh,60px); min-height:34px; padding:1px 7px 3px;
+}
+#hud:has(.dw-tally) .calendar { flex:0 0 auto; }
+#hud:has(.dw-tally) .pace { margin-inline-start:0; }
+#hud:has(.dw-tally) .identity { max-width:22cqw; }
+#hud:has(.dw-tally) .identity .sprite { width:clamp(28px,7.4cqh,48px); }
+#hud .dw-tally {
+  display:flex; align-items:center; gap:5px; align-self:stretch; margin-inline:auto;
+  padding:0 clamp(5px,1cqw,14px); border:1px solid #608d9c; border-radius:5px;
+  background:linear-gradient(#244e61,#143343); color:#ecdfb6; box-shadow:inset 0 1px #537184;
+  font-size:clamp(12px,1.55cqw,17px); font-weight:700; line-height:1.05;
+  font-variant-numeric:tabular-nums; cursor:pointer; touch-action:manipulation;
+}
+.dw-tally strong { color:#ffdf86; font-size:1.24em; }
+.dw-chain { border-left:1px solid #638492; margin-left:.3em; padding-left:.65em; color:#a0eee1; font-size:.9em; }
+.dw-chain b { font-size:1.4em; color:#e7fff9; }
+.dw-chain b:not([data-tier="0"]) { color:#ffdb74; }
+.dw-board[data-kind="restaurant"] {
+  display:flex; flex-direction:column;
+}
+.dw-board[data-kind="restaurant"] .dw-play { flex:0 1 36cqw; grid-template-columns:minmax(0,1fr); }
+.dw-board[data-kind="restaurant"] .dw-foot { flex:none; }
+.dw-board[data-kind="restaurant"] .dw-image {
+  width:min(100cqw,354cqh); height:min(100cqh,36cqw);
+}
+.dw-board[data-kind="restaurant"] .dw-foot {
+  grid-template-columns:minmax(0,1fr) auto auto auto; gap:5px;
+  padding:2px 6px; background:linear-gradient(#204252,#133141);
+}
+.dw-board[data-kind="restaurant"] .dw-utils { flex-direction:row; margin:0; gap:5px; }
+.dw-board[data-kind="restaurant"] .dw-foot button {
+  white-space:nowrap; font-size:clamp(11px,1.5cqw,15px); line-height:1;
+  min-height:clamp(30px,7.9cqh,44px); padding:3px 7px; min-width:44px;
+}
+.dw-board[data-kind="restaurant"] .dw-status { line-height:1.14; }
+.dw-board[data-kind="restaurant"] .dw-queue { padding:3px 7px 4px; gap:6px; min-height:clamp(55px,14cqh,77px); }
+.dw-board[data-kind="restaurant"] .dw-guest { grid-template-columns:20% minmax(0,1fr); max-width:24.6%; }
+.dw-board[data-kind="restaurant"] .dw-bubble {
+  grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto auto auto;
+  padding:3px 4px 5px; column-gap:3px; line-height:1.08;
+}
+.dw-board[data-kind="restaurant"] .dw-sample {
+  grid-row:1/3; align-self:center; pointer-events:none; border-radius:3px;
+  display:grid; justify-items:center; background:#24547b; color:white;
+  font:bold 10px/1.1 sans-serif; text-align:center; overflow:hidden;
+}
+.dw-board[data-kind="restaurant"] .dw-sample canvas { width:clamp(33px,4.6cqw,48px); height:auto; max-height:clamp(20px,5.8cqh,36px); object-fit:contain; background:#e4f2fa; }
+.dw-board[data-kind="restaurant"] .dw-bubble :is(b,.dw-request) { grid-column:2; }
+.dw-board[data-kind="restaurant"] .dw-portrait img { height:clamp(41px,5cqw,62px); }
+.dw-board[data-kind="restaurant"] .dw-bubble b { font-size:clamp(11px,1.47cqw,16px); }
+.dw-board[data-kind="restaurant"] .dw-bubble small { grid-column:1/-1; justify-self:stretch; justify-content:space-between; gap:2px; font-size:clamp(10px,1.22cqw,13px); }
+.dw-board[data-kind="restaurant"] .dw-bubble i { height:3px; }
+.dw-progress .dw-stat dd { font-size:1.28em; padding-block:4px; color:var(--dw-gold); }
+
+@container aquarium-game (max-width:760px) {
+  .dw-board[data-kind="restaurant"] .dw-queue { padding-inline:4px; gap:4px; }
+  .dw-board[data-kind="restaurant"] .dw-queue .dw-guest { grid-template-columns:30px minmax(0,1fr); }
+  .dw-board[data-kind="restaurant"] .dw-foot button { padding-inline:5px; }
+  .dw-board[data-kind="restaurant"] .dw-bubble canvas { width:31px; }
+  .dw-board[data-kind="restaurant"] .dw-bubble b { font-size:11px; }
+}
+@container aquarium-game (max-width:708px) {
+  .dw-board[data-kind="restaurant"] .dw-sample { display:none; }
+  .dw-board[data-kind="restaurant"] .dw-bubble { grid-template-columns:0 minmax(0,1fr); column-gap:0; }
+  .dw-board[data-kind="restaurant"] .dw-foot { gap:3px; padding-inline:3px; }
+  .dw-board[data-kind="restaurant"] .dw-utils { gap:3px; }
+  #hud:has(.dw-tally) .identity-type,#hud .dw-sales-label { display:none; }
+}
+@container aquarium-game (max-width:590px) {
+  #hud:has(.dw-tally) .identity { display:none; }
+  .dw-board[data-kind="restaurant"] .dw-queue .dw-guest { grid-template-columns:24px minmax(0,1fr); }
+  .dw-board[data-kind="restaurant"] .dw-bubble small { font-size:9px; }
+}
+
+.dw-board[data-kind="restaurant"] [data-duty="ingredient"] { touch-action:none; }
+.dw-hit[data-drop] { outline:3px solid #8bffcb; outline-offset:-3px; box-shadow:inset 0 0 16px #39ffcb88; }
+.dw-flight,.dw-served { position:absolute; z-index:3; pointer-events:none; }
+.dw-flight { width:clamp(54px,9cqw,115px); height:auto; left:0; top:0; filter:drop-shadow(0 4px 3px #21152599); }
+.dw-served { display:flex; align-items:center; justify-content:center; background:#ffedac; color:#704119; font-weight:bold; border:2px solid #ffad32; border-radius:6px; box-shadow:0 0 14px #ffdf89; }
+.dw-served img { height:91%; image-rendering:pixelated; }
+.dw-guest[data-near="true"] .dw-bubble { border-color:#ffbb4e; box-shadow:inset 0 -4px #ffbb4e; }
+.dw-board[data-kind="restaurant"] .dw-feedback { top:10%; left:73%; background:#11273ce6; border-radius:5px; padding:3px 7px; }
+.dw-board[data-kind="restaurant"] .dw-feedback b { font-size:clamp(14px,2.3cqw,23px); }
+.dw-board[data-kind="restaurant"] .dw-feedback small { font-size:clamp(10px,1.5cqw,14px); }
+
+/* Diners stand at the back of the same counter as the prep stations. */
+.dw-dining { flex:1 0 auto; display:flex; flex-direction:column; justify-content:end; position:relative; isolation:isolate; overflow:hidden; background:#146588; }
+.dw-dining > canvas { position:absolute; inset:0; width:100%; height:100%; z-index:-1; image-rendering:pixelated; }
+.dw-board .dw-dining .dw-queue { padding:5px 5px 6px; gap:4px; align-items:end; min-height:clamp(58px,18cqh,104px); border:none; background:none; }
+.dw-board .dw-dining .dw-queue .dw-guest { grid-template-columns:28% minmax(0,1fr); align-items:center; }
+.dw-board .dw-dining .dw-guest::after {
+  content:attr(data-place); position:absolute; bottom:0; left:0; pointer-events:none;
+  width:1.25em; height:1.25em; background:#163c55; border:1px solid #ffcf77; color:#fff3d1;
+  text-align:center; line-height:1.25; font-weight:800; font-size:clamp(10px,1.35cqw,14px); border-radius:50%;
+}
+.dw-board .dw-dining .dw-portrait { align-self:end; }
+.dw-board .dw-dining .dw-portrait img { height:clamp(45px,15cqh,88px); object-position:bottom; }
+.dw-board .dw-dining .dw-bubble { border-radius:8px; padding:3px 4px 5px; }
+.dw-board .dw-dining .dw-guest[data-phase="waiting"]:not([data-current="true"]) .dw-bubble { background:#fff7dd; border-color:#ffce83; }
+.dw-board .dw-dining .dw-bubble canvas { width:clamp(30px,4.25cqw,51px); }
+.dw-board .dw-dining .dw-bubble b { font-size:clamp(11px,1.36cqw,16px); }
+.dw-dining .dw-wait { margin:auto; padding:5px 14px; border-radius:8px; background:#143553df; }
+@container aquarium-game (max-width:900px){
+  .dw-board .dw-dining .dw-queue .dw-guest { grid-template-columns:23% minmax(0,1fr); }
+  .dw-board .dw-dining .dw-bubble { padding-inline:2px; column-gap:1px; }
+  .dw-board .dw-dining .dw-bubble canvas { width:29px; }
+}
+
+@container aquarium-game (max-aspect-ratio: 17/10) {
+  .dw-board .dw-dining .dw-queue .dw-guest { grid-template-columns:35% minmax(0,1fr); }
+  .dw-board .dw-dining .dw-portrait img { height:clamp(48px,10cqw,165px); }
+  .dw-board .dw-dining .dw-bubble { padding:6px 6px 9px; }
+}

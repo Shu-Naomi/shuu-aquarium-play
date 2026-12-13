@@ -34,7 +34,7 @@ import { mountDirector } from './director-ui.js';
 import { installDirectorAudioUnlock, primeDirectorAudio } from './director-audio.js';
 import { ensureAnimalRecords } from './animal-records.js';
 import { buyFeedPack, feedSummary, setAutoFeedOrder } from './care-supplies.js';
-import { PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
+import { storageCapacity, PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
 import { syncGuide, starterOffers } from './guide.js';
 import { stampBookMarkup, stampIcon } from './stamp-book.js';
@@ -642,8 +642,8 @@ function commerceFigures(e,status){
   return {
     status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。':status.label,
     staff:product.role?(staff?staff.name+'（'+product.role+'）':product.role+'が未配置'):'無人販売',
-    stock:settings.stock+' / '+product.capacity, price:yen(settings.price),
-    full:shelf.length?shelf.every(g=>g.stock===g.capacity):settings.stock>=product.capacity,
+    stock:settings.stock+' / '+storageCapacity(e), price:yen(settings.price),
+    full:shelf.length?shelf.every(g=>g.stock===g.capacity):settings.stock>=storageCapacity(e),
     stockLines:shelf.map(g=>g.name+' '+g.stock+'/'+g.capacity).join('、'),
     todayUsers:today.units+'人',monthUsers:month.units+'人',todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
     todayCost:yen(today.cost),monthCost:yen(month.cost),todayGross:yen(today.revenue-today.cost),monthGross:yen(month.revenue-month.cost),
@@ -1904,7 +1904,10 @@ document.addEventListener('click',ev=>{
     if(preparing() || readingReceptionResult())return;
     if(game.bankrupt){toast('この経営は終了しました');return;}
     if(game.directorShift && !['0','1'].includes(b.dataset.speed))return;
-    skipTarget=null;game.speed=Number(b.dataset.speed);lastFrame=null;setHud();return;
+    skipTarget=null;game.speed=Number(b.dataset.speed);lastFrame=null;
+    // Flush the kitchen's throttled ticket labels on the same frame as the clock.
+    if(game.directorShift?.type==='restaurant')directorView?.update(true);
+    setHud();return;
   }
   if(b.dataset.menu){
     if(b.dataset.menu==='walk'){enterWalk();return;}
@@ -2115,12 +2118,12 @@ function refreshFinanceLedger(){
 const ledgerMarkup=new WeakMap();
 function frame(now){
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
-  if(slot && !backgrounded && !game.bankrupt && !readingReceptionResult() && (game.hasOpened || isCreator(game))){
+  if(slot && !backgrounded && !game.bankrupt && !directorView?.holdsClock() && !readingReceptionResult() && (game.hasOpened || isCreator(game))){
     const onDuty=!!game.directorShift;
     const skipping=skipTarget!==null && !onDuty;
     setAdmissionView(game,!skipping && !onDuty && !page && !walking && !view.draft);
     const clockMode=onDuty?'director':walking?'walk':'management';
-    const amount=skipping?Math.min(720,Math.max(0,skipTarget-game.minute-(game.clockFraction||0))):delta*timeRate(clockMode)*game.speed;
+    const amount=skipping?Math.min(720,Math.max(0,skipTarget-game.minute-(game.clockFraction||0))):delta*timeRate(clockMode,game.directorShift?.type)*game.speed;
     if(amount>0){
       const accelerated=skipping||game.speed>1;
       const res=advance(game,amount,{stopOnEvent:accelerated, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});

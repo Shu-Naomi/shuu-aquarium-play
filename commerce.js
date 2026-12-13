@@ -6,7 +6,7 @@ import { staffShiftPhase } from './staff-conditions.js';
 import { staffAtPost } from './staff-work.js';
 import { completedTask, taskMinutes } from './staff-service.js';
 import { staffStationReachable } from './staff-stations.js';
-import { KITCHEN_RECIPES, kitchenOffer } from './kitchen.js';
+import { KITCHEN_RECIPES, kitchenOffer, kitchenCapacity } from './kitchen.js';
 import { directorAt, reservedStock, endDirectorShift } from './director-service.js';
 
 // Each offer has a stable product ID independent of its fixture and selling price.
@@ -63,6 +63,7 @@ export const MAX_VISITOR_PURCHASES = 2;
 const dayOf = state => Math.floor(state.minute / 1440);
 const hasProduct = type => Object.hasOwn(PRODUCTS, type);
 
+export const storageCapacity=item=>item.type==='restaurant'?kitchenCapacity(item).pantry:PRODUCTS[item.type].capacity;
 export function commerceSettings(item) {
   if (!item || !hasProduct(item.type)) return null;
   // The supplier provides the opening consignment. Wholesale is settled once, at sale.
@@ -198,11 +199,11 @@ function deliveryProblem(state, item, director = false) {
 
 function missingUnits(item) {
   if (item.type==='shop' && item.commerce?.shopLines) return shopShelf(item).reduce((sum,g)=>sum+g.capacity-g.stock,0);
-  return PRODUCTS[item.type].capacity-commerceSettings(item).stock;
+  return storageCapacity(item)-commerceSettings(item).stock;
 }
 function receiveDelivery(state,item,staffed,units) {
   const shopLines=item.commerce?.shopLines;
-  updateSettings(item,{stock:PRODUCTS[item.type].capacity,lastDeliveryDay:dayOf(state),
+  updateSettings(item,{stock:storageCapacity(item),lastDeliveryDay:dayOf(state),
     ...(shopLines?{shopLines:{'ray-keyring':8,'jelly-postcard':10}}:{})});
   if(!staffed || !units)return;
   const person=facilityStaff(state,item);

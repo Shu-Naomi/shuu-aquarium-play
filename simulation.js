@@ -164,7 +164,9 @@ export function isOpen(state) {
 }
 
 // The optional future activities share this same clock; their speed factor is provisional.
-export function timeRate(mode = 'management') {
+export function timeRate(mode = 'management', facilityType) {
+  // Keep expiry, cooking and saving on one clock. A 75-minute kitchen ticket lasts 60 real seconds.
+  if (mode === 'director' && facilityType === 'restaurant') return 1.25;
   return mode === 'director' || mode === 'fishing' || mode === 'cooking' ? 2.5 : 5;
 }
 
@@ -379,7 +381,7 @@ function beginUsing(state, v) {
 // management clock. Preserve their real-time dwell while the slower work clock
 // is active; customer patience and all cooking still use the shared game minute.
 function galleryDwell(state, minutes) {
-  return state.directorShift ? Math.ceil(minutes*timeRate('director')/timeRate()) : minutes;
+  return state.directorShift ? Math.ceil(minutes*timeRate('director',state.directorShift.type)/timeRate()) : minutes;
 }
 
 export function finishCommercialVisit(state,v,item,name) {

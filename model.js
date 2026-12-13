@@ -11,7 +11,7 @@ import { mixedJointItems, validAnimalCareState } from './animal-care.js';
 import { initializeCollection } from './species-collection.js';
 import { animalsAt, ensureAnimalRecords, measureCollection, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
 import { tankContents, transferFish } from './joint-livestock.js';
-import { validShopLines, PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
+import { storageCapacity, validShopLines, PRODUCTS, MAX_COMMERCE_PRICE, MAX_VISITOR_PURCHASES } from './commerce.js';
 import { endDirectorShift, maintainDirectorShift, restoreDirectorClock, validDirectorService } from './director-service.js';
 import { validKitchenItem } from './kitchen.js';
 import { validFeedSupplies } from './care-supplies.js';
@@ -818,7 +818,7 @@ function validFacilityCommerce(state, item) {
   if (isCreator(state) || !Object.hasOwn(PRODUCTS, item.type)) return false;
   const s = item.commerce;
   return s != null && Number.isSafeInteger(s.price) && s.price >= 0 && s.price <= MAX_COMMERCE_PRICE &&
-    Number.isSafeInteger(s.stock) && s.stock >= 0 && s.stock <= PRODUCTS[item.type].capacity &&
+    Number.isSafeInteger(s.stock) && s.stock >= 0 && s.stock <= storageCapacity(item) &&
     typeof s.autoRestock === 'boolean' && typeof s.enabled === 'boolean' &&
     (!Object.hasOwn(s, 'lastDeliveryDay') || (Number.isSafeInteger(s.lastDeliveryDay) && s.lastDeliveryDay >= 0));
 }

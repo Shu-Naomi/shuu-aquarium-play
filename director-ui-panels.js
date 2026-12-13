@@ -1,5 +1,5 @@
 import { availableRecipes, kitchenMenu, kitchenCapacity } from './kitchen.js';
-import { kitchenIcon } from './kitchen-art.js';
+import { menuIcon } from './kitchen-plates.js';
 import { upgradeCost } from './model.js';
 import { directorAudioSettings } from './director-audio.js';
 
@@ -15,15 +15,21 @@ const detail=(label,text)=>`<div><dt>${esc(label)}</dt><dd>${esc(text)}</dd></di
 const actions=(...buttons)=>'<div class="dw-modal-actions">'+buttons.join('')+'</div>';
 const heading=(icon,title,body)=>`<div class="dw-modal-title"><span class="sprite ${icon}" aria-hidden="true"></span><h3>${esc(title)}</h3></div>${body}`;
 
-export function settingsPanel(item) {
+function equipment(item){
+  const c=kitchenCapacity(item);
+  return '鍋 '+c.pots+'・パン '+c.pans+'・共用コンロ '+c.burners+'口・フライヤー '+c.stations.fryer+'・ドリンク '+c.stations.drink+'・盛付 '+c.prep+'・提供 '+c.stock+'・食材 '+c.pantry;
+}
+
+export function settingsPanel(item,guide=true,held=[]) {
   const s=directorAudioSettings(),value=Math.round(s.volume*100);
   const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label>${button('preview','♪ 試聴',{disabled:!s.enabled||!value})}</div></fieldset>`;
   let kitchen='';
   if(item.type==='restaurant'){
-    const enabled=kitchenMenu(item), capacity=kitchenCapacity(item), rec=item.kitchenRecords??{};
-    const cards=availableRecipes(item).map(r=>button('menu',`<img alt="" src="${kitchenIcon(r.id,'stock')}"><span>${esc(r.name)}<small>${enabled.includes(r.id)?'提供中':'休止中'} · 熟練 ${rec.mastery?.[r.id]??0}</small></span>`,{value:r.id,pressed:enabled.includes(r.id),kind:'dw-recipe'})).join('');
+    const enabled=kitchenMenu(item), rec=item.kitchenRecords??{};
+    const cards=availableRecipes(item).map(r=>button('menu',`<img alt="" src="${menuIcon(r.id)}"><span>${esc(r.name)}<small>${enabled.includes(r.id)?'提供中':'休止中'} · 熟練 ${rec.mastery?.[r.id]??0}</small></span>`,{value:r.id,pressed:enabled.includes(r.id),kind:'dw-recipe'})).join('');
+    const discard=held.length?button('ask-clear','注文待ちの皿を片付ける（'+held.length+'皿）'):'';
     const next=availableRecipes({...item,level:item.level+1}).filter(r=>r.level===item.level+1).map(r=>r.name);
-    kitchen=`<fieldset><legend>厨房 Lv.${item.level}</legend><span>グリル ${capacity.stations.grill}枠 · 提供台 ${capacity.stock}枠</span> ${item.level<5?button('upgrade','設備強化 '+yen(upgradeCost(item)),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
+    kitchen=`<fieldset><legend>厨房 Lv.${item.level} · 設定中は時間停止</legend>${button('guide','操作の光枠 '+(guide?'ON':'OFF'),{pressed:guide})} <span>${equipment(item)}</span> ${discard} ${item.level<5?button('upgrade','設備強化 '+yen(upgradeCost(item)),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
   }
   return heading('icon-facility','業務設定',`<div class="dw-settings-body">${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
 }
@@ -36,12 +42,18 @@ export function confirmPanel(type,game,item,list,order) {
     body=`<p>${esc(order.name)} · 基準 ${yen(order.price)} × 0.80 ＝ <b>${yen(revenue)}</b>${order.cost?' · 原価 '+yen(order.cost):''}</p>`;
     act='skip';primary='この注文を処理';disabled=game.speed===0 || game.minute<order.eligibleAt;
     if(disabled)body+='<p>'+ (game.speed===0?'再開してから処理しよう。':'受付処理中だよ。')+'</p>';
+  }else if(type==='clear'){
+    const held=game.directorShift?.held??[];
+    title='注文待ちの料理を廃棄する？';
+    body='<p>'+held.map(d=>esc(d.name)).join('・')+'　原価 '+yen(held.reduce((sum,d)=>sum+d.cost,0))+'</p>';
+    act='clear-held';primary='廃棄する';disabled=!held.length;
   }else if(type==='upgrade'){
     title='厨房設備を強化';body=`<p>Lv.${item.level} → ${item.level+1}　強化費 ${yen(upgradeCost(item,game))}　現金 ${yen(game.cash)}</p>`;
+    body+='<p>現在　'+equipment(item)+'</p><p>強化後　'+equipment({...item,level:item.level+1})+'</p><p>鍋とフライパンはコンロを共用。増えた食材枠は補充で使えるよ。</p>';
     act='buy-upgrade';primary='資金で強化する';disabled=game.cash<upgradeCost(item,game);
   }else{
     title='館長の業務を終了する？';
-    const waste=list.filter(o=>o.kitchen).reduce((n,o)=>n+o.cost,0);
+    const waste=[...list,...(game.directorShift?.held??[]),...(game.directorShift?.surplus??[])].filter(o=>o.kitchen).reduce((n,o)=>n+o.cost,0);
     body=`<p>未処理 ${list.length}件。${item.type==='counter'?'お客さんはセルフ支払いに戻るよ。':'未提供の注文の売上は0円。'}${waste?'調理に使った食材の原価 '+yen(waste)+' を精算するよ。':''}</p>`;
     act='finish';primary='業務を終了';
   }
