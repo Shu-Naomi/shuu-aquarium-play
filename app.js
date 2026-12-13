@@ -42,8 +42,11 @@ import { showHarborReward, clearHarborReward } from './harbor-fx.js';
 import { setAdmissionView } from './admission-pop.js';
 import { swimLayout } from './fish-sheet-layout.js';
 
+import { showOpening } from './opening.js';
+
 installDirectorAudioUnlock();
 const $ = id => document.getElementById(id);
+const opening = $('opening');
 function unlockRankAudio(){
   if(slot && !isCreator(game) && rankSoundEnabled())primeRankSound();
 }
@@ -201,7 +204,9 @@ $('closure-home').addEventListener('click',()=>{
   slot=null;pendingSlot=null;pendingManagement=null;
   try{localStorage.setItem(SLOT_PREFIX+'active','title');}catch{}
   showMap(createGame('management',{difficulty:'normal',advisorEnabled:false}));
-  $('panel').querySelector('[data-action=maps]')?.focus({preventScroll:true});
+  showOpening({intro:false, onStart(){
+    $('panel').querySelector('[data-action=maps]')?.focus({preventScroll:true});
+  }});
 });
 $('closure-recover').addEventListener('click',()=>{
   const saved=beforeClosure();
@@ -251,7 +256,7 @@ function refreshGuide(allowEffects=true){
   prompt.style.setProperty('--progress',(progress*100)+'%');
 }
 function storeGame(announce=false) {
-  if(!slot)return true;
+  if(!opening.hidden || !slot)return true;
   if(game.bankrupt){if(announce)toast('営業終了前のセーブを保持しています');return true;}
   refreshGuide();
   const saved = saveGame(game,undefined,slotKey(slot),slotMode(slot)) && (!announce || saveGame(game,undefined,slotKey(slot,'manual'),slotMode(slot)));
@@ -2044,6 +2049,7 @@ document.addEventListener('submit',ev=>{
   skipTarget=t;game.speed=1;closePanel();toast('指定日へ進行中 · 停止ボタンで中断できるよ');lastFrame=null;setHud();
 });
 document.addEventListener('keydown',ev=>{
+  if(!opening.hidden)return;
   if(page==='staff-person' && ev.target.matches('[data-staff-tab]')){
     const keys=Object.keys(staffTabs), at=keys.indexOf(staffTab);
     const directions={ArrowLeft:(at+keys.length-1)%keys.length,ArrowRight:(at+1)%keys.length,Home:0,End:keys.length-1};
@@ -2065,7 +2071,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',()=>{storeGame();});
 window.addEventListener('pageshow',event=>{
-  if(event.persisted){syncDashboardLayout($('aquarium'),$('panel'),page,isCreator(game));navState();}
+  if(event.persisted && opening.hidden){syncDashboardLayout($('aquarium'),$('panel'),page,isCreator(game));navState();}
 });
 let liveCareSection=null,liveCareHTML='';
 function refreshCareDisplay(){
@@ -2117,6 +2123,7 @@ function refreshFinanceLedger(){
 }
 const ledgerMarkup=new WeakMap();
 function frame(now){
+  if(!opening.hidden){lastFrame=null;requestAnimationFrame(frame);return;}
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
   if(slot && !backgrounded && !game.bankrupt && !directorView?.holdsClock() && !readingReceptionResult() && (game.hasOpened || isCreator(game))){
     const onDuty=!!game.directorShift;
@@ -2177,4 +2184,8 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 let lastDraftCheck=0,lastPanelCheck=0,lastNoticeCheck=0,lastCareCheck=0;
-syncGuide(game);syncStaffWork(game);renderPanel();renderDraft();resumeSetup();setHud();refreshNotifications(performance.now());requestAnimationFrame(frame);
+showOpening({resume:!!slot, onStart(){
+  syncGuide(game);syncStaffWork(game);renderPanel();renderDraft();
+  resumeSetup();setHud();refreshNotifications(performance.now());
+  requestAnimationFrame(frame);
+}});

@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#112b48">
   <meta name="color-scheme" content="dark">
   <title>潮音水族館 | 水族館経営シミュレーション</title>
+  <link rel="preload" as="image" href="./assets/studio-shu.webp">
+  <link rel="preload" as="image" href="./assets/shione-gallery.webp">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/icon-192.png">
   <link rel="stylesheet" href="./style.css">
@@ -24,10 +26,46 @@
   <link rel="stylesheet" href="./stamp-book.css">
   <link rel="stylesheet" href="./guide.css">
   <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./opening.css">
 </head>
 <body>
   <div id="landscape-stage">
-  <main id="aquarium" aria-label="潮音水族館 経営画面">
+  <section id="opening" aria-label="潮音水族館">
+    <button type="button" id="studio-intro" aria-label="Team犬小屋豆柴工房　ロゴをスキップ">
+      <span class="studio-stage" aria-hidden="true">
+        <img id="studio-frames" hidden src="./assets/studio-shu.webp" alt="">
+        <canvas width="1536" height="247"></canvas>
+        <span class="studio-name"><small>Team</small>犬小屋豆柴工房<span class="studio-seal"><svg class="paw" viewBox="0 0 24 23" aria-hidden="true"><ellipse cx="4" cy="8" rx="3" ry="4" transform="rotate(-24 4 8)"/><ellipse cx="10" cy="4" rx="3" ry="4"/><ellipse cx="16" cy="4" rx="3" ry="4"/><ellipse cx="21" cy="9" rx="3" ry="4" transform="rotate(24 21 9)"/><path d="M12 11c-4 0-8 5-8 8 0 5 5 3 8 2 3 1 8 3 8-2 0-3-4-8-8-8z"/></svg></span></span>
+      </span>
+      <span class="studio-skip">スキップ  〉</span>
+    </button>
+    <div id="shione-title" hidden>
+      <div class="title-water" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <button type="button" id="title-enter">
+        <span class="title-lockup">
+          <svg class="title-emblem" viewBox="0 0 264 54" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+            <defs>
+              <g id="tide">
+                <path d="M4 35H51C77 35 89 19 105 29Q112 34 106 37Q102 38 103 34M34 40Q53 44 74 37T99 39Q105 45 117 42"/>
+                <path fill="currentColor" stroke="none" d="M25 20l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM81 10l1.5 4.5L87 16l-4.5 1.5L81 22l-1.5-4.5L75 16l4.5-1.5z"/>
+                <circle cx="60" cy="24" r="2"/><circle cx="96" cy="21" r="1"/>
+              </g>
+            </defs>
+            <use href="#tide"/><use href="#tide" transform="translate(264 0) scale(-1 1)"/>
+            <path d="M132 46L111 28Q108 22 115 20Q116 13 123 14Q125 8 132 11Q139 8 141 14Q148 13 149 20Q156 22 153 28Z" stroke-width="2"/>
+            <path d="M115 20L132 46L123 14M149 20L132 46L141 14M132 11V46" stroke-width="1.6"/>
+            <circle cx="132" cy="44" r="5" fill="#fffce0"/>
+          </svg>
+          <strong>潮音水族館</strong>
+          <span class="title-en" lang="en">SHIONE AQUARIUM</span>
+          <span class="title-start">タップしてはじめる</span>
+        </span>
+      </button>
+      <button type="button" id="title-replay"><svg class="paw" viewBox="0 0 24 23" aria-hidden="true"><ellipse cx="4" cy="8" rx="3" ry="4" transform="rotate(-24 4 8)"/><ellipse cx="10" cy="4" rx="3" ry="4"/><ellipse cx="16" cy="4" rx="3" ry="4"/><ellipse cx="21" cy="9" rx="3" ry="4" transform="rotate(24 21 9)"/><path d="M12 11c-4 0-8 5-8 8 0 5 5 3 8 2 3 1 8 3 8-2 0-3-4-8-8-8z"/></svg> ロゴ再生</button>
+      <span id="title-version"></span>
+    </div>
+  </section>
+  <main id="aquarium" inert aria-label="潮音水族館 経営画面">
     <header id="hud" aria-label="水族館の経営状況">
       <div class="identity" aria-labelledby="venue-title">
         <span class="sprite icon-whale" aria-hidden="true"></span>
