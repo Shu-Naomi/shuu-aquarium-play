@@ -112,6 +112,7 @@ function texture(frequency,width,length,delay,level) {
 const ring=(hz,delay=0,duration=.16,level=.22)=>note('sine',hz,hz,delay,duration,level);
 const pluck=(hz,end,delay=0,duration=.09,level=.21)=>note('triangle',hz,end,delay,duration,level);
 const cues = {
+  bark(){texture(1050,.9,.16,0,.24);pluck(295,135,0,.19,.19);pluck(575,235,.012,.13,.07);},
   arrival(){ring(1046.5,0,.22);ring(784,.105,.24);},
   issue(){texture(1600,.8,.16,0,.3);pluck(175,260,.03,.1);pluck(340,285,.14,.06);},
   scan(){ring(1770,.01,.095);},
