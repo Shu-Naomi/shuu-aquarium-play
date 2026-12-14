@@ -20,7 +20,7 @@ function equipment(item){
   return '鍋 '+c.pots+'・パン '+c.pans+'・共用コンロ '+c.burners+'口・フライヤー '+c.stations.fryer+'・ドリンク '+c.stations.drink+'・盛付 '+c.prep+'・提供 '+c.stock+'・食材 '+c.pantry;
 }
 
-export function settingsPanel(item,guide=true,held=[]) {
+export function settingsPanel(item,guide=true,held=[],hands=true) {
   const s=directorAudioSettings(),value=Math.round(s.volume*100);
   const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label>${button('preview','♪ 試聴',{disabled:!s.enabled||!value})}</div></fieldset>`;
   let kitchen='';
@@ -31,7 +31,7 @@ export function settingsPanel(item,guide=true,held=[]) {
     const next=availableRecipes({...item,level:item.level+1}).filter(r=>r.level===item.level+1).map(r=>r.name);
     kitchen=`<fieldset><legend>厨房 Lv.${item.level} · 設定中は時間停止</legend>${button('guide','操作の光枠 '+(guide?'ON':'OFF'),{pressed:guide})} <span>${equipment(item)}</span> ${discard} ${item.level<5?button('upgrade','設備強化 '+yen(upgradeCost(item)),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
   }
-  return heading('icon-facility','業務設定',`<div class="dw-settings-body">${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
+  return heading('icon-facility','業務設定',`<div class="dw-settings-body"><fieldset><legend>操作</legend>${button('hands','両手パネル '+(hands?'ON':'OFF'),{pressed:hands})} <span>左で選び、右で仕上げ。中央も直接タップできるよ。</span></fieldset>${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
 }
 
 export function confirmPanel(type,game,item,list,order) {

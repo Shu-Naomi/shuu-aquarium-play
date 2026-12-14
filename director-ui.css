@@ -5,17 +5,12 @@
 .is-walking #panel[data-page="director"] { z-index:12; }
 .dw-board {
   --dw-cream:#f8e8b9; --dw-ink:#f2f2e2; --dw-dim:#bad0d1; --dw-gold:#f3ca77;
-  position:relative; display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; gap:0;
+  position:relative; display:flex; flex-direction:column; gap:0;
   min-height:0; width:100%; flex:1; overflow:hidden; color:var(--dw-ink);
   background:#183444; font-size:clamp(12px,1.6cqw,16px); line-height:1.25;
   font-variant-numeric:tabular-nums;
 }
 .dw-board * { box-sizing:border-box; }
-.dw-header { display:flex; align-items:center; gap:10px; padding:4px 10px; min-width:0; background:linear-gradient(#24485d,#183747); border-bottom:2px solid #b59b66; }
-.dw-header h2 { margin:0; display:flex; align-items:center; gap:6px; font-size:clamp(15px,2.3cqw,22px); letter-spacing:.04em; color:var(--dw-cream); line-height:1; }
-.dw-header h2 .sprite { width:1.45em; }
-.dw-shift-state { font-size:.88em; color:var(--dw-dim); }
-.dw-tools { display:flex; align-items:center; gap:4px; margin-inline-start:auto; }
 .dw-btn {
   padding:4px 10px; min-height:34px; border:1px solid #839698; border-radius:3px; color:var(--dw-ink);
   background:linear-gradient(#35586a,#254757); box-shadow:inset 0 1px #678294,0 1px #0e202f;
@@ -58,14 +53,6 @@
 .dw-hit:focus-visible { outline:2px solid #ffde95; outline-offset:-1px; }
 .dw-hit:active:not(:disabled) { background:#ffde8526; outline:1px solid #ffe29c; outline-offset:-2px; }
 .dw-hit:disabled { cursor:default; }
-.dw-score { min-width:0; min-height:0; padding:6px 8px; overflow:auto; scrollbar-width:thin; border-left:2px solid #a89268; background:linear-gradient(110deg,#1e4050,#163447); align-content:start; }
-.dw-total-label { color:#e6d7ae; font-size:.87em; }
-.dw-score>strong { display:block; margin:0 0 5px; color:#ffe4a2; font-size:clamp(17px,2.45cqw,28px); line-height:1.12; font-weight:780; overflow-wrap:anywhere; }
-.dw-score dl { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; }
-.dw-stat { min-width:0; border-top:1px solid #57727a; padding-top:2px; }
-.dw-stat dt { font-size:.79em; color:var(--dw-dim); }
-.dw-stat dd { margin:0; font-size:1em; font-weight:700; line-height:1.15; }
-.dw-stat [data-stat="combo"],.dw-stat [data-stat="multiplier"] { color:#f4d794; }
 .dw-utils { display:flex; flex-direction:column; gap:3px; margin-top:5px; }
 .dw-utils:empty { margin:0; }
 .dw-utils .dw-btn { min-height:30px; padding:3px; font-size:.85em; }
@@ -97,10 +84,6 @@
   position:absolute; left:50%; top:44%; width:7px; height:9px; border:1px solid #946133;
   background:#ffcf59; box-shadow:inset 2px 1px #fff4a4,1px 1px #835932; opacity:0;
 }
-.dw-stat [data-stat="combo"][data-tier="3"] { color:#a1ebd0; }
-.dw-stat [data-stat="combo"][data-tier="5"] { color:#ffe196; }
-.dw-stat [data-stat="combo"][data-tier="10"] { color:#ffb488; }
-.dw-stat [data-stat="combo"]:not([data-tier="0"])::after { content:" ◆";font-size:.6em;vertical-align:middle; }
 .dw-audio-control { appearance:none; justify-self:end; align-self:center; font:inherit; font-size:clamp(10px,1.35cqw,13px); font-weight:bold; color:#ffe4a4;
   border:1px solid #73939a; border-radius:3px; min-height:24px; white-space:nowrap; padding:1px 7px; background:#264758; cursor:pointer;touch-action:manipulation; }
 .dw-audio-control[data-muted="true"] { color:#cfd7d4; }
@@ -155,50 +138,23 @@
   }
   #aquarium:has(#panel[data-page="director"]:not([hidden])) > #hud .stat { display:none; }
   #aquarium:has(#panel[data-page="director"]:not([hidden])) > #hud .pace { margin-inline-start:auto; }
-  .dw-header { gap:7px; padding:2px 7px; }
-  .dw-header h2 .sprite { width:23px; }
-  .dw-tools .dw-btn { min-height:30px; padding:3px 7px; }
   .dw-queue { padding:2px 6px 4px; gap:4px; }
   .dw-foot { padding:2px 7px; }
-  .dw-score { padding:3px 5px; }
-  .dw-score>strong { margin-bottom:2px; }
-  .dw-stat { padding-top:1px; }
   .dw-utils { margin-top:3px; gap:2px; }
   .dw-utils .dw-btn { min-height:25px; }
 }
 @container aquarium-game (max-height:320px) {
-  .dw-tools .dw-btn { min-height:27px; }
-  .dw-header h2 { font-size:15px; }
   .dw-portrait { min-height:36px; }
   .dw-portrait img { height:36px; }
   .dw-bubble { min-height:37px; }
-  .dw-score dl { gap:1px 3px; }
   .dw-dialog { padding:5px 8px; }
   .dw-modal-title { padding-bottom:2px; }
   .dw-modal-actions { padding-top:3px; }
-}
-/* The shared time and warning bar stays usable. Put the shift controls above
-   the score rail, freeing another row for the tappable scene in short windows. */
-@container aquarium-game (max-height:380px) {
-  .dw-board { grid-template-columns:minmax(0,1fr) clamp(104px,17cqw,176px); grid-template-rows:auto minmax(0,1fr) auto; }
-  .dw-header { grid-column:2; grid-row:1; display:grid; align-content:center; justify-items:center; gap:2px; padding:2px; border-left:2px solid #a89268; }
-  .dw-header h2 { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; font-size:clamp(11px,1.53cqw,14px); letter-spacing:0; }
-  .dw-header h2 .sprite,.dw-header .dw-shift-state,.dw-tools [data-speed] { display:none; }
-  .dw-tools { margin:0; gap:3px; }
-  .dw-tools .dw-btn { min-height:26px; padding:3px 5px; line-height:1; font-size:clamp(11px,1.5cqw,13px); }
-  .dw-queue { grid-column:1; grid-row:1; }
-  .dw-play { grid-column:1/-1; grid-row:2; }
-  .dw-foot { grid-column:1/-1; grid-row:3; }
 }
 /* Share the queue with the guests actually present. Long orders can use the
    spare width when two guests are waiting, instead of stealing a row of art. */
 .dw-queue { display:flex; }
 .dw-guest { flex:1 1 0; max-width:184px; }
-.dw-tools .dw-btn { white-space:nowrap; }
-@container aquarium-game (max-height:380px) {
-  .dw-long-action { display:none; }
-  .dw-tools .dw-btn { min-width:40px; }
-}
 
 @container aquarium-game (max-width:760px) {
   .dw-queue[data-count="4"] { gap:3px; padding-inline:4px; }
@@ -213,10 +169,6 @@
   .dw-sound { flex-wrap:wrap; }
 }
 @container aquarium-game (max-height:320px) {
-  .dw-total-label { float:left; margin:2px 4px 0 0; font-size:9px; }
-  .dw-score>strong { font-size:15px; min-height:18px; line-height:1.15; }
-  .dw-score dl { clear:both; }
-  .dw-stat dt { line-height:1.05; }
   .dw-utils .dw-btn { min-height:24px; padding-block:2px; }
 }
 
@@ -230,10 +182,6 @@
   .dw-board[data-kind="counter"] .dw-dialog:has(.dw-accounts) .dw-record { margin:2px 0; }
   .dw-board[data-kind="counter"] .dw-dialog .dw-score-grid { gap:2px 8px; margin:3px 0; }
   .dw-board[data-kind="counter"] .dw-dialog .dw-final-sales { margin:3px 0; }
-}
-@container aquarium-game (max-height:320px) {
-  .dw-board[data-kind="counter"] .dw-total-label { float:none; margin:0; }
-  .dw-board[data-kind="counter"] .dw-score>strong { white-space:nowrap; }
 }
 
 /* The guide shares the exact focus rectangle with each touch target. */
@@ -267,7 +215,7 @@
   .dw-board[data-kind="restaurant"] .dw-image canvas { image-rendering:auto; }
 }
 
-/* The restaurant shares the top clock and keeps the complete worktop in one row. */
+/* The director shares the top clock and keeps the complete worktop in one row. */
 #aquarium:has(.dw-tally) > #dock, #hud:has(.dw-tally) :is(.stat,#speed-toggle) { display:none; }
 #aquarium > #hud:has(.dw-tally) {
   display:flex; flex-wrap:nowrap; align-items:center; gap:4px;
@@ -288,22 +236,8 @@
 .dw-chain { border-left:1px solid #638492; margin-left:.3em; padding-left:.65em; color:#a0eee1; font-size:.9em; }
 .dw-chain b { font-size:1.4em; color:#e7fff9; }
 .dw-chain b:not([data-tier="0"]) { color:#ffdb74; }
-.dw-board[data-kind="restaurant"] {
-  display:flex; flex-direction:column;
-}
-.dw-board[data-kind="restaurant"] .dw-play { flex:0 1 36cqw; grid-template-columns:minmax(0,1fr); }
-.dw-board[data-kind="restaurant"] .dw-foot { flex:none; }
 .dw-board[data-kind="restaurant"] .dw-image {
   width:min(100cqw,354cqh); height:min(100cqh,36cqw);
-}
-.dw-board[data-kind="restaurant"] .dw-foot {
-  grid-template-columns:minmax(0,1fr) auto auto auto; gap:5px;
-  padding:2px 6px; background:linear-gradient(#204252,#133141);
-}
-.dw-board[data-kind="restaurant"] .dw-utils { flex-direction:row; margin:0; gap:5px; }
-.dw-board[data-kind="restaurant"] .dw-foot button {
-  white-space:nowrap; font-size:clamp(11px,1.5cqw,15px); line-height:1;
-  min-height:clamp(30px,7.9cqh,44px); padding:3px 7px; min-width:44px;
 }
 .dw-board[data-kind="restaurant"] .dw-status { line-height:1.14; }
 .dw-board[data-kind="restaurant"] .dw-queue { padding:3px 7px 4px; gap:6px; min-height:clamp(55px,14cqh,77px); }
@@ -384,3 +318,103 @@
   .dw-board .dw-dining .dw-portrait img { height:clamp(48px,10cqw,165px); }
   .dw-board .dw-dining .dw-bubble { padding:6px 6px 9px; }
 }
+
+/* Keep the service surface between the player's thumbs. All three jobs share
+   the clock, sales and pause controls, leaving both short edges available. */
+
+.dw-board[data-kind] .dw-play { flex:1 1 0; grid-template-columns:minmax(0,1fr); }
+.dw-board[data-kind] .dw-dining { flex:0 0 auto; }
+.dw-board[data-kind] .dw-queue { flex:none; }
+.dw-board[data-kind] .dw-foot { flex:none; grid-template-columns:minmax(0,1fr) auto auto auto; gap:5px; padding:2px 6px; }
+.dw-board[data-kind] .dw-utils { flex-direction:row; margin:0; gap:5px; }
+.dw-board[data-kind] .dw-foot button { min-width:44px; min-height:clamp(30px,8cqh,44px); padding:3px 7px; font-size:clamp(11px,1.5cqw,15px); white-space:nowrap; }
+.dw-board[data-hands=on] .dw-play {
+  --reach:clamp(148px,21.5cqw,250px);
+  grid-template-columns:var(--reach) minmax(0,1fr) var(--reach);
+  background:#102b3a;
+}
+.dw-board[data-hands=off] .dw-pad { display:none; }
+.dw-board[data-hands=on] .dw-image { width:min(100cqw,calc(100cqh * var(--scene-ratio))); height:min(100cqh,calc(100cqw / var(--scene-ratio))); }
+.dw-pad {
+  --rim:#71cfc2; --bar:#26645f; --base:#143d42;
+  display:flex; flex-direction:column; min-width:0; min-height:0;
+  padding:clamp(4px,1.2cqh,12px) clamp(5px,.8cqw,12px) clamp(6px,1.8cqh,18px);
+  gap:5px; background:linear-gradient(var(--bar),var(--base) 76%);
+  border-inline:1px solid #102538; box-shadow:inset 0 2px var(--rim);
+  touch-action:none; user-select:none; -webkit-tap-highlight-color:transparent;
+}
+.dw-right { --rim:#e7b66b; --bar:#704830; --base:#402f30; }
+.dw-pad>strong {
+  display:flex; align-items:center; justify-content:center; gap:6px; color:#fff3d4;
+  line-height:1.3; font-size:clamp(13px,1.85cqw,20px); text-shadow:0 2px #092538;
+}
+.dw-pad>strong::before,.dw-pad>strong::after { content:""; width:5px; height:5px; background:var(--rim); transform:rotate(45deg); }
+.dw-keys {
+  display:grid; flex:1; min-height:0; grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:minmax(0,1fr); gap:clamp(5px,1.6cqh,10px);
+  max-height:clamp(170px,30cqw,385px); margin-block:auto;
+}
+.dw-keys:is([data-count="2"],[data-count="3"]) { grid-template-columns:minmax(0,1fr); }
+/* At seven recipes the two longer names occupy half a row. */
+.dw-left .dw-keys[data-count="7"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.dw-left .dw-keys[data-count="7"] .dw-key { grid-column:span 3; }
+.dw-left .dw-keys[data-count="7"] .dw-key:nth-child(-n+3) { grid-column:span 2; }
+.dw-key {
+  position:relative; margin:0; padding:1px 2px; min-width:0; min-height:0; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; gap:3px; flex-direction:column;
+  font:inherit; font-weight:700; font-size:clamp(13px,1.7cqw,19px); line-height:1.15;
+  background:linear-gradient(#ffefc9,#eed39d); color:#283543; border:1px solid #fff3c4;
+  border-radius:7px; box-shadow:inset 0 2px #fff7dc,0 3px #9a714b,0 4px #122636;
+  cursor:pointer; touch-action:none;
+}
+.dw-key>*,.dw-key span>* { pointer-events:none; }
+.dw-key span { min-width:0; }
+.dw-key :is(small,b) { display:block; white-space:nowrap; }
+.dw-key small { font-size:.78em; font-weight:600; }
+.dw-key i:not(:empty) { position:absolute; top:2px; right:3px; min-width:1.35em; background:#18394a; color:#fff6c9; font:700 12px/1.35 system-ui; border-radius:6px; }
+.dw-key canvas,.dw-key img { flex:none; height:min(51%,6.7cqw); max-width:92%; object-fit:contain; image-rendering:pixelated; }
+.dw-key canvas { aspect-ratio:4/3; }
+.dw-keys:is([data-count="2"],[data-count="3"]) .dw-key { flex-direction:row; }
+.dw-keys:is([data-count="2"],[data-count="3"]) canvas { height:min(75%,5.2cqw); max-width:32%; }
+.dw-keys[data-count="2"] .dw-key { font-size:clamp(18px,2.7cqw,30px); gap:7px; }
+.dw-key[data-value="adult-ticket"] { background:#c9f2df; }
+.dw-key[data-value="child-ticket"] { background:#ffd7a5; }
+.dw-key.current { outline:2px solid #ffd86e; outline-offset:0; }
+.dw-key.lit { background:linear-gradient(#acffe1,#64d6be); border-color:#fff5ad; box-shadow:inset 0 0 0 2px #fff7b4,0 3px #258c87; color:#113941; }
+.dw-right .dw-key.lit { background:linear-gradient(#ffe991,#ffb64e); color:#4a260e; box-shadow:inset 0 0 0 2px #fff4bd,0 3px #bb652f; }
+.dw-key.urgent { background:#b7402c; color:#fff; }
+.dw-key:disabled { opacity:.68; cursor:default; box-shadow:inset 0 2px #69573e66; }
+.dw-key.empty { background:#17263555; border:1px solid #eddbbb33; box-shadow:inset 0 2px 3px #04122870; }
+.dw-key.empty::before { content:""; width:6px; height:6px; border-radius:50%; background:#efd7ac59; }
+.dw-key:enabled:is(:active,[data-down]) { transform:translateY(2px); box-shadow:inset 0 2px 4px #19324250; filter:brightness(1.12); }
+.dw-key:focus-visible { outline:3px solid white; outline-offset:0; }
+.dw-board[data-kind="restaurant"] .dw-key { font-size:clamp(11px,1.55cqw,18px); }
+.dw-board[data-kind="restaurant"] .dw-key small { font-size:clamp(10px,1.25cqw,15px); }
+.dw-board[data-kind="restaurant"] .dw-key canvas { image-rendering:auto; height:min(56%,6cqw); }
+.dw-left .dw-keys:is([data-count="5"],[data-count="6"],[data-count="7"]) .dw-key { font-size:clamp(10px,1.25cqw,14px); }
+.dw-board[data-kind="restaurant"] .dw-key[data-duty="plate"] { font-size:clamp(11px,1.38cqw,16px); }
+.dw-board[data-kind="restaurant"] .dw-feedback { left:50%; }
+@container aquarium-game (max-height:335px) {
+  .dw-pad { gap:3px; padding:3px 5px 5px; }
+  .dw-pad>strong { font-size:12px; }
+  .dw-keys { gap:5px; }
+  .dw-board[data-kind] .dw-foot { gap:3px; padding:1px 4px; }
+  .dw-board[data-kind] .dw-foot button { font-size:11px; padding:2px 5px; }
+  .dw-board[data-kind] .dw-status { font-size:11px; }
+}
+@container aquarium-game (max-width:700px) {
+  .dw-key {font-size:12px;}
+  .dw-board[data-kind=restaurant][data-hands=on] .dw-play { --reach:154px; }
+  .dw-board[data-kind=restaurant] .dw-key[data-duty=plate] { font-size:10px; }
+  .dw-left .dw-keys[data-count="7"] .dw-key { padding-inline:0; }
+  .dw-keys[data-count="3"] .dw-key {font-size:11px;}
+   .dw-left .dw-keys:is([data-count="5"],[data-count="6"],[data-count="7"]) .dw-key b { letter-spacing:-.035em; }
+  .dw-board[data-kind="restaurant"] .dw-right .dw-key b {font-size:10px;}
+}
+
+.dw-left .dw-keys[data-count="5"] .dw-key:last-child { grid-column:span 2; }
+.dw-board[data-kind=shop] .dw-guest { max-width:24.6%; }
+.dw-board[data-kind=shop] .dw-bubble b { font-size:clamp(10px,1.36cqw,16px); }
+.dw-board[data-kind] .dw-guest { min-height:0; }
+
+.dw-board[data-kind] .dw-key[hidden],.dw-key [hidden] {display:none;}

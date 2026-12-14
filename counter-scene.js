@@ -429,4 +429,4 @@ export function drawCounterScene(ctx,layout) {
 }
 
 // Furniture shared by the shop and the admissions hall.
-export { pane as hallWindow, lamp as pendantLamp, fern as pottedFern, till as cashRegister, ticket as paperTicket };
+export { souvenir, pane as hallWindow, lamp as pendantLamp, fern as pottedFern, till as cashRegister, ticket as paperTicket };
