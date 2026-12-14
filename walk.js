@@ -19,8 +19,8 @@ const EYE = 1.18;
 const NEAR = 0.065;
 const FOV = Math.PI * 0.39;
 // Distances in floor tiles. A visitor passing the camera should reveal the exhibit behind them.
-const VISITOR_FADE_NEAR = 0.3;
-const VISITOR_FADE_FAR = 1.8;
+const VISITOR_FADE_NEAR = 0.55;
+const VISITOR_FADE_FAR = 2.15;
 const WATER = new Set(['tiny','small', 'medium', 'large', 'round']);
 const MODULAR = new Set(fixtureKinds);
 const TAU = Math.PI * 2;
@@ -798,7 +798,17 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     drawAmbientLight(g,state,0,0,w,h);
   }
   function drawObject(o,state){
-      if(o.entity){drawBlock(o.entity,state,o.group);return;}
+      if(o.entity){
+        const soft = ['plant','plantSmall','plantLarge','sign'].includes(o.entity.type) && o.dist<1.45;
+        if(soft){
+          g.save();
+          const t=Math.max(0,o.dist-.45);
+          g.globalAlpha*=.2+.8*t*t*(3-2*t);
+        }
+        drawBlock(o.entity,state,o.group);
+        if(soft)g.restore();
+        return;
+      }
       if(o.shu){
         const {frame,shu,rect}=o;
         if(frame){

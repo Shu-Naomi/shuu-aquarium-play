@@ -332,7 +332,7 @@ export function mountDirector(host,game,item,api) {
     }
   }
   function hint(o,guide) {
-    if(game.speed===0)return '一時停止中。▶再開でお客さんと調理の時計が動くよ。';
+    if(game.speed===0&&!o)return '一時停止中。▶再開でお客さんと調理の時計が動くよ。';
     if(!o && kitchen && game.directorShift?.held?.length)return '完成皿を保管中 ｜ 同じ仕上げの注文を待とう';
     if(!o)return kitchen?'来店すると注文が届くよ。厨房設定で提供メニューを選べる。':kind==='counter'?'受付に着いたお客さんの注文に合わせて、発券機をタップ。':'商品棚から注文の品を取り、レジで読み取ってお渡ししよう。';
     if(!kitchen){return ({issue:'発券機で注文された券種を選ぼう。',pick:'棚にある注文の商品をタップ。',scan:'バーコードをレジのスキャナーで読み取ろう。',hand:'受け取るお客さんをタップ。'})[stage(o)]??'';}
@@ -398,7 +398,7 @@ export function mountDirector(host,game,item,api) {
     const live=active && !modal && game.speed>0;
     if(kitchen)syncCookingAudio(live?list.filter(t=>['heating','turn'].includes(phase(t).phase)).map(t=>KITCHEN_RECIPES[t.recipeId].station):[]);
     // Keep the choice of ticket / merchandise with the player. Highlight the scanner and recipient.
-    const guide=!o||!live?null:kitchen?kitchenGuide(game,item,o):
+    const guide=!o||!active||modal?null:kitchen?kitchenGuide(game,item,o):
       {action:stage(o)==='hand'?'hand':stage(o)==='scan'?'scan':'',value:stage(o)==='hand'?o.visitorId:o.recipeId};
     if(active && !modal)paint(list,o,now,guide);else lastSceneTime=now;
     setText(status,game.speed>0 && now<noticeUntil?notice:hint(o,guide));

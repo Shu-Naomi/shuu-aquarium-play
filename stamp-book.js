@@ -230,7 +230,7 @@ function seal(stamp,badge){
     +'<strong>'+label+'</strong><small>'+description+'</small></'+tag+'>';
 }
 
-export function stampBookMarkup({stamps,daily,total,compact,next,badge}){
+export function stampBookMarkup({stamps,daily,total,compact,next,badge}, canHelp=false){
   const worn=stamps.find(stamp=>stamp.earned && stamp.id===badge);
   const advice=worn?'タップで変更　今の飾り「'+worn.label+'」':total?'スタンプを押してマップに飾ろう':'目標を達成してスタンプを集めよう';
   const nextAction=next?.action && next.action!=='stamp-book'
@@ -241,6 +241,7 @@ export function stampBookMarkup({stamps,daily,total,compact,next,badge}){
     +'<button class="close" type="button" aria-label="スタンプ帳を閉じる" data-action="close">×</button></header>'
     +'<div class="album-spread">'+stamps.map(stamp=>seal(stamp,badge)).join('')+'</div>'
     +'<footer class="album-foot"><span role="status">'+advice+'</span>'
+    +(canHelp?'<button type="button" class="btn" data-action="guide-counter">受付へ</button>':'')
     +'<button type="button" class="btn" data-action="toggle-guide">'+(compact?'案内を広げる':'案内をたたむ')+'</button>'
     +nextAction+'</footer>';
 }

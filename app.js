@@ -488,9 +488,14 @@ const walk=createWalk($('walk-canvas'),{
   onFacility:id=>{exitWalk(false);select(id);},
   isStaffPanelOpen:()=>page==='staff-person'||page==='walk-settings', onExit:()=>exitWalk()
 });
+let walkClockTipShown=false;
 function enterWalk(){
   if(!slot || walking || (!isCreator(game) && game.setupStage!=='ready'))return;suspendDraft();closePanel();skipTarget=null;walking=true;$('walk-layer').hidden=false;
   document.body.classList.add('is-walking');walk.enter();navState();
+  if(!walkClockTipShown&&!isCreator(game)){
+    toast('時間を止めても館内を歩けるよ');
+    walkClockTipShown=true;
+  }
 }
 function exitWalk(restorePlan=true){
   if(!walking)return;walk.leave();walking=false;$('walk-layer').hidden=true;document.body.classList.remove('is-walking');
@@ -875,8 +880,12 @@ function purchaseQuote(){
 }
 function purchasePanel(){
   const price=livestockOffers(game)[offerSpecies], held=speciesCounts(game.reserve).get(offerSpecies)||0;
+  const space=exhibitTanks().reduce((n,{tank,area})=>{
+    if(area.fish.length && tank.water!==SPECIES[offerSpecies].water)return n;
+    return n+stockRoom(area.members,offerSpecies,capacity);
+  },0);
   return row(esc(fishName(offerSpecies)),esc(SPECIES[offerSpecies].water)+' · '+yen(price)+' / 匹')
-    +row('予備水槽の同種在庫',held+' 匹')+row('現在の残高','<span id="purchase-funds">'+funds(game.cash)+'</span>')
+    +row('展示の空き '+space+' 匹','予備に同種 '+held+' 匹')+row('現在の残高','<span id="purchase-funds">'+funds(game.cash)+'</span>')
     +quantityControl(orderQuantity,MAX_ORDER)+'<div id="fish-quote">'+purchaseQuote()+'</div>';
 }
 function updateFishQuantity(control){
@@ -1202,7 +1211,7 @@ function renderPanel(){
   if(!page){p.replaceChildren();return;}
   let html='';
   if(page==='modes')html=title('遊び方を選ぶ',modeChoices());
-  else if(page==='stamp-book' && guide)html=stampBookMarkup(guide);
+  else if(page==='stamp-book' && guide)html=stampBookMarkup(guide,guide.next?.action==='stamp-book' && !!openingAccess(game).counter);
   else if(page==='guide-fish')html=title('水槽に合う魚を選ぼう',starterPanel());
   else if(page==='walk-settings' && walking)html=walkSettingsPanel();
   else if(page==='management-options')html=title('経営モードの設定',managementOptions());
@@ -1614,6 +1623,11 @@ function doAction(action,b){
       }
       break;
     case 'stamp-book':if(guide)setPage('stamp-book');break;
+    case 'guide-counter':{
+      const desk=openingAccess(game).counter;
+      if(desk){select(desk.id);scene.centerOn(desk.id);}
+      break;
+    }
     case 'wear-badge':case 'toggle-guide':{
       if(page!=='stamp-book' || !guide)break;
       if(action==='toggle-guide')game.harborBook.compact=!guide.compact;
