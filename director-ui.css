@@ -237,15 +237,16 @@
 }
 
 /* The guide shares the exact focus rectangle with each touch target. */
-.dw-hit[data-focus]:not(:disabled) {
+.dw-hit[data-focus]:is(:enabled, [data-paused="true"] .dw-hit) {
   outline:2px solid #ffdf73; outline-offset:-2px;
   box-shadow:inset 0 0 0 3px #482711ad,inset 0 0 12px #ffcf4e6b,0 0 6px #ffbd4380;
 }
-.dw-hit[data-focus]:not(:disabled)::after {
+.dw-hit[data-focus]:is(:enabled, [data-paused="true"] .dw-hit)::after {
   content:""; position:absolute; left:50%; top:-3px; transform:translateX(-50%);
   border:7px solid transparent; border-top:9px solid #ffeb86; filter:drop-shadow(0 2px 0 #663619);
   animation:dw-point .72s ease-in-out infinite alternate; pointer-events:none;
 }
+[data-paused="true"] .dw-hit[data-focus]::after { animation-play-state:paused; }
 @keyframes dw-point { to { transform:translate(-50%,-5px); } }
 .dw-board[data-kind="restaurant"] .dw-status { font-size:clamp(12px,1.67cqw,17px); font-weight:650; color:#ffe6a3; }
 .dw-board[data-kind="restaurant"] .dw-bubble small { letter-spacing:-.02em; }

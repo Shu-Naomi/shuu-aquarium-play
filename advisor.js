@@ -41,7 +41,7 @@ export function systemWarnings(state) {
         message: '今の現金残高は、翌月1日に必要な返済額' + yen(payment) + 'を下回っているよ。' });
     }
   }
-  if (state.profit < 0) {
+  if (state.hasOpened !== false && state.profit < 0) {
     warnings.push({ id: 'deficit', severity: 'warning', title: '当月の収支が赤字',
       message: '今月は支出が売上を' + yen(state.profit) + '上回っているよ。' });
   } else if (state.monthlyReport?.profit < 0) {
