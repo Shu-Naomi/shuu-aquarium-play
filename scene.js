@@ -649,6 +649,11 @@ function bubble(g,x,y,emotion,scale){
   g.fillStyle=colors[1];g.fillRect(-9,-5,19,8);g.fillRect(-7,-7,15,12);g.fillRect(-4,4,3,2);
   g.fillStyle=text==='♥'?'#d97883':colors[2];g.textAlign='center';g.textBaseline='middle';g.font='bold 12px sans-serif';g.fillText(text,0,-.3);g.restore();
 }
+// Match the device pixel grid on phones. Bound the backing store on tablets
+// and large monitors without changing the camera or pointer coordinate space.
+export function mapPixelRatio(w,h,dpr) {
+  return Math.min(dpr||1,3,Math.max(1,Math.sqrt(2200000/Math.max(1,w*h))));
+}
 export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onStaff,onZoom,onOverlap,onWallMountPick}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let cameraTurn=0;
@@ -670,7 +675,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   window.addEventListener('blur',cancelGestures);
   function measure(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    const dpr=Math.min(window.devicePixelRatio||1,1.75);if(w===width&&h===height&&dpr===pixelRatio)return;
+    const dpr=mapPixelRatio(w,h,window.devicePixelRatio);if(w===width&&h===height&&dpr===pixelRatio)return;
     cancelGestures();
     width=w;height=h;pixelRatio=dpr;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     bg=width&&height?backdrop(width,height):null;
@@ -784,7 +789,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(shu){
       const {x,y}=viewPoint(shu.position.x,shu.position.y,lot,cameraTurn),pt=project(x,y);
       const delta=viewPoint(shu.dx,shu.dy,zero,cameraTurn);
-      const image=shuSprite(shu,delta.x-delta.y,delta.x+delta.y);
+      const image=shuSprite(shu,delta.x-delta.y,delta.x+delta.y,c.scale*pixelRatio);
       const rect={x:pt.x-23,y:pt.y-36,w:46,h:46};
       if(overlap(rect,visible)){
         flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
