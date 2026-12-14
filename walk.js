@@ -324,6 +324,16 @@ export function createWalkInput(canvas, pad, knob, {getLookSettings, isBlocked, 
   return {keys,stick,start,stop,reset};
 }
 
+// The floor is projected on the CPU. Prefer whole device-pixel blocks where
+// possible, but never stretch the two axes independently on narrow screens.
+export function walkResolution(width,height,dpr=1) {
+  const ratio=height/width;
+  const limit=Math.min(768,Math.sqrt(320000/ratio));
+  const physical=width*dpr;
+  const aligned=physical/Math.ceil(physical/limit);
+  const w=Math.max(1,Math.floor(aligned>=limit*.8 ? aligned : Math.min(physical,limit)));
+  return [w,Math.max(1,Math.round(w*ratio))];
+}
 export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSettings,isStaffPanelOpen=()=>false}) {
   let g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
@@ -751,8 +761,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     nextPaint=Math.max(nextPaint,now-.5)+1000/30;
     const layoutWidth=canvas.clientWidth,layoutHeight=canvas.clientHeight;
     if(!layoutWidth||!layoutHeight)return;
-    w=Math.max(160,Math.min(520,Math.round(layoutWidth*.8)));
-    h=Math.max(90,Math.round(w*layoutHeight/layoutWidth));
+    [w,h]=walkResolution(layoutWidth,layoutHeight,window.devicePixelRatio||1);
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     g.imageSmoothingEnabled=false;cam=state.player;sec=now*.001;
     dirX=Math.cos(cam.angle);dirY=Math.sin(cam.angle);rightX=-dirY;rightY=dirX;

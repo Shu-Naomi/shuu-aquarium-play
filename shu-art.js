@@ -1,21 +1,30 @@
-import { SHU_MAP_CELL, shuMapPath } from './shu-sheets.js';
+import { SHU_MAP_CELL, shuMapPath, SHU_MAP_DETAIL_CELL, shuMapDetailPath } from './shu-sheets.js';
 import { mapDogPose } from './walk-shu.js';
 
-// A native 46px overhead cel uses the same rig, paw positions and animation
-// clock as the ground camera. No per-frame pixel reads or full-atlas copies.
+// Both densities use the same camera, anchor and pose. Keep the small sheet
+// available while the detailed one is loading or unavailable offline.
 const mapImages=new WeakMap();
-let mapSheet;
-export function shuSprite(dog, screenRight=1, towardCamera=1) {
-  if (!mapSheet) {
-    mapSheet=new Image();
-    mapSheet.src=new URL(shuMapPath,import.meta.url).href;
-  }
+let mapSheet, mapDetail;
+function loadMap(path) {
+  const image=new Image();
+  image.src=new URL(path,import.meta.url).href;
+  return image;
+}
+export function shuSprite(dog, screenRight=1, towardCamera=1, pixelsPerUnit=1) {
+  mapSheet??=loadMap(shuMapPath);
   const {direction,index}=mapDogPose(dog,screenRight,towardCamera);
-  const size=SHU_MAP_CELL;
-  if (mapSheet.naturalWidth!==8*size || mapSheet.naturalHeight!==28*size)
+  let sheet=mapSheet, size=SHU_MAP_CELL;
+  if (pixelsPerUnit>1.25) {
+    mapDetail??=loadMap(shuMapDetailPath);
+    if (mapDetail.naturalWidth===8*SHU_MAP_DETAIL_CELL && mapDetail.naturalHeight===28*SHU_MAP_DETAIL_CELL) {
+      sheet=mapDetail;
+      size=SHU_MAP_DETAIL_CELL;
+    }
+  }
+  if (sheet.naturalWidth!==8*size || sheet.naturalHeight!==28*size)
     return loadingSprite(dog,screenRight,towardCamera);
   let frame=mapImages.get(dog);
-  if (!frame) {
+  if (!frame || frame.image.width!==size) {
     const image=document.createElement('canvas');
     image.width=image.height=size;
     frame={image,cel:-1};
@@ -25,7 +34,7 @@ export function shuSprite(dog, screenRight=1, towardCamera=1) {
   if (frame.cel!==cel) {
     const ctx=frame.image.getContext('2d');
     ctx.clearRect(0,0,size,size);
-    ctx.drawImage(mapSheet,direction*size,index*size,size,size,0,0,size,size);
+    ctx.drawImage(sheet,direction*size,index*size,size,size,0,0,size,size);
     frame.cel=cel;
   }
   return frame.image;
