@@ -5,6 +5,7 @@ import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from '
 import { visitorSprite } from './life-art.js';
 import { residentShu, walkShuSprite } from './shu.js';
 import { walkDogFrame } from './walk-shu.js';
+import { petShu, shu3DFrame } from './shu-3d.js';
 import { walkShuLight, drawWalkShuShadow, shuShadowStamp, SHU_TILE_SCALE } from './walk-shu-light.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { gardenSprite } from './garden.js';
@@ -726,22 +727,24 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const dist=Math.hypot(cam.x-x,cam.y-y),toX=(cam.x-x)/dist,toY=(cam.y-y)/dist;
     const sideways=dog.dx*toY-dog.dy*toX,toward=dog.dx*toX+dog.dy*toY;
     const light=walkShuLight(state,x,y,rightX,rightY);
-    const frame=walkDogFrame(dog,sideways,toward,{distance:dist,now:sec,paused:!state.speed,
-      viewElevation:Math.atan2(eye,dist),tankLight:light.tankLight,tankSide:light.tankSide});
+    const view={distance:dist,now:sec,paused:!state.speed,
+      viewElevation:Math.atan2(eye,dist),tankLight:light.tankLight,tankSide:light.tankSide};
+    const frame=shu3DFrame(dog,sideways,toward,view) || walkDogFrame(dog,sideways,toward,view);
     const actor={shu:dog,box:{x,y,w:0,h:0},p,dist,light,frame,sideways,toward};
     if(frame){
       const unit=focal/p.z*SHU_TILE_SCALE,scale=unit/frame.pixelsPerUnit;
       const left=Math.round(sx(p)-frame.anchorX*scale),top=Math.round(sy(p,0)-frame.anchorY*scale);
       actor.rect={x:left,y:top,w:frame.width*scale,h:frame.height*scale};
-      const yaw=frame.direction*Math.PI/8,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
+      const yaw=(frame.direction||0)*Math.PI/8,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
       const sinTilt=Math.sin((frame.close?32:12)*Math.PI/180);
       // Intersect the ray through each baked sole with the actual floor. A
       // close orthographic pose has one tilt while its four paws have different
       // perspective depths. Using this crop's projection keeps their small
       // shadows directly beneath the paws; the body's cast shadow stays in 3D.
       actor.pawOnFloor=(forward,side)=>{
-        const px=left+frame.anchorX*scale+unit*(sinYaw*forward-cosYaw*side);
-        const py=top+frame.anchorY*scale+unit*sinTilt*(cosYaw*forward+sinYaw*side);
+        // The mesh already projects its four contacts into screen space.
+        const px=left+frame.anchorX*scale+unit*(frame.projected?forward:sinYaw*forward-cosYaw*side);
+        const py=top+frame.anchorY*scale+unit*(frame.projected?side:sinTilt*(cosYaw*forward+sinYaw*side));
         if(py<=horizon+.1)return null;
         const depth=eye*focal/(py-horizon),lateral=(px-w*.5)*depth/focal;
         return [cam.x+dirX*depth+rightX*lateral,cam.y+dirY*depth+rightY*lateral];
@@ -821,7 +824,9 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
       if(o.shu){
         const {frame,shu,rect}=o;
         if(frame){
+          if(frame.projected)g.imageSmoothingEnabled=true;
           g.drawImage(frame.image,frame.sx,frame.sy,frame.width,frame.height,rect.x,rect.y,rect.w,rect.h);
+          if(frame.projected)g.imageSmoothingEnabled=false;
         }else{
           const image=walkShuSprite(shu,o.sideways,o.toward);
           billboard(shu.position.x,shu.position.y,.62,.62*image.width/image.height,image);
@@ -857,8 +862,10 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const touches=o=>o.person && o.rect && staffPixel(o.image,o.rect,target);
     const workable=o=>onFacility && getState().mode==='management' && o.entity && o.dist<=3 &&
       (CATALOG[o.entity.type].capacity || ['counter','shop','restaurant'].includes(o.entity.type));
-    if(!drawnObjects.some(o=>touches(o)||workable(o)))return;
-    const previous=g;let person=null,facility=null;
+    const nearShu=o=>o.shu && o.frame?.projected && o.rect && target.x>=o.rect.x && target.x<o.rect.x+o.rect.w &&
+      target.y>=o.rect.y && target.y<o.rect.y+o.rect.h;
+    if(!drawnObjects.some(o=>nearShu(o)||touches(o)||workable(o)))return;
+    const previous=g;let person=null,facility=null,dog=null;
     try{
       g=probe;g.save();g.translate(-target.x,-target.y);g.imageSmoothingEnabled=false;
       for(let i=drawnObjects.length-1;i>=0;i--){
@@ -866,12 +873,14 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
         if(obj.person){if(touches(obj)){person=obj.person;break;}continue;}
         g.clearRect(target.x,target.y,1,1);drawObject(obj,getState());
         if(g.getImageData(0,0,1,1).data[3]>128){
+          if(obj.shu && obj.frame?.projected)dog=obj.shu;
           if(workable(obj))facility=obj.entity;
           break;
         }
       }
     }finally{probe.restore();g=previous;}
-    if(person){input.reset();onStaff?.(person.id);}
+    if(dog)petShu(dog,performance.now());
+    else if(person){input.reset();onStaff?.(person.id);}
     else if(facility){input.reset();onFacility(facility.id);}
   }
   function enter(){
