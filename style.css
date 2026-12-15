@@ -385,7 +385,7 @@ button:active:not(:disabled) { filter:brightness(.94); }
 #panel[data-page="walk-settings"] .close { min-width:40px; min-height:36px; }
 .look-invert-row,.look-sensitivity-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:700; font-size:15px; }
 .look-invert-row { min-height:38px; cursor:pointer; }
-.look-invert-row #look-invert { width:21px; height:21px; min-height:0; margin:0 2px; accent-color:#8bd5d7; }
+.look-invert-row input { width:21px; height:21px; min-height:0; margin:0 2px; accent-color:#8bd5d7; }
 .look-description { margin:0 0 10px; color:var(--mist); font-size:14px; }
 #look-sensitivity-value { color:var(--gold); font-variant-numeric:tabular-nums; }
 #look-sensitivity { display:block; width:100%; min-height:40px; margin:0; padding:0; accent-color:#83d3d9; cursor:pointer; }
@@ -829,3 +829,26 @@ button:active:not(:disabled) { filter:brightness(.94); }
 }
 .management-file-tools { margin:10px 0 5px;padding-top:8px;border-top:1px solid #567078; }
 .management-tool-grid .btn,.management-file-tools .btn { margin:0; }
+
+/* A close view of the resident, alongside the existing advice and controls. */
+#panel[data-page=advisor]:has(#shu-portrait):has(button[data-action=pet-shu]:not([hidden])) {
+  width:max(var(--panel-width),min(430px,60cqw));
+}
+.shu-consult { display:flex; align-items:center; gap:10px; }
+.shu-consult .thought { flex:1; min-width:0; }
+.shu-consult button {
+  position:relative; flex:none; width:clamp(94px,min(19cqw,39cqh),164px);
+  padding:0 0 5px; color:#ffedba; font-weight:700; font-size:14px; border:1px solid #60919f;
+  border-radius:8px; touch-action:manipulation;
+  background:radial-gradient(ellipse 33% 6% at 50% 69%,#0c203494,transparent),
+    linear-gradient(#245672,#428899 64%,#23495f 76%,#143551);
+}
+.shu-consult button:active { border-color:#ffda86; }
+#shu-portrait { display:block; width:100%; height:auto; margin:-4% 0 -6%; }
+@container aquarium-game (max-height:380px) {
+  #panel[data-page=advisor] .panel-head { padding:3px 8px; }
+  #panel[data-page=advisor] .panel-body { padding:5px 10px; }
+  #panel[data-page=advisor] .actions { margin-top:5px; }
+  .shu-consult button { width:clamp(90px,min(19cqw,100cqh - 226px),144px); }
+  .shu-consult .thought { padding:7px 9px; font-size:14px; line-height:1.35; }
+}

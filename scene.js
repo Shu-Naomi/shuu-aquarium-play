@@ -10,6 +10,7 @@ import { drawOverviewFish } from './fish-sprite.js';
 import { jointSwimClock, jointWaterLevel, panelSwimmer } from './fish-swim.js';
 import { FISH_FORMS } from './fish-forms.js';
 import { residentShu, shuSprite } from './shu.js';
+import { shu3DFrame } from './shu-3d.js';
 import { edgeBounds, isEdgeWall, wallLine } from './edge-walls.js';
 import { floorFinishes, floorTexture, wallFaceTexture, wallProjection } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
@@ -789,11 +790,17 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(shu){
       const {x,y}=viewPoint(shu.position.x,shu.position.y,lot,cameraTurn),pt=project(x,y);
       const delta=viewPoint(shu.dx,shu.dy,zero,cameraTurn);
-      const image=shuSprite(shu,delta.x-delta.y,delta.x+delta.y,c.scale*pixelRatio);
       const rect={x:pt.x-23,y:pt.y-36,w:46,h:46};
       if(overlap(rect,visible)){
+        const frame=shu3DFrame(shu,delta.x-delta.y,delta.x+delta.y);
+        const image=frame?.image || shuSprite(shu,delta.x-delta.y,delta.x+delta.y,c.scale*pixelRatio);
+        if(frame){
+          const scale=29/frame.pixelsPerUnit;
+          rect.x=pt.x-frame.anchorX*scale;rect.y=pt.y-frame.anchorY*scale;
+          rect.w=rect.h=frame.width*scale;
+        }
         flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
-        entries.push({shu:true,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});
+        entries.push({shu:true,smooth:!!frame,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});
       }
     }
     if(view.debug){g.save();g.transform(...groundTransform(lot,cameraTurn));drawDebugFloors(g,state);g.restore();}
@@ -820,7 +827,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
         spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000,a.worldItem,cameraTurn);
         g.globalAlpha=1;
       }else{
+        if(a.smooth)g.imageSmoothingEnabled=true;
         g.drawImage(a.image,a.rect.x,a.rect.y,a.rect.w,a.rect.h);
+        if(a.smooth)g.imageSmoothingEnabled=false;
         if(revealWalls)figuresBehind.push(a);
       }
     }

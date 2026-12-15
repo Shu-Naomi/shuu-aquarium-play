@@ -16,6 +16,8 @@ import { designNames, designGroup, designGroups, acceptsFinish, applyFinish } fr
 import { designChoice, studioPanel } from './studio.js';
 import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
+import { currentShu } from './shu.js';
+import { drawShuPortrait, petShu, preferShu2D, shu2DOnly } from './shu-3d.js';
 import { growthSnapshot, markGrowthEndingViewed } from './venue-growth.js';
 import { rankingSnapshot, takeVenueHonor } from './venue-ranking.js';
 import { showVenueHonor, clearVenueHonor, primeRankSound, rankSoundEnabled, toggleRankSound, endingMarkup, drawEnding } from './venue-honors.js';
@@ -957,7 +959,9 @@ function noticesPanel(){
 }
 function advisorPanel(){
   const enabled=game.advisor.adviceEnabled;
-  return '<blockquote class="thought" id="consultation">'+esc(advisorConsultation(game))+'</blockquote>'
+  return '<div class="shu-consult"><button type="button" data-action="pet-shu" aria-label="シュウをなでる" hidden>'
+    +'<canvas id="shu-portrait" width="320" height="320"></canvas><span>なでる</span></button>'
+    +'<blockquote class="thought" id="consultation">'+esc(advisorConsultation(game))+'</blockquote></div>'
     +'<div class="actions">'+btn('toggle-advice','自発的な助言 '+(enabled?'ON':'OFF'),'','aria-pressed="'+enabled+'"')
     +btn('notices','経営通知を見る')+'</div>';
 }
@@ -1133,6 +1137,7 @@ function walkSettingsPanel() {
     +'<p class="look-description" id="look-direction"></p></div>'
     +'<div><div class="look-sensitivity-row"><label for="look-sensitivity">視点感度</label><output id="look-sensitivity-value" for="look-sensitivity"></output></div>'
     +'<input type="range" id="look-sensitivity" min="50" max="200" step="5"></div>'
+    +(game.advisor?.joined?'<label class="look-invert-row">シュウを2Dで表示<input type="checkbox" id="shu-2d"'+(shu2DOnly()?' checked':'')+'></label>':'')
     +'<div class="look-footer">'+btn('default-look-settings','標準に戻す')
     +'<span id="look-save-status" role="status"></span></div>');
 }
@@ -1607,6 +1612,9 @@ function doAction(action,b){
       if(!slot || (action==='advisor' && !game.advisor?.joined) || (isCreator(game) && !game.creatorSettings.careDeterioration))break;
       if(walking)exitWalk();
       setPage(action);break;
+    case 'pet-shu':
+      if(page==='advisor')petShu(currentShu(game),performance.now());
+      break;
     case 'toggle-advice':{
       const previous=game.advisor?.adviceEnabled;
       if(page==='advisor' && setAdvisorAdvice(game,!game.advisor.adviceEnabled)){
@@ -1891,7 +1899,10 @@ function doAction(action,b){
       }
       break;
     case 'default-look-settings':
-      if(page==='walk-settings')applyLookSettings(DEFAULT_LOOK_SETTINGS);
+      if(page==='walk-settings'){
+        if($('shu-2d')){preferShu2D(false);$('shu-2d').checked=false;}
+        applyLookSettings(DEFAULT_LOOK_SETTINGS);
+      }
       break;
     case 'exit-walk':exitWalk();break;
   }
@@ -1983,6 +1994,9 @@ document.addEventListener('change',ev=>{
   const control=ev.target;
   if(isSpeciesPage(page) && ['group','record','sort'].includes(control.dataset.speciesFilter)){
     speciesBrowser[control.dataset.speciesFilter]=control.value;speciesBrowser.detail='care';updateSpeciesList(true);return;
+  }
+  if(page==='walk-settings' && control.id==='shu-2d'){
+    preferShu2D(control.checked);return;
   }
   if(page==='walk-settings' && control.id==='look-invert'){
     applyLookSettings({...lookSettings,invertY:control.checked});return;
@@ -2164,6 +2178,7 @@ function frame(now){
   }
   if(!$('closure-screen').hidden){requestAnimationFrame(frame);return;}
   if(walking)walk.draw(now);else if(!personnelView && !directorView && (page!=='finance' || isCreator(game)))scene.draw(now);
+  if(page==='advisor')drawShuPortrait($('shu-portrait'),currentShu(game),now);
   directorView?.update();
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
   if(now-lastNoticeCheck>=600){

@@ -4,6 +4,10 @@ export { shuSprite, walkShuSprite } from './shu-art.js';
 // The actor is scenery for construction and visitor routing. Its position belongs
 // to the current hall session, so loading a save always checks the latest layout.
 const residents = new WeakMap();
+// Consult the same resident without advancing its movement a second time.
+export function currentShu(state) {
+  return state.mode !== 'creator' && state.advisor?.joined ? residents.get(state) : null;
+}
 const directions = [[.5, 0], [0, .5], [-.5, 0], [0, -.5]];
 const key = (x, y) => x + ',' + y;
 
