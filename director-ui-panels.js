@@ -33,7 +33,7 @@ export function settingsPanel(item,guide=true,held=[],hands=true,quick=true,game
     kitchen=`<fieldset><legend>厨房 Lv.${item.level} · 設定中は時間停止</legend>${button('guide','操作の光枠 '+(guide?'ON':'OFF'),{pressed:guide})} <span>${equipment(item)}</span> ${discard} ${item.level<5?button('upgrade','設備強化 '+(isCreator(game)?'無料':yen(upgradeCost(item,game))),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
   }
   const checkout=item.type==='shop'?` ${button('quick','会計と同時にお渡し '+(quick?'ON':'OFF'),{pressed:quick})} <span>OFFなら、会計とお渡しを別々にタップ。上の注文票でお客さんを選べるよ。</span>`:'';
-  return heading('icon-facility','業務設定',`<div class="dw-settings-body"><fieldset><legend>操作</legend>${button('hands','両手パネル '+(hands?'ON':'OFF'),{pressed:hands})} <span>左で選び、右で仕上げ。中央も直接タップできるよ。</span>${checkout}</fieldset>${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
+  return heading('icon-facility','業務設定',`<div class="dw-settings-body">${kitchen?'':`<fieldset><legend>操作</legend>${button('hands','両手パネル '+(hands?'ON':'OFF'),{pressed:hands})} <span>左で選び、右で仕上げ。中央も直接タップできるよ。</span>${checkout}</fieldset>`}${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
 }
 
 export function confirmPanel(type,game,item,list,order) {

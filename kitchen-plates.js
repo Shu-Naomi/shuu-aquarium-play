@@ -150,7 +150,7 @@ export function menuIcon(id){
     canvas.width=80;canvas.height=60;
     drawPlate(canvas.getContext('2d'),{recipeId:id,visitorId:1},40,30);
     const src=canvas.toDataURL('image/png');
-    if(foodPage('plated'))menuIcons.set(id,src);
+    if(foodPage('specials'))menuIcons.set(id,src);
     return src;
   }
   return menuIcons.get(id);

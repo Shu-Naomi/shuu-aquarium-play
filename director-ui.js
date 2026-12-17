@@ -112,6 +112,7 @@ export function checkoutShopOrder(state,order,value){
 export function mountDirector(host,game,item,api) {
   const kind=item.type,kitchen=kind==='restaurant',reception=kind==='counter',shop=kind==='shop';
   const salesLabel=isCreator(game)?'模擬売上':'売上';
+  if(kitchen){foodPage('specials');foodPage('market');}
   const size=kitchen?KITCHEN_SIZE:reception?RECEPTION_SIZE:SHOP_SIZE;
   const shell=document.createElement('section');
   shell.className='dw-board'; shell.dataset.kind=kind; shell.setAttribute('aria-label',titles[kind]);
@@ -126,7 +127,7 @@ export function mountDirector(host,game,item,api) {
     <div class="dw-overlay" hidden><section class="dw-dialog" role="dialog" aria-label="業務メニュー"></section>
       <section class="dw-dialog dw-progress" role="dialog" aria-label="${titles[kind]}の成績" hidden>
         <h3>${titles[kind]}の成績${isCreator(game)?'（試験営業）':''}</h3>
-        <dl class="dw-score-grid">${sales('対応件数','served')}${sales('成功率','accuracy')}${sales('最高コンボ','bestCombo')}${sales('注文待ち','waiting')}${sales('直近の倍率','lastRate')}${sales('見込倍率','multiplier')}</dl>
+        <dl class="dw-score-grid">${sales('対応件数','served')}${sales('成功率','accuracy')}${sales('最高コンボ','bestCombo')}${sales('注文待ち','waiting')}${sales('直近の倍率','lastRate')}${sales('見込倍率','multiplier')}${kitchen?sales('直前のお届け','slip'):''}</dl>
         <div class="dw-modal-actions">${button('cancel','業務に戻る',{kind:'dw-accent'})}</div>
       </section></div>`;
   host.replaceChildren(shell);
@@ -169,9 +170,10 @@ export function mountDirector(host,game,item,api) {
   let quick=true,shopHint=null;
   try { quick=localStorage.getItem(quickKey)!=='off'; } catch {}
   const layoutKey='shuu-aquarium-game:director-hands';
-  let hands=true;
-  try { hands=localStorage.getItem(layoutKey)!=='off'; } catch {}
-  const updateHands=mountHands(shell,item,cardsByOrder,(b,e)=>{
+  // Only the ticket desk and shop have an optional two-handed keypad.
+  let hands=!kitchen;
+  if(!kitchen)try { hands=localStorage.getItem(layoutKey)!=='off'; } catch {}
+  const updateHands=kitchen?null:mountHands(shell,item,cardsByOrder,(b,e)=>{
     if(tapGuard && b._nextFor && (b.dataset.duty==='hand'||shop&&b.dataset.duty==='scan') && b.dataset.order===currentId){
       // The per-finger guard has already checked the original guest, edges and movement.
       tapGuard.press(b,binding(),{pointerId:e.pointerId,button:0,clientX:e.clientX,clientY:e.clientY});
@@ -273,7 +275,7 @@ export function mountDirector(host,game,item,api) {
       list.forEach((o,index)=>{
         const from=before.indexOf(o.id);
         if(kitchen && from>index && !matchMedia('(prefers-reduced-motion: reduce)').matches){
-          cardsByOrder.get(o.id)?.animate([{transform:'translateX(100%)'},{transform:'translateX(0)'}],{duration:190,delay:185,fill:'backwards',easing:'ease-out'});
+          cardsByOrder.get(o.id)?.animate([{transform:'translateX(15%)'},{transform:'translateX(0)'}],{duration:130,easing:'ease-out'});
         }
         if(from!==index)lineMoves.set(o.id,{from,start:sceneTime});
         let card=cardsByOrder.get(o.id);
@@ -286,7 +288,7 @@ export function mountDirector(host,game,item,api) {
             dish.width=96;dish.height=72;dish.setAttribute('aria-hidden','true');
             const sample=document.createElement('span');
             sample.className='dw-sample';
-            sample.append(dish,'見本');
+            sample.append(dish);
             card.querySelector('.dw-bubble').prepend(sample);
           }
           if(shop){
@@ -322,14 +324,17 @@ export function mountDirector(host,game,item,api) {
       const img=card.querySelector('img'),src=!kitchen?receptionGuestIcon(p,mood):directorGuestIcon(p,mood);
       if(img.getAttribute('src')!==src)img.src=src;
       const name=states.get(o.id),bubble=card.querySelector('.dw-bubble');
-      if(kitchen && !card._plated && foodPage('plated')){
-        drawPlate(bubble.querySelector('canvas').getContext('2d'),o,48,37,96);
-        card._plated=true;
+      if(kitchen && !card._plated){
+        const fresh=foodPage('specials');
+        const thumb=bubble.querySelector('canvas').getContext('2d');
+        thumb.clearRect(0,0,96,72);
+        drawPlate(thumb,o,48,37,96);
+        card._plated=!!fresh;
       }
       bubble.setAttribute('aria-pressed',String(o.id===currentId));
       card.dataset.current=String(o.id===currentId);card.dataset.phase=name;
       setText(card.querySelector('.dw-request'),kitchen?kitchenRequest(o):shop?yen(o.price):'お客 '+o.visitorId);
-      setText(card.querySelector('[data-time]'),'残り'+left+'分');
+      setText(card.querySelector('[data-time]'),(kitchen?'期限 ':'残り')+left+'分');
       const cooking=kitchen?phase(o):null;
       const urgent=(name==='ready'||name==='turn')&&cooking.remaining<=4;
       const near=name==='heating' && cooking.remaining<=2;
@@ -337,8 +342,8 @@ export function mountDirector(host,game,item,api) {
       card.dataset.near=String(near);
       if(urgent && card.dataset.urgent==='false' && game.speed>0 && !modal)playDirectorCue('urgent');
       card.dataset.urgent=String(urgent);
-      const label=cooking?.remaining?(name==='heating'?cooking.label:name==='turn'&&o.recipeId==='aquarium-curry'?'混ぜる':name==='ready'&&o.recipeId==='deep-blue-soda'?'止める':phases[name])+' '+Math.ceil(cooking.remaining)+'分':
-        name==='burnt'?cooking.label:phases[name];
+      const label=name==='waiting'?'未着手':name==='heating'?'調理中':name==='finishing'?'仕上げ':
+        name==='turn'&&o.recipeId==='aquarium-curry'?'混ぜる':name==='ready'&&o.recipeId==='deep-blue-soda'?'止める':phases[name];
       setText(card.querySelector('[data-phase]'),kitchen?label:stepNames[name]??'注文');
       bubble.style.setProperty('--patience',Math.min(100,100*left/Math.max(1,o.expiresAt-o.startedAt))+'%');
     });
@@ -359,7 +364,7 @@ export function mountDirector(host,game,item,api) {
     for(const b of hotSpots.values()){
       const {duty,value}=b.dataset;
       const focus=!!guide && (!kitchen||showGuide) && duty===guide.action && value===String(guide.value)
-        && (duty!=='work'||b.dataset.order===order.id);
+        && (!['work','plate','ingredient'].includes(duty)||b.dataset.order===(guide.order??order.id));
       if(focus!==b.hasAttribute('data-focus'))b.toggleAttribute('data-focus',!!focus);
     }
   }
@@ -373,15 +378,10 @@ export function mountDirector(host,game,item,api) {
       if(stage(o)==='scan')return (hands?'右のボタン':'レジ')+'をタップして'+(quick?'会計・お渡し':'お会計');
       return hands?'右の「お渡し」をタップ':'選んだお客さんに渡そう';
     }
-    if(!o&&hands)return kitchen?'左で食材を選び、右で調理・盛り付け':'左で発券、右でお渡し';
-    if(!o)return kitchen?'来店すると注文が届くよ。厨房設定で提供メニューを選べる。':'受付に着いたお客さんの注文に合わせて、発券機をタップ。';
+    if(!o&&hands)return '左で発券、右でお渡し';
+    if(!o)return kitchen?'下の食材 → 調理器具 → 中央で仕上げ':'受付に着いたお客さんの注文に合わせて、発券機をタップ。';
     if(reception&&hands)return stage(o)==='issue'?'左で券種を選んで発券しよう':'右でお客さんに渡そう';
     if(reception)return stage(o)==='issue'?'発券機で注文された券種を選ぼう。':'受け取るお客さんをタップ。';
-    if(hands&&guide?.action==='work'){
-      const p=phase(o);
-      return p.phase==='burnt'?p.label+'料理は右で廃棄しよう':'右で「'+p.label+'」 あと'+Math.ceil(p.remaining)+'分';
-    }
-    if(hands&&guide?.action==='ingredient')return '左の「'+KITCHEN_RECIPES[o.recipeId].ingredient+'」で調理開始';
     return guide?.text??'';
   }
   function update(force=false) {
@@ -402,6 +402,7 @@ export function mountDirector(host,game,item,api) {
     setText(metrics.multiplier,o||kitchen?(Number.isFinite(summary.projectedMultiplier)?rate(summary.projectedMultiplier):'—'):rate(summary.multiplier??1));
     metrics.multiplier.title=o||kitchen?'選んだ注文の見込倍率':'直前の注文の売上倍率';
     setText(metrics.served,(summary.served??0)+'件');
+    if(kitchen)setText(metrics.slip,result?.revenue?result.name+' '+yen(result.revenue):'—');
     metrics.combo.dataset.tier=String(comboTier(summary.combo??0));
     const sound=directorAudioSettings(),level=Math.round(sound.volume*100),audioButton=el('.dw-audio-control');
     setText(audioButton,'設定 ♪ '+(sound.enabled?level+'%':'OFF'));
@@ -417,7 +418,9 @@ export function mountDirector(host,game,item,api) {
       const n=shelf.reduce((sum,g)=>sum+g.stock,0),cap=shelf.reduce((sum,g)=>sum+g.capacity,0);
       buttons.push(button('restock','補充 '+n+'/'+cap,{disabled:n>=cap||game.speed===0}));
     }
-    if(active&&o&&!o.kitchen)buttons.push(button('ask-skip','スキップ 80%',{order:o.id,disabled:game.speed===0}));
+    if(active&&o&&!o.kitchen)buttons.push(button('ask-skip','スキップ 80%',{
+      order:o.id,disabled:game.speed===0 || (kitchen && game.minute<o.eligibleAt)
+    }));
     replaceControls(el('.dw-utils'),buttons.join(''));
     if(active&&modal?.type==='skip'&&!list.some(x=>x.id===modal.order)){modal=null;message('選んだ注文は終了したよ。');}
     if(!active&&modal?.type!=='result'&&started){modal={type:'result'};}
@@ -505,18 +508,19 @@ export function mountDirector(host,game,item,api) {
     if(!to || !card.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     const layer=shell.getBoundingClientRect();
     const flight=document.createElement('canvas');
-    flight.width=128;flight.height=96;flight.className='dw-flight';
-    drawPlate(flight.getContext('2d'),recipient,64,48,125);
+    flight.width=256;flight.height=192;flight.className='dw-flight dw-dish';
+    drawPlate(flight.getContext('2d'),recipient,128,96,250);
     const dx=to.left+to.width*.23-layer.left,dy=to.top+to.height*.5-layer.top;
     const sx=startX-layer.left,sy=startY-layer.top;
     shell.append(flight);
     const pos=(x,y,z)=>({transform:'translate('+x+'px,'+y+'px) translate(-50%,-50%) scale('+z+')'});
-    flight.animate([pos(sx,sy,1),pos((sx+dx)/2,(sy+dy)/2-24,1.15),pos(dx,dy,.7)],{duration:265,easing:'ease-out'}).onfinish=()=>flight.remove();
+    flight.animate([pos(sx,sy,.65),{...pos(sx,sy-7,1.08),offset:.24},
+      {...pos(sx,sy-9,1),offset:.5},pos((sx+dx)/2,(sy+dy)/2-15,.82),pos(dx,dy,.38)],{duration:580,easing:'ease-in-out'}).onfinish=()=>flight.remove();
     const happy=document.createElement('div');
     happy.className='dw-served';happy.style.cssText='left:'+(to.left-layer.left)+'px;top:'+(to.top-layer.top)+'px;width:'+to.width+'px;height:'+to.height+'px';
     const img=new Image();img.src=directorGuestIcon(person,'happy');img.alt='';
     happy.append(img,'ありがとう！');shell.append(happy);
-    happy.animate([{opacity:1},{opacity:1,offset:.64},{opacity:0,transform:'translateY(-12px)'}],490).onfinish=()=>happy.remove();
+    happy.animate([{opacity:1},{opacity:1,offset:.64},{opacity:0,transform:'translateY(-12px)'}],650).onfinish=()=>happy.remove();
   }
   function cook(ticket,dragged=false){
     if(!owned()||modal||game.speed===0)return;
@@ -585,7 +589,7 @@ export function mountDirector(host,game,item,api) {
     const r=KITCHEN_RECIPES[o.recipeId],p=phase(o);
     switch(action){
       case 'station':
-        if(!o.kitchen)message('手前の「'+r.ingredient+'」をタップで調理開始',1);
+        if(!o.kitchen)message('下の「'+r.shelfName+'」をタップ',1);
         break;
       case 'work':
         activate(o.id);
@@ -608,7 +612,7 @@ export function mountDirector(host,game,item,api) {
   }
   function repeatedKey(e){
     if(kitchen){
-      if(e.repeat && e.target.closest('[data-duty="ingredient"],[data-duty="detail"],[data-duty="stock"],[data-duty="plate"]'))e.preventDefault();
+      if(e.repeat && e.target.closest('[data-duty="ingredient"],[data-duty="stock"],[data-duty="plate"]'))e.preventDefault();
       return;
     }
     if(e.repeat && (e.key==='Enter'||e.key===' ') && guarded.has(e.target.closest('[data-duty]')?.dataset.duty))e.preventDefault();
@@ -626,7 +630,7 @@ export function mountDirector(host,game,item,api) {
     if(kitchen && action==='ingredient' && !b.closest('.dw-pad') && performance.now()<ignoreClickUntil){
       ignoreClickUntil=0;return;
     }
-    if(kitchen && (action==='ingredient'||action==='detail')){
+    if(kitchen && action==='ingredient'){
       primeDirectorAudio();
       const ticket=ingredientOrder(list,v,currentId);
       if(id&&ticket?.id!==id)return;
@@ -671,6 +675,7 @@ export function mountDirector(host,game,item,api) {
         try {localStorage.setItem(quickKey,quick?'on':'off');} catch {}
         break;
       case 'hands':
+        if(kitchen)return;
         hands=!hands;
         try {localStorage.setItem(layoutKey,hands?'on':'off');} catch {}
         break;
