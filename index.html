@@ -12,6 +12,7 @@
   <link rel="icon" href="./assets/icon-192.png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./status-dashboard.css">
+  <link rel="stylesheet" href="./publicity.css">
   <link rel="stylesheet" href="./trend-chart.css">
   <link rel="stylesheet" href="./venue-honors.css">
   <link rel="stylesheet" href="./staff-status.css">
@@ -27,6 +28,7 @@
   <link rel="stylesheet" href="./guide.css">
   <link rel="stylesheet" href="./studio.css">
   <link rel="stylesheet" href="./opening.css">
+  <link rel="stylesheet" href="./directory.css">
 </head>
 <body>
   <div id="landscape-stage">
@@ -67,16 +69,16 @@
   </section>
   <main id="aquarium" inert aria-label="潮音水族館 経営画面">
     <header id="hud" aria-label="水族館の経営状況">
-      <div class="identity" aria-labelledby="venue-title">
+      <button type="button" class="identity" id="venue-badge" data-action="publicity" aria-labelledby="venue-title venue-subtitle">
         <span class="sprite icon-whale" aria-hidden="true"></span>
-        <div class="identity-type"><strong id="venue-title">潮音水族館</strong><span id="venue-subtitle">SHIONE AQUARIUM</span></div>
-      </div>
+        <span class="identity-type"><strong id="venue-title">潮音水族館</strong><span id="venue-subtitle">SHIONE AQUARIUM</span></span>
+      </button>
       <div class="hud-cell calendar">
         <div><span class="sprite icon-calendar" aria-hidden="true"></span><span id="date">1年 1月1日</span></div>
         <div><span class="sprite icon-sun" aria-hidden="true"></span><strong id="time">09:00</strong></div>
       </div>
       <div class="hud-cell stat money"><span class="hud-label"><span class="sprite icon-coins" aria-hidden="true"></span>資金</span><strong id="cash">—</strong></div>
-      <div class="hud-cell stat gain"><span class="hud-label"><span class="sprite icon-profit" aria-hidden="true"></span>当月利益</span><strong id="profit">—</strong></div>
+      <div class="hud-cell stat gain"><span class="hud-label"><span class="sprite icon-profit" aria-hidden="true"></span><span id="gain-caption">当月利益</span></span><strong id="profit">—</strong></div>
       <div class="hud-cell stat attendance"><span class="hud-label"><span class="sprite icon-people" aria-hidden="true"></span>館内の人数</span><strong id="count">—</strong></div>
       <button type="button" class="hud-cell status-cell" id="notice-shortcut" data-action="notices" aria-controls="panel" disabled>
         <span class="hud-label" id="notice-count" aria-live="polite">営業状況</span><strong id="open-status">営業中</strong>
@@ -130,6 +132,9 @@
         <button type="button" data-action="save"><span class="sprite icon-save" aria-hidden="true"></span>保存</button>
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
       </div>
+      <button type="button" data-action="directory" id="directory-toggle" aria-controls="panel" hidden>
+        <span id="directory-icon" aria-hidden="true"></span><span><b>館内案内</b><small>営業・ミニゲーム</small></span>
+      </button>
       <aside id="panel" aria-label="操作パネル"></aside>
       <div id="walk-layer" hidden>
         <canvas id="walk-canvas" tabindex="0" aria-label="館長目線の散策画面。職員をタップすると業務を、近くの水槽・受付・売店・レストランをタップすると施設の詳細を開きます"></canvas>
@@ -144,12 +149,12 @@
     </div>
     <nav id="dock" aria-label="水族館メニュー">
       <span class="reef left sprite icon-coral" aria-hidden="true"></span>
-      <button type="button" data-menu="build"><span class="sprite icon-build" aria-hidden="true"></span><span>建築</span></button>
-      <button type="button" data-menu="animals"><span class="sprite icon-fish" aria-hidden="true"></span><span>生体</span></button>
-      <button type="button" data-menu="facilities"><span class="sprite icon-facility" aria-hidden="true"></span><span>施設</span></button>
-      <button type="button" data-menu="staff"><span class="sprite icon-staff" aria-hidden="true"></span><span>スタッフ</span></button>
-      <button type="button" data-menu="finance"><span class="sprite icon-chart" aria-hidden="true"></span><span id="finance-label">経営</span></button>
-      <button type="button" data-menu="walk"><span class="sprite icon-walk" aria-hidden="true"></span><span>散策</span></button>
+      <button type="button" data-menu="build"><span class="sprite icon-build" aria-hidden="true"></span><span class="dock-text"><span>建築</span><small>水槽・内装</small></span></button>
+      <button type="button" data-menu="animals"><span class="sprite icon-fish" aria-hidden="true"></span><span class="dock-text"><span>生体</span><small id="animal-help">飼育・仕入れ</small></span></button>
+      <button type="button" data-menu="facilities"><span class="sprite icon-facility" aria-hidden="true"></span><span class="dock-text"><span>施設</span><small>一覧・移動</small></span></button>
+      <button type="button" data-menu="staff"><span class="sprite icon-staff" aria-hidden="true"></span><span class="dock-text"><span>スタッフ</span><small>採用・配置</small></span></button>
+      <button type="button" data-menu="finance"><span class="sprite icon-chart" aria-hidden="true"></span><span class="dock-text"><span id="finance-label">経営</span><small id="finance-help">収支・宣伝</small></span></button>
+      <button type="button" data-menu="walk"><span class="sprite icon-walk" aria-hidden="true"></span><span class="dock-text"><span>散策</span><small>館内を歩く</small></span></button>
       <span class="reef right sprite icon-coral" aria-hidden="true"></span>
     </nav>
   </main>

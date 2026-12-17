@@ -1,3 +1,4 @@
+import { supportsService } from './modes.js';
 import { markServiceAction, serviceGrade } from './service-performance.js';
 // Cooking uses the aquarium clock. Each ticket owns its ingredients until served or discarded.
 const recipes = [
@@ -90,7 +91,7 @@ export const readyDishes=shift=>[...shift.orders.filter(o=>o.kitchen?.phase==='s
 
 function activeTicket(state, item, order) {
   const shift = state.directorShift;
-  return state.mode === 'management' && !state.bankrupt && state.speed !== 0 && item?.type === 'restaurant' &&
+  return supportsService(state) && !state.bankrupt && state.speed !== 0 && item?.type === 'restaurant' &&
     shift?.facilityId === item.id && order?.facilityId === item.id && shift.orders.includes(order) &&
     state.minute < order.expiresAt && state.items.includes(item);
 }

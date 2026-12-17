@@ -5,8 +5,8 @@ import { acceptsFinish } from './finishes.js';
 import { EQUIPMENT, BUILD_TYPES, V2_PURCHASE_PRICES, INITIAL_CAPITAL, normalizeDoorStyle } from './economy.js';
 
 import { isJoint, jointAvailable } from './joint-tanks.js';
-import { isCreator, bindMode, CREATOR_DEFAULTS, validCreatorSettings, MAX_VISITORS } from './modes.js';
-import { isEdgeType, isEdgeWall, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
+import { isCreator, supportsService, bindMode, CREATOR_DEFAULTS, validCreatorSettings, MAX_VISITORS } from './modes.js';
+import { isEdgeType, isEdgeWall, isPartitionDoor, besideWall, wallLine, edgeKey, WALL_HALF_THICKNESS } from './edge-walls.js';
 import { mixedJointItems, validAnimalCareState } from './animal-care.js';
 import { initializeCollection } from './species-collection.js';
 import { animalsAt, ensureAnimalRecords, measureCollection, relocateAnimals, RESERVE_LOCATION, validAnimalRecords } from './animal-records.js';
@@ -18,11 +18,13 @@ import { validFeedSupplies } from './care-supplies.js';
 import { validCommercialLedger } from './commercial-ledger.js';
 import { initializeStatusHistory, validStatusHistory } from './status-data.js';
 import { initializeVenueGrowth, validVenueGrowth } from './venue-growth.js';
+import { validPublicity } from './publicity.js';
 import { validVenueRanking, validVenueHonors } from './venue-ranking.js';
 import { initializeStaffPeople, validStaffPeople } from './staff-people.js';
 import { validStaffConditions } from './staff-conditions.js';
 import { validStaffRelations } from './staff-relations.js';
 import { restoreRosterSettings } from './staff-assignments.js';
+import { staffStation, stationPose } from './staff-stations.js';
 
 export const W = 16;
 export const H = 12;
@@ -160,7 +162,7 @@ function fits(grid, x, y) {
     !grid.solid[bottomRow + left] && !grid.solid[bottomRow + right];
 }
 
-function makeGrid(state, items) {
+function makeGrid(state, items, staff = false) {
   const { w, h } = landBounds(state);
   // Full-size fixtures only need tile centres. Quarter-step navigation also
   // includes doorway centres and all four subcell centres on a mixed-size map.
@@ -172,6 +174,9 @@ function makeGrid(state, items) {
   };
   for (const item of items) {
     if (isEdgeWall(item)) {
+      // Interior doors occupy a wall edge without occupying either tile.
+      // The staff-only threshold is a wall in the public graph alone.
+      if (item.type === 'partitionDoor' || (staff && item.type === 'staffDoor')) continue;
       const {x, y, vertical} = wallLine(item);
       if (vertical) grid.vertical[y * (w + 1) + x] = 1;
       else grid.horizontal[y * w + x] = 1;
@@ -191,12 +196,16 @@ function makeGrid(state, items) {
   }
   return grid;
 }
-function gridOf(state) {
-  const cached = navCache.get(state);
-  if (cached && cached.version === state.layoutVersion && cached.items === state.items) return cached.grid;
-  const grid = makeGrid(state, state.items);
-  navCache.set(state, { grid, version: state.layoutVersion, items: state.items });
-  return grid;
+function gridOf(state, staff = false) {
+  let cached = navCache.get(state);
+  if (!cached || cached.version !== state.layoutVersion || cached.items !== state.items) {
+    cached = { grid: makeGrid(state, state.items), version: state.layoutVersion, items: state.items };
+    navCache.set(state, cached);
+  }
+  if (!staff) return cached.grid;
+  // Ordinary halls keep one shared grid, including all existing saves.
+  return cached.staff ??= state.items.some(e => e.type === 'staffDoor')
+    ? makeGrid(state, state.items, true) : cached.grid;
 }
 function nodeIndex(grid, x, y) {
   if (x < 0 || y < 0 || x >= grid.w || y >= grid.h) return -1;
@@ -211,7 +220,7 @@ function clearPoint(grid, p) {
   return id >= 0 && !grid.blocked[id];
 }
 export function walkable(state, x, y) { return clearPoint(gridOf(state), {x, y}); }
-export function directorFits(state, x, y) { return fits(gridOf(state), x, y); }
+export function directorFits(state, x, y) { return fits(gridOf(state, true), x, y); }
 
 // Interaction points and saved routes use world position minus (.5,.5).
 // Prefer the tile centre. If a small fixture occupies a corner, its neighbours
@@ -237,9 +246,21 @@ function interactionPoints(grid, item) {
   }
   return result;
 }
-export function usePositions(state, item) { return interactionPoints(gridOf(state), item); }
+export const isStaffFacility = type => type === 'careStation' || type === 'nursery';
+export function usePositions(state, item) {
+  return isStaffFacility(item.type) ? [] : interactionPoints(gridOf(state), item);
+}
+export function staffUsePositions(state, item) { return interactionPoints(gridOf(state, true), item); }
 
 const INWARD = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+const isGate = item => item?.type === 'door' || item?.type === 'exit';
+function clearThreshold(grid, item) {
+  // Check the same strip on both sides. Two staggered half-tile obstacles
+  // can't provide a passage merely by leaving a different half free each.
+  const {x,y,vertical} = wallLine(item);
+  return [.5,.25,.75].some(along => [-.25,0,.25].every(across =>
+    vertical ? fits(grid,x+across,y+along) : fits(grid,x+along,y+across)));
+}
 function doorApproaches(grid, gate, dx, dy) {
   if (wallBetween(grid, gate.x, gate.y, dx, dy)) return [];
   const center = {x: gate.x + dx, y: gate.y + dy};
@@ -257,7 +278,12 @@ function validDoor(state, item, grid) {
   if (!inner) return null;
   const x = item.x - dx, y = item.y - dy;
   if (!isUnlocked(state, x, y)) return wallBetween(grid, item.x, item.y, -dx, -dy) ? null : inner;
-  if (edge(state, item.x, item.y)) return null;
+  if (edge(state, item.x, item.y)) {
+    // An expanded corner may still border the street on the other axis.
+    const wasOutside = landStages(state).slice(0,state.landLevel).some(({w,h}) =>
+      item.x < w && item.y < h && (x >= w || y >= h));
+    if (!wasOutside) return null;
+  }
   // An old gate may sit inside an expanded lot. Its street-side approach must
   // connect to the new property line without crossing the gate from the inside.
   const outer = doorApproaches(grid, item, -dx, -dy);
@@ -307,6 +333,15 @@ export function openingAccess(state) {
 }
 export function entrance(state) {
   return openingAccess(state).door;
+}
+// Exit-only gates never supply an arrival point or satisfy opening readiness.
+export function exitAccess(state) {
+  openingAccess(state);
+  const cached = accessCache.get(state);
+  return cached.exits ??= state.items.filter(e => e.type === 'exit').flatMap(gate => {
+    const inside = validDoor(state, gate, gridOf(state));
+    return inside ? [{door:{x:gate.x,y:gate.y},inside}] : [];
+  });
 }
 function search(grid, start, goal = -1) {
   const previous = new Int16Array(grid.blocked.length).fill(-1);
@@ -364,13 +399,19 @@ function footNode(grid, foot) {
   const center = nodeIndex(grid, x, y);
   return center >= 0 && !grid.blocked[center] ? center : -1;
 }
-export function visitorRoute(state, foot, destination) {
-  const grid = gridOf(state), start = footNode(grid, foot);
+function routeFromFoot(grid, foot, destination) {
+  const start = footNode(grid, foot);
   const path = routeNodes(grid, start, tileNode(grid, destination));
   if (!path) return null;
   const p = nodePosition(grid, start);
   if (Math.abs(foot.x - p.x) + Math.abs(foot.y - p.y) > 1e-8) path.unshift({x: p.x - .5, y: p.y - .5});
   return path;
+}
+export function visitorRoute(state, foot, destination) {
+  return routeFromFoot(gridOf(state), foot, destination);
+}
+export function staffRoute(state, foot, destination) {
+  return routeFromFoot(gridOf(state, true), foot, destination);
 }
 
 // One flood fill answers all viewing-point and counter queries for this entrance.
@@ -379,9 +420,10 @@ export function visitorReachability(state, foot) {
   return destination => reachable[tileNode(grid, destination)] >= 0;
 }
 
-function defaultItem(id, type, x, y, rot = 0, doorStyle) {
+export function defaultItem(id, type, x, y, rot = 0, doorStyle) {
   const base = { id, type, x, y, rot, level: 1, durability: 100, purchasePrice: CATALOG[type].price, fish: [] };
-  if (type === 'door') base.doorStyle = normalizeDoorStyle(doorStyle);
+  if (isGate(base)) base.doorStyle = normalizeDoorStyle(doorStyle);
+  if (isEdgeType(type)) base.edge = true;
   if (CATALOG[type].capacity) {
     base.quality = 96;
     base.water = CATALOG[type].water;
@@ -586,7 +628,7 @@ function candidate(state, draft) {
   }
   if (compact) item.subcell = true;
   if (!src && isCreator(state)) item.purchasePrice = 0;
-  if (item.type === 'door') delete item.legacyInward;
+  if (isGate(item)) delete item.legacyInward;
   if (isWallInsert(draft, src)) {
     const mount = items.find(e => e.type === 'wallTile' && isEdgeWall(e) && edgeKey(e) === edgeKey(item));
     if (!mount) return { error: '先に館内の壁を建てて、水槽を取り付ける壁をタップしてね。' };
@@ -595,6 +637,7 @@ function candidate(state, draft) {
     Object.assign(item, { id: mount.id, x: mount.x, y: mount.y, rot: mount.rot,
       purchasePrice: wallPrice + insertPrice,
       wallBase: { level: mount.level, durability: mount.durability, purchasePrice: wallPrice,
+        ...(mount.facade?{facade:true}:{}),
         ...(mount.finish?{finish:mount.finish}:{}) } });
     delete item.insertOnly;
     return { items: [...items.filter(e => e !== mount), item], src, item, mount };
@@ -602,7 +645,7 @@ function candidate(state, draft) {
   const footprint = cells(item);
   if (footprint.some(p => !isUnlocked(state, p.x, p.y))) return { error: '設備全体を開放済みの敷地に収めてね。' };
   const rotatingGate = draft.kind === 'move' && src.x === item.x && src.y === item.y;
-  if (item.type === 'door' && !rotatingGate && !edge(state, item.x, item.y)) {
+  if (isGate(item) && !rotatingGate && !edge(state, item.x, item.y)) {
     return { error: '出入口は開放済みの敷地の外周に置けるよ。' };
   }
   const layer = CATALOG[type].layer || 'fixture';
@@ -632,11 +675,14 @@ function review(state, draft) {
   if (proposal.error) return proposal;
   const { cost } = buildCost(state, draft);
   if (cost > 0 && state.cash < cost) return { error: '確定に必要な資金が足りないよ。' };
-  const grid = makeGrid(state, proposal.items);
-  const accessAfter = inspectAccess(state, proposal.items, grid);
+  // Check all actors against the same proposed layout without touching live
+  // routes, assignments, the current save, or another draft in a batch.
+  const next = {...state, items:proposal.items};
+  const grid = gridOf(next), staffGrid = gridOf(next, true);
+  const accessAfter = openingAccess(next);
   const exit = accessAfter.door;
   const time = state.minute % 1440;
-  const currentlyTrading = !isCreator(state) && state.hasOpened && !state.bankrupt && time >= 540 && time < 1080 &&
+  const currentlyTrading = state.hasOpened && !state.bankrupt && time >= 540 && time < 1080 &&
     openingAccess(state).counter;
   if (!exit && (state.visitors.length || currentlyTrading)) {
     return { error: '営業中や来館者の滞在中は、有効な入場ドアを1か所残してね。' };
@@ -644,18 +690,22 @@ function review(state, draft) {
   if (currentlyTrading && !accessAfter.counter) {
     return { error: '営業中は、入場ドアから歩いて行ける受付を1か所残してね。' };
   }
-  if (proposal.item?.type === 'door' && !validDoor(state, proposal.item, grid)) {
+  if (isGate(proposal.item) && !validDoor(state, proposal.item, grid)) {
     return { error: 'ドアの矢印を敷地の内側に向け、前後に通路を空けてね。' };
   }
-  if (state.items.some(e => e.type === 'door' && validDoor(state, e, gridOf(state)) &&
+  if (state.items.some(e => isGate(e) && validDoor(state, e, gridOf(state)) &&
     proposal.items.includes(e) && !validDoor(state, e, grid))) {
-    return { error: '入場ドアの内側と館外への通路を空けてね。' };
+    return { error: '出入口の内側と館外への通路を空けてね。' };
+  }
+  if (proposal.items.some(e => isPartitionDoor(e.type) && !clearThreshold(staffGrid,e))) {
+    return { error: '館内ドアの両側に歩ける通路を空けてね。' };
   }
   // Before opening, the director's foot anchors the accessible construction area.
   const start = exit ? tileNode(grid, exit) : footNode(grid, state.player);
   if (start < 0 || grid.blocked[start]) return { error: '人が立っているマスには置けないよ。' };
   const access = search(grid, start);
   const canReach = p => access[tileNode(grid, p)] >= 0;
+  const staffAccess = grid === staffGrid ? access : search(staffGrid, start);
   const first = nodePosition(grid, start);
   const hasPassage = access.some((previous, i) => {
     if (previous < 0) return false;
@@ -665,19 +715,37 @@ function review(state, draft) {
   if (!hasPassage) return { error: exit ? '出入口の前に通路を残してね。' : '館長が歩ける通路を残してね。' };
   for (const person of [state.player, ...state.visitors]) {
     if (!person || !isUnlocked(state, person.x, person.y)) continue;
-    if (!fits(grid, person.x, person.y)) {
+    const actorGrid = person === state.player ? staffGrid : grid;
+    const reachable = person === state.player ? staffAccess : access;
+    if (!fits(actorGrid, person.x, person.y)) {
       // Historic saves may put a director against a wall. Continue to permit
       // unrelated edits if their original standing spot remains accessible.
       if (person !== state.player) return { error: '人が立っているマスには置けないよ。' };
       if (directorFits(state, person.x, person.y)) return { error: '館長の足元に設備がかかっているよ。少し離れた場所を選んでね。' };
     }
-    if (!(access[footNode(grid, person)] >= 0)) return { error: '館内の人が出入口へ戻れる通路を残してね。' };
+    if (!(reachable[footNode(actorGrid, person)] >= 0)) return { error: '館内の人が出入口へ戻れる通路を残してね。' };
+  }
+  for (const person of state.staff) {
+    const foot = person.work;
+    if (!foot || foot.away || !isUnlocked(state, foot.x, foot.y)) continue;
+    const onFloor = fits(staffGrid,foot.x,foot.y);
+    if (onFloor && staffAccess[footNode(staffGrid,foot)] >= 0) continue;
+    // A clerk inside a counter deliberately stands inside its solid footprint.
+    // The measured private aisle must still connect to a reachable side door.
+    const post = !onFloor && foot.inside && proposal.items.find(e => e.id === foot.inside.id);
+    // The 'inside' flag starts on the approach. Exempt only the counter
+    // itself, never a new fixture or wall on the clerk's current foot.
+    if (post && stationPose(post) === foot.inside.pose && staffStation(next,post) &&
+        directorFits({...next,items:proposal.items.filter(e=>e!==post)},foot.x,foot.y)) continue;
+    return {error:'職員の足元と出入口へ戻れる通路を空けてね。'};
   }
   for (const equipment of proposal.items) {
-    if (CATALOG[equipment.type].use.length && !interactionPoints(grid, equipment).some(canReach)) {
+    const staffOnly = isStaffFacility(equipment.type);
+    const usable = staffOnly ? p => staffAccess[tileNode(staffGrid,p)] >= 0 : canReach;
+    if (CATALOG[equipment.type].use.length && !interactionPoints(staffOnly ? staffGrid : grid, equipment).some(usable)) {
       return { error: CATALOG[equipment.type].name + 'まで歩ける通路を残してね。' };
     }
-    if (equipment.type === 'door' && !canReach(equipment)) return { error: '出入口をふさぐ配置にはできないよ。' };
+    if (isGate(equipment) && !canReach(equipment)) return { error: '出入口をふさぐ配置にはできないよ。' };
   }
   return proposal;
 }
@@ -815,7 +883,7 @@ function saveSlot(key) {
 function validFacilityCommerce(state, item) {
   if (!Object.hasOwn(item, 'commerce')) return true;
   if (!validShopLines(item)) return false;
-  if (isCreator(state) || !Object.hasOwn(PRODUCTS, item.type)) return false;
+  if (!supportsService(state) || !Object.hasOwn(PRODUCTS, item.type)) return false;
   const s = item.commerce;
   return s != null && Number.isSafeInteger(s.price) && s.price >= 0 && s.price <= MAX_COMMERCE_PRICE &&
     Number.isSafeInteger(s.stock) && s.stock >= 0 && s.stock <= storageCapacity(item) &&
@@ -826,18 +894,18 @@ function validFacilityCommerce(state, item) {
 function validTradeVisit(state, v, validWaypoint) {
   if (Object.hasOwn(v, 'directorDeclined')) {
     const declined = v.directorDeclined;
-    if (isCreator(state) || !Array.isArray(declined) || declined.length > 2 ||
+    if (!supportsService(state) || !Array.isArray(declined) || declined.length > 2 ||
         new Set(declined).size !== declined.length || !declined.every(type => type === 'shop' || type === 'restaurant')) return false;
   }
-  if (Object.hasOwn(v, 'directorSelfPay') && (isCreator(state) || typeof v.directorSelfPay !== 'boolean')) return false;
+  if (Object.hasOwn(v, 'directorSelfPay') && (!supportsService(state) || typeof v.directorSelfPay !== 'boolean')) return false;
   const purchases = v.commercePurchases;
-  if (Object.hasOwn(v, 'commercePurchases') && (isCreator(state) || !Array.isArray(purchases) ||
+  if (Object.hasOwn(v, 'commercePurchases') && (!supportsService(state) || !Array.isArray(purchases) ||
       purchases.length > MAX_VISITOR_PURCHASES || new Set(purchases).size !== purchases.length ||
       !purchases.every(type => typeof type === 'string' && Object.hasOwn(PRODUCTS, type)))) return false;
   if (v.phase !== 'commerce' && v.phase !== 'using') return true;
   // A pending layout update may have removed the destination. The walker
   // resolves that at the next tick without rolling back its purchase history.
-  if (isCreator(state) || typeof v.targetId !== 'string' || !v.targetId || !validWaypoint(v.destination)) return false;
+  if (!supportsService(state) || typeof v.targetId !== 'string' || !v.targetId || !validWaypoint(v.destination)) return false;
   return v.phase !== 'using' || (!!purchases?.length && Number.isSafeInteger(v.watchUntil) && v.watchUntil >= 0);
 }
 
@@ -846,7 +914,10 @@ function validSave(state, slot) {
   if (state.schema !== SAVE_VERSION || state.mode !== slot.mode ||
       (slot.mapKind && state.mapKind !== slot.mapKind) || !['player', 'sample', 'legacy'].includes(state.mapKind)) return false;
   if (isCreator(state)) {
-    if (state.mapKind !== 'player' || !validCreatorSettings(state.creatorSettings) ||
+    if ((state.hasOpened !== undefined && typeof state.hasOpened !== 'boolean') ||
+        (state.hasOpened && (state.setupStage !== 'ready' || state.profit !== 0 || state.revenue !== 0 ||
+          state.expenses !== 0 || state.monthlyReport !== undefined)) ||
+        state.mapKind !== 'player' || !validCreatorSettings(state.creatorSettings) ||
         Object.hasOwn(state, 'difficulty') || Object.hasOwn(state, 'advisor') ||
         state.cash !== 0 || state.debt !== 0) return false;
   } else if (Object.hasOwn(state, 'creatorSettings') || !difficulties.includes(state.difficulty) ||
@@ -885,7 +956,7 @@ function validSave(state, slot) {
         !Number.isFinite(e.durability) ||
         (e.edge !== undefined && (e.edge !== true || !isEdgeType(e.type))) || !validFacilityCommerce(state, e)) return false;
     if (Object.hasOwn(e, 'kitchenRecords') || Object.hasOwn(e, 'kitchenMenu')) {
-      if (isCreator(state) || e.type !== 'restaurant' || !validKitchenItem(e)) return false;
+      if (!supportsService(state) || e.type !== 'restaurant' || !validKitchenItem(e)) return false;
     }
     const {w, h} = rotatedSize(e), lot = landBounds(state);
     if (e.x < 0 || e.y < 0 || e.x + w > lot.w || e.y + h > lot.h) return false;
@@ -893,7 +964,7 @@ function validSave(state, slot) {
     if (serial && Number(serial[1]) >= state.nextId) return false;
     ids.add(e.id);
   }
-  return validDirectorService(state) && validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state)
+  return validDirectorService(state) && validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state) && validPublicity(state)
     && validStaffPeople(state) && validStaffConditions(state) && validStaffRelations(state);
 }
 
@@ -957,7 +1028,7 @@ function decodeSave(raw, slot) {
   for (const item of [...state.items, ...state.stock]) {
     if (item.finish !== undefined && !acceptsFinish(item,item.finish)) delete item.finish;
     if (item.wallBase?.finish && !acceptsFinish({type:'wallTile'},item.wallBase.finish)) delete item.wallBase.finish;
-    if (item.type === 'door') item.doorStyle = normalizeDoorStyle(item.doorStyle);
+    if (isGate(item)) item.doorStyle = normalizeDoorStyle(item.doorStyle);
     if (CATALOG[item.type].capacity) item.water ??= CATALOG[item.type].water;
   }
   restoreDirectorClock(state);

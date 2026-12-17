@@ -229,7 +229,8 @@ export function statusDashboard(state) {
       previousRevenue:previous?.revenue ?? null, revenueChange:diff(state.revenue,previous?.revenue),
       revenueRecord:highest(h.revenuePeak,state.revenue), revenueNewRecord:beats(state.revenue,h.revenuePeak),
       previousProfit:previous?.profit ?? null, profitChange:diff(previous?.profit,precedingProfit),
-      accrued:bill.accrued, feedCost:monthlyFeedCost(state), settlement:bill.total, upkeep:bill.upkeep, payroll:bill.payroll,
+      accrued:bill.accrued, feedCost:monthlyFeedCost(state), publicityCost:state.publicity?.monthCost??0,
+      settlement:bill.total, upkeep:bill.upkeep, payroll:bill.payroll,
       loanBalance:state.debt ?? 0, loanPrincipal:loan.principal, loanInterest:loan.interest, history
     },
     visitors:{

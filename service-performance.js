@@ -1,3 +1,4 @@
+import { supportsService } from './modes.js';
 // All three director stations use the same prices for an actually delivered order.
 export const SERVICE_GRADES=Object.freeze({
   perfect:{label:'PERFECT',multiplier:1.5},great:{label:'GREAT',multiplier:1.25},
@@ -135,7 +136,7 @@ function validReceptionResult(last) {
 export function validServiceRecords(state) {
   const records=state.directorRecords;
   if (records===undefined) return true;
-  if (state.mode!=='management' || !records || typeof records!=='object' || Array.isArray(records)) return false;
+  if (!supportsService(state) || !records || typeof records!=='object' || Array.isArray(records)) return false;
   return Object.entries(records).every(([role,r])=>{
     const last=r?.last;
     return serviceRoles.includes(role) && whole(r.bestSales) && whole(r.bestCombo) && r.bestCombo<=99 &&

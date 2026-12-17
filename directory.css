@@ -1,0 +1,121 @@
+/* Each destination keeps its familiar icon and adds the actions found there. */
+#dock button .dock-text { display:grid; justify-items:start; gap:3px; line-height:1.08; }
+.dock-text small { font-size:clamp(12px,1.1cqw,16px); color:#b9e0e5; font-weight:550; text-shadow:0 1px #0b2133; }
+#dock button[aria-pressed=true] small { color:#d3ffdf; }
+#dock button { height:clamp(45px,8.3cqh,76px); gap:clamp(3px,.75cqw,12px); padding:0 2px; }
+#dock { --dock-pad:1.5cqw; }
+#dock button .sprite { width:clamp(30px,4.1cqw,56px); flex:none; }
+#hud .hud-label { font-size:clamp(12px,1.16cqw,15px); }
+#hud .identity-type .mode-label { font-size:clamp(12px,1.04cqw,15px); }
+#directory-toggle {
+  position:absolute; right:var(--stage-inset); bottom:var(--stage-inset); z-index:3;
+  display:flex; align-items:center; gap:7px; padding:4px 11px 5px 7px; text-align:left;
+  color:#162d43; border-radius:6px; border:1px solid #794625;
+  background:linear-gradient(#fff1b2,#ffcf76 65%,#f3b65b); box-shadow:inset 0 0 0 2px #fff1bb,0 2px #432e26;
+}
+#directory-toggle b,#directory-toggle small { display:block; line-height:1.18; }
+#directory-toggle b { font-size:clamp(16px,1.65cqw,22px); letter-spacing:.04em; }
+#directory-toggle small { margin-top:2px; color:#513720; font-size:clamp(12px,1.1cqw,16px); font-weight:650; }
+#directory-icon { display:flex; }
+#directory-icon svg { width:clamp(36px,4cqw,56px); height:auto; }
+#world-wrap:has(#tools-toggle[aria-expanded=true]) #directory-toggle { visibility:hidden; }
+.creator-mode #map-guide #start-building { border:0; border-radius:6px; padding-inline:12px; }
+.creator-mode #map-guide #start-building span { font-size:12px; }
+.creator-mode #map-guide #start-building::after { display:none; }
+.creator-mode #map-guide[data-stage=ready] { border-color:#fdd278; }
+.creator-mode #map-guide[data-stage=open] #start-building span { color:#92ffc6; }
+#panel[data-page=directory] { width:min(1060px,100%); margin-inline:auto; left:var(--stage-inset); padding:0; }
+.directory { height:100%; min-height:0; display:flex; flex-direction:column; flex:1; }
+.directory header { display:flex; align-items:center; gap:clamp(4px,.9cqw,14px); padding:5px 8px 5px 14px; border-bottom:1px solid #749699; background:#112b43; }
+.directory h2 { font-size:clamp(17px,2.1cqw,26px); letter-spacing:.08em; margin:0; color:#ffecb0; }
+.directory header span { color:#a9ebde; font-size:clamp(12px,1.42cqw,16px); }
+.directory input { min-width:0; width:clamp(164px,25cqw,320px); margin-left:auto; background:#081f35; color:#fff; border:1px solid #588594; padding:4px 9px; border-radius:5px; min-height:36px; font-size:16px; }
+.directory input::placeholder { color:#c0d5de; font-size:14px; }
+.directory button { color:#fff2d6; border:1px solid #608698; background:#1a425c; border-radius:6px; min-height:36px; font-size:14px; font-weight:700; }
+.directory button[data-action=close] { width:39px; font-size:22px; }
+.directory button[data-action=dir-more] { min-width:5.2em; }
+#dir-links { min-height:0; flex:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:max(55px,calc((100% - 2 * var(--dir-gap))/3)); gap:var(--dir-gap); --dir-gap:clamp(5px,1.6cqh,13px); padding:var(--dir-gap); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+#dir-links p { grid-column:1/-1; padding:0 12px; color:#deffff; }
+#dir-links button { display:flex; align-items:center; gap:clamp(5px,1cqw,16px); padding:3px clamp(4px,1.1cqw,18px); text-align:left; text-shadow:0 1px #082039; background:linear-gradient(125deg,#205271,#183953); box-shadow:inset 0 2px #b0eff418,0 2px #0a2036; }
+#dir-links button svg { width:clamp(38px,5.6cqw,68px); height:auto; flex:none; filter:drop-shadow(0 2px #08192988); }
+#dir-links button b,#dir-links button small { display:block; line-height:1.25; }
+#dir-links button b { font-size:clamp(14px,1.86cqw,21px); }
+#dir-links button small { margin-top:3px; font-weight:550; font-size:clamp(12px,1.48cqw,16px); color:#c5e3ec; }
+#dir-links [data-kind=job] { background:linear-gradient(125deg,#15616a,#12404e); border-color:#59acaa; }
+#dir-links [data-kind=job] small { color:#a8f6e0; }
+#dir-links [data-kind=gate] { background:linear-gradient(120deg,#ffe6a0,#edb65d); box-shadow:inset 0 2px #fff8d1,0 2px #362b24; border-color:#ffe7a5; color:#152c44; text-shadow:none; }
+#dir-links [data-kind=gate] small { color:#5b391a; }
+#dir-links [data-kind=stop] { background:#33465c; border-color:#aa9387; color:#ffe2b8; }
+#dir-links button:is(:hover,:focus-visible), #directory-toggle:hover { filter:brightness(1.13); border-color:#ffffcb; }
+#dir-links button:active { transform:translateY(1px); }
+#panel[data-page=creator-stop],#panel[data-page=workplaces] { width:min(410px,75cqw); }
+#panel[data-page=creator-stop] .panel-body { display:flex; flex-direction:column; justify-content:center; gap:8px; }
+#panel[data-page=creator-stop] .note { color:#def4f3; line-height:1.6; }
+#panel .service-strip { display:flex; align-items:center; justify-content:space-between; gap:8px; border:1px solid #528996; border-radius:6px; background:#143f53; padding:6px 8px; }
+.service-strip b,.service-strip small { display:block; }
+.service-strip small { color:#c2e5ec; font-size:clamp(12px,1.3cqw,16px); }
+.service-strip .btn { flex:none; }
+.creator-mode #panel[data-page=finance] { width:min(840px,93cqw); }
+#creator-form { display:grid; grid-template-columns:1fr 1fr; gap:8px 18px; }
+#creator-form .creator-fields,#creator-form .service-strip,#creator-form .actions { grid-column:1/-1; }
+#creator-form .creator-toggle { font-size:clamp(14px,1.54cqw,18px); border-bottom:1px solid #457086; margin:0; padding:0; }
+#creator-form .creator-toggle input { width:21px; height:21px; }
+#creator-form .creator-fields label { display:grid; font-size:14px; line-height:1.25; }
+#creator-form .creator-fields :is(input,select) { padding:3px 6px; min-height:34px; font-size:16px; }
+#creator-form .actions { margin:0; }
+#creator-form .actions button { flex:1; padding-inline:5px; }
+@container aquarium-game (max-height:450px) {
+  #dock { padding-block:2px 3px; }
+  #dock button { height:clamp(40px,11.7cqh,48px); }
+  #panel[data-page=finance]:has(#creator-form) .panel-head { padding:2px 10px; min-height:36px; }
+  #panel[data-page=finance]:has(#creator-form) .panel-body { padding:5px 10px; }
+  #creator-form { gap:4px 16px; }
+  #creator-form .service-strip { padding:3px 8px; }
+  #creator-form .btn { min-height:34px; padding-block:4px; }
+  #creator-form .creator-toggle { min-height:26px; }
+}
+@container aquarium-game (max-width:760px) {
+  #dock { --dock-pad:5px; }
+  #dock button { gap:3px; }
+  #dock button .sprite { width:29px; }
+  #dir-links button { padding-inline:5px; gap:5px; }
+  #dir-links button svg { width:36px; }
+  #hud .identity-type .mode-label { font-size:11px; }
+}
+@container aquarium-game (max-height:350px) {
+  #dir-links { --dir-gap:4px; grid-auto-rows:max(46px,calc((100% - 2 * var(--dir-gap))/3)); }
+  .directory header { padding-block:3px; }
+}
+@container aquarium-game (max-width:670px) {
+  #dock button .sprite { width:25px; }
+  #dock button { font-size:14px; }
+  #dock .dock-text small { font-size:11px; }
+  #dir-state { display:none; }
+  #dir-links button svg { width:29px; }
+  #dir-links button { padding-inline:3px; gap:3px; }
+  #dir-links button b { font-size:13px; }
+  #directory-toggle { padding:4px 8px; }
+}
+@container aquarium-game (max-width:590px) {
+  #dock button .sprite,#directory-icon { display:none; }
+  #dock button .dock-text { justify-items:center; }
+  #dir-links { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .directory input { width:30cqw; }
+  #hud .hud-label { font-size:10px; }
+  #creator-form { grid-template-columns:1fr; }
+}
+/* In short landscape views share the first row with the close button so
+   applying settings does not require finding a scrollable area. */
+@container aquarium-game (min-width:591px) and (max-height:370px) {
+  #panel[data-page=finance]:has(#creator-form) .panel-head {
+    position:absolute; right:8px; top:8px; border:0; background:none;
+    padding:0; min-height:0;
+  }
+  #panel[data-page=finance]:has(#creator-form) .panel-title {
+    position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
+  }
+  #panel[data-page=finance]:has(#creator-form) .close { width:38px; height:36px; }
+  #creator-form .service-strip { margin-right:42px; }
+  #creator-form { row-gap:3px; }
+  #creator-form .creator-fields label { gap:2px; }
+}

@@ -1,12 +1,12 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
 import { markAdmission } from './admission-pop.js';
-import { CATALOG, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
+import { CATALOG, exitAccess, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
 import { STAFF_TERMS, advanceStaffAttendance, forecastStaffPayroll, postStaffPayroll, staffShiftPhase } from './staff-conditions.js';
 import { closeStaffRelationsDay } from './staff-relations.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
 import { jointGroup } from './joint-tanks.js';
-import { isCreator, MAX_VISITORS } from './modes.js';
+import { isCreator, supportsService, MAX_VISITORS } from './modes.js';
 import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 import { monthlyCommerce } from './commercial-ledger.js';
 import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
@@ -22,7 +22,7 @@ import { arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
 import { visitorIsChild } from './visitor-age.js';
-import { directorAt, queueDirectorGuest, maintainDirectorShift, pauseForAlert } from './director-service.js';
+import { directorAt, queueDirectorGuest, maintainDirectorShift, endDirectorShift, pauseForAlert } from './director-service.js';
 
 const MONTH_LENGTHS = [31,28,31,30,31,30,31,31,30,31,30,31];
 const DAY = 1440;
@@ -59,14 +59,28 @@ export function dateParts(value) {
 // jumping to an evening view does not trigger a backlog of inspections or end a visit.
 export function setCreatorTime(state, minuteOfDay) {
   if (!isCreator(state)) return 'クリエイターモード専用の設定だよ。';
+  if (state.directorShift) return '館長の業務を終えてから時刻を変更してね。';
   if (!Number.isInteger(minuteOfDay) || minuteOfDay < 0 || minuteOfDay >= DAY) return '時刻を確認してね。';
   advanceCare(state);
   const shift = minuteOfDay - state.minute % DAY;
+  const wasOpen = state.hasOpened && isOpen(state);
   state.minute += shift;
   shiftCareClock(state, shift);
   state.clockFraction = 0;
+  if (state.hasOpened && shift) {
+    if (!wasOpen || !isOpen(state)) {
+      clearTrialVisitors(state);
+      if (isOpen(state)) admit(state, (state.nextVisitorId * 3) % 8);
+    } else {
+      for (const person of state.staff) {
+        if (person.work?.customer) person.work.customer.until += shift;
+        if (person.work?.restockUntil != null) person.work.restockUntil += shift;
+        if (person.workCue) person.workCue.minute += shift;
+      }
+    }
+  }
   for (const v of state.visitors) {
-    if (v.phase === 'watch') v.watchUntil += shift;
+    if (v.phase === 'watch' || v.phase === 'using') v.watchUntil += shift;
     v.prevX = v.x;
     v.prevY = v.y;
   }
@@ -78,6 +92,7 @@ export function setCreatorSetting(state, key, value) {
   if (!isCreator(state)) return 'クリエイターモード専用の設定だよ。';
   const settings = state.creatorSettings;
   if (key === 'visitors') {
+    if (state.directorShift) return '館長の業務を終えてから人数を変更してね。';
     if (!Number.isInteger(value) || value < 0 || value > MAX_VISITORS) return '来館者数は0～18人で指定してね。';
     settings.visitors = value;
     syncVisitorRoutes(state);
@@ -128,12 +143,49 @@ export function nextSettlement(state) {
   return { month: date.month % 12 + 1, accrued, upkeep, payroll, loan, total: upkeep + payroll + loan };
 }
 
+// The photo-mode crowd is positioned for a view, not a queue. A fresh
+// rehearsal starts at the gate, with no outstanding customer or delivery.
+function clearTrialVisitors(state) {
+  state.visitors = [];
+  for (const person of state.staff) {
+    if (person.work) {
+      delete person.work.customer;
+      delete person.work.restockUntil;
+    }
+    delete person.workCue;
+  }
+}
+
+export function stopCreatorBusiness(state) {
+  if (!isCreator(state) || !state.hasOpened) return '試験営業は始まっていないよ。';
+  endDirectorShift(state);
+  clearTrialVisitors(state);
+  delete state.directorRecords;
+  for (const item of [...state.items, ...state.stock]) {
+    delete item.commerce;
+    delete item.kitchenRecords;
+    delete item.kitchenMenu;
+  }
+  state.hasOpened = false;
+  syncVisitorRoutes(state);
+  return '';
+}
+
 export function startBusiness(state, acceptNoStaff = false) {
-  if (isCreator(state)) return '開館手続きは経営モードで利用できるよ。';
   if (state.bankrupt) return 'この水族館の経営は終了したよ。';
   if (state.hasOpened) return 'この水族館は開館済みだよ。';
   const reason = openingReadiness(state);
   if (reason) return reason;
+  if (isCreator(state)) {
+    if (state.setupStage !== 'ready') return '館名と入場ドアを決めてね。';
+    initialize(state);
+    clearTrialVisitors(state);
+    setCreatorTime(state, OPEN);
+    state.hasOpened = true;
+    state.speed = 1;
+    admit(state, (state.nextVisitorId * 3) % 8);
+    return '';
+  }
   if (!state.staff.length && !state.noStaffAcknowledged) {
     if (!acceptNoStaff) return 'no-staff';
     state.noStaffAcknowledged = true;
@@ -158,7 +210,7 @@ export function visitorSatisfaction(state) {
 }
 
 export function isOpen(state) {
-  if (isCreator(state)) return !!openingAccess(state).door;
+  if (isCreator(state) && !state.hasOpened) return !!openingAccess(state).door;
   const m = state.minute % DAY;
   return state.hasOpened && !state.bankrupt && m >= OPEN && m < CLOSE && !openingReadiness(state);
 }
@@ -222,15 +274,16 @@ function leave(state, v) {
   v.emotion = '';
   v.path = [];
   v.destination = null;
-  const { door, inside } = openingAccess(state);
-  if (door && route(state, v, inside) && !sameCell(inside, door)) {
+  for (const {door,inside} of [...exitAccess(state), openingAccess(state)]) {
+    if (!door || !route(state,v,inside)) continue;
     const lastLeg = visitorRoute(state, {x: inside.x + .5, y: inside.y + .5}, door);
-    if (lastLeg) v.path.push(...lastLeg);
+    if (!lastLeg) continue;
+    v.path.push(...lastLeg);
     v.destination = door;
-  } else {
-    // A migrated, already admitted guest may still need to leave via an old gate.
-    for (const gate of state.items.filter(e => e.type === 'door')) if (route(state, v, gate)) break;
+    return;
   }
+  // A migrated, already admitted guest may still need to leave via an old gate.
+  for (const gate of state.items.filter(e => e.type === 'door')) if (route(state, v, gate)) break;
 }
 
 function approachExhibit(state, v, tank) {
@@ -325,7 +378,7 @@ function visitDirectorCounter(state, v) {
 }
 
 function chooseBusiness(state, v) {
-  if (isCreator(state) || (v.commercePurchases?.length ?? 0) >= MAX_VISITOR_PURCHASES) return false;
+  if (!supportsService(state) || (v.commercePurchases?.length ?? 0) >= MAX_VISITOR_PURCHASES) return false;
   const choices = [];
   for (const item of state.items) {
     if (!Object.hasOwn(PRODUCTS, item.type) || v.commercePurchases?.includes(item.type) || v.directorDeclined?.includes(item.type)) continue;
@@ -475,7 +528,7 @@ function faceExhibit(v, tank) {
 
 function routeToReception(state, v) {
   const {door, inside, counter, deskPoint} = openingAccess(state);
-  if (isCreator(state)) return !!door && route(state, v, inside);
+  if (!supportsService(state)) return !!door && route(state, v, inside);
   if (!door || !deskPoint) return false;
   const atGate=sameCell(foot(v),door);
   if (atGate && !route(state,v,inside)) return false;
@@ -517,7 +570,7 @@ function routeToReception(state, v) {
 
 function admit(state, skin) {
   const {door: gate, deskPoint} = openingAccess(state);
-  if (!gate || (!isCreator(state) && !deskPoint) || state.visitors.length >= MAX_VISITORS) return null;
+  if (!gate || (supportsService(state) && !deskPoint) || state.visitors.length >= MAX_VISITORS) return null;
   const id = state.nextVisitorId++;
   const v = {
     id, x: gate.x + 0.5, y: gate.y + 0.5, prevX: gate.x + 0.5, prevY: gate.y + 0.5,
@@ -527,7 +580,7 @@ function admit(state, skin) {
   };
   if (!routeToReception(state, v)) return null;
   // The visitor pays the price offered at the entrance after reaching the desk.
-  if (!isCreator(state)) {
+  if (supportsService(state)) {
     v.ageGroup = visitorIsChild(skin) ? 'child' : 'adult';
     v.ticket = visitorIsChild(v) ? state.childAdmission : state.admission;
   }
@@ -536,7 +589,7 @@ function admit(state, skin) {
 }
 
 function payAtReception(state, v, alreadyAdmitted=false) {
-  if (!isCreator(state)) {
+  if (supportsService(state)) {
     const counter=state.items.find(e=>e.id===v.receptionId) ?? openingAccess(state).counter;
     const worker=facilityStaff(state,counter);
     const staffed=staffAtPost(worker,counter);
@@ -554,15 +607,17 @@ function payAtReception(state, v, alreadyAdmitted=false) {
 
 // Admission is settled only once as the guest transitions away from reception.
 export function completeAdmission(state,v,staffed,fare) {
-  if (isCreator(state) || v.phase!=='reception') return;
-  markAdmission(state,v.receptionId,fare);
+  if (!supportsService(state) || v.phase!=='reception') return;
+  if (!isCreator(state)) {
+    markAdmission(state,v.receptionId,fare);
+    state.cash += fare;
+    state.revenue += fare;
+    state.profit += fare;
+    state.monthAdmissions=(state.monthAdmissions??0)+1;
+    recordGrowthAdmission(state, staffed);
+  }
   delete v.receptionId;
   delete v.directorSelfPay;
-  state.cash += fare;
-  state.revenue += fare;
-  state.profit += fare;
-  state.monthAdmissions=(state.monthAdmissions??0)+1;
-  recordGrowthAdmission(state, staffed);
   if (visitDirectorCounter(state,v)) return;
   if (!chooseExhibit(state, v) && !chooseBusiness(state, v)) emptyHall(state, v);
 }
@@ -597,25 +652,46 @@ export function visitorDemand(state) {
     childDemand:appeal * Math.min(1, 600 / Math.max(1, state.childAdmission ?? 600))};
 }
 
-// Appointment groups use the ordinary admission lottery. The opening allowance
-// shrinks to zero before closing, reserving genuine demand in every daypart.
-const receptionWaveMinutes = [0,12,24,36,48,60,120,180,240,300,360,420,480,LAST_SLOT-12];
-const receptionWaves = receptionWaveMinutes.map((release, i) => ({
-  release,
-  through: i === receptionWaveMinutes.length - 1 ? LAST_SLOT :
-    Math.floor(release + 190 * (LAST_SLOT - release) / LAST_SLOT)
-}));
+// Release small parties throughout the day, from the original finite admission
+// calendar. The opening allowance tapers off instead of borrowing a fixed four
+// hours of future visitors. Leave the last party time to walk in, pay at the
+// desk, then reach the shop or have its meal prepared before the doors close.
+function workWaves(lead) {
+  const last = LAST_SLOT - lead;
+  const waves = [];
+  for (let release = 0; release < last; release += release<60 ? 12 : 30) {
+    const allowance = Math.min(108+release, 190 * (LAST_SLOT - release) / LAST_SLOT);
+    waves.push({release, through:Math.floor(release + allowance)});
+  }
+  waves.push({release:last, through:LAST_SLOT});
+  return waves;
+}
+const bookings = {counter:workWaves(12), shop:workWaves(28), restaurant:workWaves(36)};
 
-function receptionBookingLimit(elapsed) {
+function scheduledWaves(state,demand,role) {
+  const waves = bookings[role];
+  if (Math.max(demand.adultDemand,demand.childDemand) >= .4) return waves;
+  // A quiet hall might have only six visits all day. Space those actual
+  // bookings out individually, staying within the existing advance window.
+  const slots = [];
+  for (let t=0;t<=LAST_SLOT;t+=2) {
+    if (admissionOpportunity(state,demand,t)?.accepted) slots.push(t);
+  }
+  if (slots.length < 2) return waves;
+  const interval = waves.at(-1).release / (slots.length - 1);
+  return slots.map((through,i)=>({through,release:Math.max(through-240,2*Math.round(i*interval/2))}));
+}
+
+function bookingLimit(state,demand,role,elapsed) {
   let through = -1;
-  for (const wave of receptionWaves) {
+  for (const wave of scheduledWaves(state,demand,role)) {
     if (wave.release > elapsed) break;
     through = wave.through;
   }
   return through;
 }
 
-function firstUnprocessedReceptionSlot(state, origin) {
+function firstUnprocessedBookingSlot(state, origin) {
   // Pre-booking saves can already contain a running shift with many paid guests.
   // Without a cursor, start with today's next live tick, never replay past slots.
   const booked = state.admissionBookedThrough ?? state.minute - 1;
@@ -639,25 +715,46 @@ function admissionOpportunity(state, demand, elapsed) {
 export function nextReceptionWaveMinute(state) {
   const today = state.minute % DAY;
   if (state.directorShift?.type !== 'counter' || today >= CLOSE) return null;
+  if (isCreator(state)) return isOpen(state) && today < CLOSE - 1 ? state.minute + 1 : null;
   const demand = visitorDemand(state);
   const origin = state.minute - today + FIRST_BOOKING;
-  for (let t = firstUnprocessedReceptionSlot(state, origin); t <= LAST_SLOT; t += 2) {
+  for (let t = firstUnprocessedBookingSlot(state, origin); t <= LAST_SLOT; t += 2) {
     if (!admissionOpportunity(state, demand, t)?.accepted) continue;
-    const wave = receptionWaves.find(group => group.through >= t);
+    const wave = scheduledWaves(state,demand,'counter').find(group => group.through >= t);
     return Math.max(state.minute, origin + wave.release);
   }
   return null;
+}
+
+// Rehearsals use a target audience instead of the paid admission calendar.
+// Zero keeps an empty editor scene but supplies a small party on opening.
+function tryTrialArrival(state) {
+  if (state.visitors.length >= (state.creatorSettings.visitors || 6) || !isOpen(state)) return;
+  if (!state.directorShift && state.minute % 3 !== 0) return;
+  // Don't stack all 18 people behind the four playable ticket windows.
+  if (state.directorShift?.type === 'counter' &&
+      state.visitors.filter(v => v.phase === 'reception').length >= 4) return;
+  admit(state, (state.nextVisitorId * 3) % 8);
 }
 
 export function hasFutureReceptionArrivals(state) {
   return nextReceptionWaveMinute(state) !== null;
 }
 
+function shiftCanServe(state) {
+  const shift = state.directorShift;
+  if (!shift) return false;
+  if (shift.type === 'counter') return true;
+  const item = state.items.find(e => e.id === shift.facilityId);
+  return !!item && commerceStatus(state,item).open;
+}
+
 function tryArrival(state, elapsed) {
   if (state.visitors.length >= MAX_VISITORS) return;
   const demand = visitorDemand(state);
   if (state.visitors.length >= demand.capacity) return;
-  const shift=state.directorShift;
+  // A closed or sold-out till has no reason to spend its afternoon bookings.
+  const shift=shiftCanServe(state) ? state.directorShift : null;
   const reception=state.visitors.filter(v=>v.phase==='reception').length;
   const rush=shift && isServiceRush(state,shift.type);
   const lineTarget=rush?4:3;
@@ -668,23 +765,21 @@ function tryArrival(state, elapsed) {
   if (reception>=lineLimit) return;
   const dayStart=state.minute-elapsed, booked=state.admissionBookedThrough??-1;
   // Positions in the existing two-minute admission calendar are drawn once.
-  // A worked counter can bring a limited number of today's later bookings
-  // forward. Returning to ordinary operation skips the already-used slots.
+  // Returning to ordinary operation skips the already-used slots, including
+  // bookings taken by another shift at the same or a different workplace.
   if (!shift && state.minute<=booked) return;
-  const receptionShift = shift?.type === 'counter';
-  const limit = receptionShift ? receptionBookingLimit(elapsed)
-    : shift ? Math.min(LAST_SLOT, elapsed + (rush ? 260 : 240)) : elapsed;
+  const limit = shift ? bookingLimit(state,demand,shift.type,elapsed) : elapsed;
   let room=1;
   if (shift) {
     const busy=shift.type==='counter'?reception:reception+state.visitors.filter(v=>v.phase==='commerce' && v.targetId===shift.facilityId).length;
     room=Math.min(lineTarget+approachSlots-busy, demand.capacity-state.visitors.length,lineLimit-reception);
     if (room<=0) return;
   }
-  const start = receptionShift ? firstUnprocessedReceptionSlot(state, dayStart) : Math.max(elapsed, booked - dayStart + 2);
+  const start = shift ? firstUnprocessedBookingSlot(state, dayStart) : elapsed;
   for (let t=start; t<=limit && room>0; t+=2) {
     const offer=admissionOpportunity(state,demand,t);
     if (!offer) continue;
-    if (shift) state.admissionBookedThrough=dayStart+t;
+    if (state.directorShift) state.admissionBookedThrough=dayStart+t;
     if (offer.accepted && admit(state,offer.skin)) room--;
   }
 }
@@ -759,7 +854,7 @@ function inClosingReceptionLine(state, v) {
 }
 
 export function syncVisitorRoutes(state) {
-  if (isCreator(state)) syncCreatorVisitors(state, true);
+  if (isCreator(state) && !state.hasOpened) syncCreatorVisitors(state, true);
   for (const v of state.visitors) {
     if (v.layoutVersion === (state.layoutVersion ?? 0)) continue;
     v.layoutVersion = state.layoutVersion ?? 0;
@@ -876,6 +971,10 @@ function closeMonth(state) {
     payroll: state.monthPayroll, feedCost: closeFeedMonth(state), fixedPayment, loanPayment,
     debt: state.debt ?? 0, satisfaction: visitorSatisfaction(state)
   };
+  if(state.publicity){
+    state.monthlyReport.publicityCost=state.publicity.monthCost;
+    state.publicity.monthCost=0;
+  }
   closeStatusMonth(state);
   closeGrowthMonth(state, state.monthlyReport);
   delete state.commercialLedger;
@@ -934,20 +1033,42 @@ function tick(state) {
     emergency = careCriticalEvent(state);
   }
   if (!creator && minuteOfDay === CLOSE) closeDoors(state);
-  if (!creator && minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
+  if (minuteOfDay % 60 === 0 && isOpen(state)) serviceCommerceStock(state);
   const elapsed = minuteOfDay - FIRST_BOOKING;
   if (!creator && elapsed >= 0 && elapsed % 2 === 0 && isOpen(state)) tryArrival(state, elapsed);
+  if (creator && state.hasOpened) tryTrialArrival(state);
   if (state.visitors.length) {
     syncVisitorRoutes(state);
     state.visitors = state.visitors.filter(v => stepVisitor(state, v));
   }
   stepStaffWork(state);
-  if (creator && state.visitors.length !== state.creatorSettings.visitors) syncCreatorVisitors(state);
+  if (creator && !state.hasOpened && state.visitors.length !== state.creatorSettings.visitors) syncCreatorVisitors(state);
   if (state.minute >= state.nextIncidentMinute) report = inspectEquipment(state);
   return emergency ? {event:[emergency, report].filter(Boolean).join('\n'), careEmergency:true} : report;
 }
 
-export function advance(state, deltaMinutes, { stopOnEvent = false, building = false } = {}) {
+// The foreground work screen can compress genuinely idle gaps. Never shorten
+// a playable ticket, a prepared dish, a restocking decision or a pause. The
+// normal simulation, scheduled skips and saves still use ordinary minutes.
+export function directorIdleForward(state) {
+  const shift = state.directorShift;
+  if (!shift || state.speed !== 1 || shift.orders.length || shift.held?.length ||
+      shift.surplus?.length || !isOpen(state)) return false;
+  return shiftCanServe(state);
+}
+
+export function advanceDirectorWork(state, deltaMinutes, options) {
+  if (!state.directorShift || !Number.isFinite(deltaMinutes)) return advance(state,deltaMinutes,options);
+  // A stalled browser frame must not skip a timely cooking cue.
+  if (!directorIdleForward(state)) return advance(state,Math.min(1,deltaMinutes),options);
+  // The caller already converted frame time to work minutes. Use the same
+  // idle tempo at every post. Bound catch-up cost on slow phones and resume
+  // normal pacing on the exact minute the first order reaches the counter.
+  const seconds = deltaMinutes/timeRate('director',state.directorShift.type);
+  return advance(state,Math.min(6,seconds*30),{...options,stopOnEvent:true,untilOrder:true});
+}
+
+export function advance(state, deltaMinutes, { stopOnEvent = false, building = false, untilOrder = false } = {}) {
   const onDuty = !!state.directorShift;
   const paused = isCreator(state) ? building && state.creatorSettings.pauseBuilding : !state.hasOpened;
   if (paused || (onDuty && state.speed === 0) || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
@@ -980,7 +1101,13 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     }
     state.minute++;
     const result = tick(state);
-    if (!result) continue;
+    if (!result) {
+      if (untilOrder && !directorIdleForward(state)) {
+        state.clockFraction = 0;
+        break;
+      }
+      continue;
+    }
     if (!careEmergency || result.careEmergency) event = result.event ?? result;
     careEmergency ||= result.careEmergency === true;
     if (stopOnEvent || state.bankrupt || (careEmergency && (onDuty || state.speed > 1))) {

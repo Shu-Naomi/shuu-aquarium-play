@@ -1,6 +1,6 @@
 // Work positions, route progress and patrol order belong to the employee in this save.
 // Only the simulation clock completes a keeper's work at a reachable post.
-import { CATALOG, directorFits, landBounds, openingAccess, usePositions } from './model.js';
+import { CATALOG, directorFits, exitAccess, isStaffFacility, landBounds, openingAccess, staffUsePositions } from './model.js';
 import { staffAssignments } from './staff-assignments.js';
 import { clearStaffSegment, near, routeToFoot, staffStation, stationPose } from './staff-stations.js';
 import { jointGroup } from './joint-tanks.js';
@@ -98,9 +98,11 @@ function shiftDestination(state,w,start,phase) {
   if (phase==='break') {
     for(const item of state.items) {
       if(item.type!=='bench')continue;
-      for(const p of usePositions(state,item))stops.push({x:p.x+.5,y:p.y+.5});
+      for(const p of staffUsePositions(state,item))stops.push({x:p.x+.5,y:p.y+.5});
     }
     stops.sort((a,b)=>distance(start,a)-distance(start,b));
+  } else {
+    for (const {inside} of exitAccess(state)) stops.push({x:inside.x+.5,y:inside.y+.5});
   }
   if(entry)stops.push(entry);
   for(const spot of stops) {
@@ -158,7 +160,7 @@ function plan(state,person,w,item,stations) {
   const {site,path}=best;
   const post={...site,id:item.id,pose:stationPose(item)};
   w.path=[...escape,...path];
-  const isPrivate=!CATALOG[item.type].capacity;
+  const isPrivate=!CATALOG[item.type].capacity && !isStaffFacility(item.type);
   if(isPrivate) append(w.path,site.bend,{enter:post});
   append(w.path,site.spot);
   w.post=post;

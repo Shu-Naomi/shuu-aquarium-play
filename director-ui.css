@@ -418,3 +418,69 @@
 .dw-board[data-kind] .dw-guest { min-height:0; }
 
 .dw-board[data-kind] .dw-key[hidden],.dw-key [hidden] {display:none;}
+
+/* Shop order slips, shelf keys and the cash register stay in place as the
+   line empties and refills. The same three illustrations identify each SKU. */
+.dw-board[data-kind=shop] .dw-queue {
+  height:clamp(61px,16cqh,94px); gap:5px; padding:3px 7px 4px;
+}
+.dw-board[data-kind=shop] .dw-queue .dw-guest { grid-template-columns:minmax(28px,21%) minmax(0,1fr); }
+.dw-board[data-kind=shop] .dw-portrait img { height:clamp(44px,6.5cqw,72px); }
+.dw-board[data-kind=shop] .dw-bubble {
+  grid-template-columns:auto minmax(0,1fr); column-gap:4px; padding:3px 5px 5px; min-height:47px;
+}
+.dw-board[data-kind=shop] .dw-bubble canvas {
+  grid-area:1 / 1 / 3 / 2; align-self:center; width:clamp(30px,4.8cqw,58px); height:auto;
+  image-rendering:pixelated; border-radius:4px; background:var(--sample);
+}
+.dw-board[data-kind=shop] .dw-bubble :is(b,.dw-request) { grid-column:2; white-space:nowrap; }
+.dw-board[data-kind=shop] .dw-queue .dw-bubble b { font-size:clamp(11px,1.6cqw,17px); }
+.dw-board[data-kind=shop] .dw-request { font-size:clamp(10px,1.4cqw,15px); }
+.dw-board[data-kind=shop] .dw-bubble small {
+  grid-column:1/-1; justify-self:stretch; justify-content:space-between; font-size:clamp(10px,1.3cqw,14px); gap:2px;
+}
+.dw-board[data-kind=shop] .dw-bubble i { height:3px; }
+.dw-board[data-kind=shop] .dw-guest[data-current=true] .dw-bubble {
+  background:#ffedb0; outline-color:#ffc860; border-color:#95623a;
+}
+.dw-board[data-kind=shop] :is([data-good=aquarium-plush],[data-value=aquarium-plush]) { --sample:#aee1e7; }
+.dw-board[data-kind=shop] :is([data-good=ray-keyring],[data-value=ray-keyring]) { --sample:#ffd699; }
+.dw-board[data-kind=shop] :is([data-good=jelly-postcard],[data-value=jelly-postcard]) { --sample:#efbfdb; }
+.dw-board[data-kind=shop] .dw-left .dw-key {
+  justify-content:start; padding-inline:4px; gap:5px; background:linear-gradient(#fff9e1,var(--sample));
+  font-size:clamp(12px,1.57cqw,18px);
+}
+.dw-board[data-kind=shop] .dw-left .dw-key.lit {
+  background:#a3ffe1; outline:2px solid #ffea79; box-shadow:inset 0 0 0 3px #289c85;
+}
+.dw-board[data-kind=shop] .dw-left .dw-key canvas { height:88%; max-width:33%; object-fit:contain; }
+.dw-board[data-kind=shop] .dw-left .dw-key span { padding-top:10px; }
+.dw-board[data-kind=shop] .dw-left .dw-key i { font-size:clamp(10px,1.4cqw,15px); min-width:2em; }
+.dw-board[data-kind=shop] .dw-right .dw-keys { grid-template-rows:minmax(0,1.8fr) minmax(0,1fr); gap:clamp(8px,2.6cqh,15px); }
+.dw-board[data-kind=shop] .dw-right .dw-key { gap:2px; font-size:clamp(15px,2.2cqw,24px); }
+.dw-board[data-kind=shop] .dw-right .dw-key:first-child { flex-direction:column; }
+.dw-board[data-kind=shop] .dw-right .dw-key img { height:min(48%,9cqw); max-width:62%; }
+.dw-board[data-kind=shop] .dw-right .dw-key small { margin-bottom:3px; }
+.dw-board[data-kind=shop] .dw-right .dw-key[data-duty=restock]:not(.urgent) {
+  background:linear-gradient(#c7e5df,#9fb8b9); border-color:#fff4cf;
+}
+.dw-board[data-kind=shop] .dw-status { font-size:clamp(12px,1.6cqw,16px); font-weight:650; }
+.dw-board[data-kind=shop] .dw-feedback { top:3%; left:64%; }
+.dw-board[data-kind=shop] .dw-feedback b { font-size:clamp(16px,2.3cqw,24px); }
+@container aquarium-game (max-width:690px) {
+  .dw-board[data-kind=shop] .dw-queue { padding-inline:4px; gap:3px; }
+  .dw-board[data-kind=shop] .dw-queue .dw-bubble { column-gap:2px; padding-inline:2px; }
+  .dw-board[data-kind=shop] .dw-bubble canvas { width:26px; }
+}
+@container aquarium-game (max-width:560px) {
+  .dw-board[data-kind=shop] .dw-queue .dw-guest { grid-template-columns:minmax(0,1fr); }
+  .dw-board[data-kind=shop] .dw-portrait { display:none; }
+}
+@container aquarium-game (max-height:340px) {
+  .dw-board[data-kind=shop] .dw-queue { height:56px; }
+  .dw-board[data-kind=shop] .dw-bubble { min-height:44px; }
+  .dw-board[data-kind=shop] .dw-portrait img { height:43px; }
+  .dw-board[data-kind=shop] .dw-right .dw-key { font-size:14px; }
+  .dw-board[data-kind=shop] .dw-right .dw-key img { height:35%; }
+  .dw-board[data-kind=shop] .dw-left .dw-key span { padding-top:6px; }
+}

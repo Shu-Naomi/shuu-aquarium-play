@@ -2,6 +2,7 @@ import { CATALOG, landBounds, openingAccess, usePositions, visitorReachability }
 import { jointGroup } from './joint-tanks.js';
 import { staffAssignments } from './staff-assignments.js';
 import { growthDemandFactors } from './venue-growth.js';
+import { publicityFactor, publicityInterval } from './publicity.js';
 import { MAX_VISITORS } from './modes.js';
 
 // Provisional capacity and arrival rules. Durations are simulated minutes per arrival attempt.
@@ -53,7 +54,9 @@ export function arrivalConditions(state) {
   const facilities = 1 + b.extraExhibitBonus * Math.min(b.maxExtraExhibits, Math.max(0, stockedExhibits - 1))
     + b.extraDeskBonus * Math.min(b.maxExtraDesks, Math.max(0, staffedDesks - 1));
   const interval = Math.round(10 * b.baseInterval / (facilities * growthFactor)) / 10;
-  const arrivalInterval = Math.max(b.minInterval, Math.min(b.maxInterval, interval));
-  return {stockedExhibits, staffedDesks, capacity, arrivalInterval, queueCapacity:b.baseQueue + b.queuePerDesk * staffedDesks,
+  const regularInterval = Math.max(b.minInterval, Math.min(b.maxInterval, interval));
+  const campaignFactor = publicityFactor(state);
+  const arrivalInterval = publicityInterval(regularInterval,campaignFactor);
+  return {stockedExhibits, staffedDesks, capacity, arrivalInterval, regularInterval, campaignFactor, queueCapacity:b.baseQueue + b.queuePerDesk * staffedDesks,
     rankFactor, popularityFactor, awarenessFactor, growthFactor};
 }

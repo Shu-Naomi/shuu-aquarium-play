@@ -8,6 +8,7 @@ import { walkDogFrame } from './walk-shu.js';
 import { petShu, shu3DFrame } from './shu-3d.js';
 import { walkShuLight, drawWalkShuShadow, shuShadowStamp, SHU_TILE_SCALE } from './walk-shu-light.js';
 import { edgeBounds, isEdgeWall } from './edge-walls.js';
+import { shellStyle, shellBounds, shellBox, staffFloor } from './shell-art.js';
 import { gardenSprite } from './garden.js';
 import { floorFinishes, floorTexture, wallFaceTexture } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
@@ -134,6 +135,7 @@ function nearestOpen(state) {
   return [.5,.5];
 }
 function bounds(e) {
+  if(shellStyle(e))return shellBounds(e);
   return isEdgeWall(e)?edgeBounds(e):{x:e.x,y:e.y,...rotatedSize(e)};
 }
 
@@ -482,10 +484,30 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     }
     if(!inside)face(near);
   }
+  function drawShell(e,style,b,height){
+    const {corners,faces,top,z,turn,aperture}=shellBox(style,e.rot,height);
+    const pts=corners.map(([x,y])=>[x+b.x,y+b.y]);
+    // Render the inside jambs as well as the open face. No solid rectangular
+    // backing across the arch, including while the camera is in the opening.
+    if(aperture){
+      for(const t of [11/96,85/96]){
+        const a=turn%2?[b.x,b.y+t]:[b.x+t,b.y];
+        const c=turn%2?[b.x+b.w,b.y+t]:[b.x+t,b.y+b.h];
+        panel(a,c,0,z*.69,null,1,'#2f5163');
+      }
+    }
+    for(let i=0;i<4;i++){
+      const a=pts[i],c=pts[(i+1)%4];
+      if((c[1]-a[1])*(cam.x-a[0])>(c[0]-a[0])*(cam.y-a[1]))panel(c,a,0,z,faces[i]);
+    }
+    if(eye>z)fixtureTop(pts.map((_,i)=>pts[(i+turn)&3]),z,top);
+  }
   function drawBlock(e,state,group){
     const type=e.type, cat=CATALOG[type];
     if(!cat)return;
-    let {x,y,w:bw,h:bh}=bounds(e),z=cat.height||1;
+    const b=bounds(e),style=shellStyle(e);
+    if(style){drawShell(e,style,b,cat.height);return;}
+    let {x,y,w:bw,h:bh}=b,z=cat.height||1;
     if(WATER.has(type)||isJoint(type)||type==='wallTank'){
       drawWalkExhibit(e,state.items,{x,y,w:bw,h:bh},z,{g,cam,camera,sx,sy,near:NEAR,panel,focal,sec,rightX,rightY,eye,w,h},state);return;
     }
@@ -576,6 +598,8 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
   const mosaic = 1, pathAcross = 2, pathAlong = 3, firstFinish = 4;
   const finishPixels = floorFinishes.flatMap(type=>[0,1,2,3].map(turn=>
     floorTexture(type,turn).getContext('2d').getImageData(0,0,48,48).data));
+  const staffIndex=firstFinish+finishPixels.length;
+  for(let turn=0;turn<4;turn++)finishPixels.push(staffFloor(turn).getContext('2d').getImageData(0,0,48,48).data);
   function roomPlanes(state,land,outdoors) {
     if(!backdrop || backdrop.width!==w || backdrop.height!==h){
       backdrop=g.createImageData(w,h);shore=new Int16Array(w);floorView=null;
@@ -585,7 +609,8 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
       for(const item of state.items){
         if(CATALOG[item.type]?.layer!=='floor')continue;
         const finish=floorFinishes.indexOf(item.finish||item.type);
-        mapFloor[item.y*land.w+item.x]=finish>=0?firstFinish+finish*4+(item.rot&3)
+        const staff=item.backyard && !item.finish && item.type==='floorSlate';
+        mapFloor[item.y*land.w+item.x]=staff?staffIndex+(item.rot&3):finish>=0?firstFinish+finish*4+(item.rot&3)
           :item.type==='path'?(item.rot%2?pathAlong:pathAcross):mosaic;
       }
       lastState=state;lastVersion=state.layoutVersion;floorView=null;
@@ -861,7 +886,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const target={x:Math.floor(point.x*w/canvas.clientWidth),y:Math.floor(point.y*h/canvas.clientHeight)};
     const touches=o=>o.person && o.rect && staffPixel(o.image,o.rect,target);
     const workable=o=>onFacility && getState().mode==='management' && o.entity && o.dist<=3 &&
-      (CATALOG[o.entity.type].capacity || ['counter','shop','restaurant'].includes(o.entity.type));
+      (CATALOG[o.entity.type].capacity || ['counter','shop','restaurant','careStation','nursery'].includes(o.entity.type));
     const nearShu=o=>o.shu && o.frame?.projected && o.rect && target.x>=o.rect.x && target.x<o.rect.x+o.rect.w &&
       target.y>=o.rect.y && target.y<o.rect.y+o.rect.h;
     if(!drawnObjects.some(o=>nearShu(o)||touches(o)||workable(o)))return;
@@ -886,7 +911,9 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
   function enter(){
     if(active)return;active=true;last=nextPaint=0;
     const state=getState();
-    pitch=state.mapKind==='player'?-.16:0;
+    // A level view keeps the lintel of the staff portal visible from the lobby.
+    // Retain the lower view over the ground on parks and existing outdoor lots.
+    pitch=state.mapKind==='player'&&!state.items.some(e=>e.facade)?-.16:0;
     if(!state.player||!directorFits(state,state.player.x,state.player.y)){
       const [x,y]=nearestOpen(state);state.player={x,y,angle:-Math.PI*.5};
       const target=state.items.find(e=>e.type==='large');

@@ -20,7 +20,7 @@ const complexions=[
   ['#ecc2a4','#bd8774','#ffdcbd'],['#d7a176','#ab755d','#f0c49a'],
   ['#dda27d','#a57261','#f6c8a4'],['#c38565','#905e50','#e9b38e']
 ];
-const inks={X:'#292f3b',D:'#36313c',E:'#352f38',Y:'#fbecd0',Z:'#775255',N:'#635144',O:'#997b66'};
+const inks={F:'#f5bd8d',r:'#ce775a',A:'#a06e56',P:'#eef8e5',G:'#72999d',U:'#eaca8d',X:'#292f3b',D:'#36313c',E:'#352f38',Y:'#fbecd0',Z:'#775255',N:'#635144',O:'#997b66'};
 const palettes=styles.map(([h,l,j,k,b,a,q,v,u],i)=>{
   const [s,t,w]=complexions[i];
   return {...inks,h,l,j,k,b,a,q,v,u,s,t,w};
@@ -44,12 +44,12 @@ const childHead=[
   '.......XXXXXXX....'
 ];
 const trouserLeg=[
-  '.XXXXXX.','XvvvvvqX','XuvvvvqX','XuvvvvqX','XuvvvvqX','XuvvvvqX',
+  '.XXXXXX.','XvvvvvqX','XuvvvvqX','XuvvvvqX','XvvvuvqX','XvvvuvqX',
   'XuvvvqqX','XvvvvqqX','XvvvvqqX','XvvvvqqX','XvvvqqX.',
-  'XvvvqqX.','XuvvvqX.','XuvvvqX.','XuvvqqX.','XvvvqqX.',
-  'XvvvqqX.','XvvvqqX.','XvvvqqX.','XuvvqX..','XuvvqX..','XuvqqX..','XqqqqX..'
+  'XvvvqqX.','XuvvvqX.','XuvuqvX.','XuvvqqX.','XvvvqqX.',
+  'XvvvqqX.','XvvvuqX.','XuvvqqX.','XuvvqX..','XvvqqX..','XuuuqX..','XqqqqX..'
 ];
-const shoe=['.XXXXX....','.XONNNXX..','XOONNONNX.','XNNNOOOOXX','.XXXXXXXX.'];
+const shoe=['.XXXXX....','.XONNNXX..','XOOONYNNX.','XNNNOOOOXX','.XXXXXXXX.'];
 const adultCoat=[
   '.....XXXXXX....','...XXbbtsbbXX..','..XbbkbwwbkjjX.',
   '.XbbkkbtYbkkjjX','XbbkkkbYYbkkkjX','XbkkkjkYbkkkjjX','XbkkjjbYbkkkjjX',
@@ -66,17 +66,21 @@ const childShirt=[
   '.XjjjjjjjjjjX.','..XXXXXXXXXX..'
 ];
 const adultArm=[
-  '..XXX..','.XbkkX.','XbbkkjX','XbkkkjX','XbkkjjX','XbkkjjX',
-  'XbkkjjX','XbkkjX.','XbkkjX.','XbkkjX.','XkkjjX.','XbkkjX.',
-  'XbkkjX.','XkkjjX.','XjjjjX.','XuuuqX.','XwsstX.','XwsstX.','.XssX..','..XX...'
+  '..XXX..','.XbbkX.','XbbkkjX','XbkkkjX','XbkakjX','XbkkjjX',
+  'XbkkjjX','XbkkjX.','XbkkjX.','XbkkjX.','XjkkjX.','XbbkjX.',
+  'XbkkjX.','XkkjjX.','XjjjjX.','XuuuDX.','XwssX..','XwstX..','.XssX..','..XX...'
 ];
-const childArm=['.XXX.','XbbkX','XbkkX','XbkjX','XjjjX','XbstX','XwstX','.XstX','..XX.'];
+const childArm=['.XXX.','XbbkX','XbkkX','XbkjX','XjjjX','XuaDX','XwstX','.XstX','..XX.'];
 const childLeg=['.XXXXXX','XvvvvqX','XuvvvqX','XuvvvqX','XuvvvqX','XqqqqqX','.XwstX.','.XwstX.','.XwstX.','.XwsXX.','.XYYuX.','.XYuuX.'];
 const caps=[
   '....XXXXXXX.....','..XXaaaabbbXX...','.XaabbbaaaaabX..',
   'XabbbbaaabbaajX.','XaaaaaajjjjjjjX.','XjjjjjjXXXXXXX..','........XXaabbXX','..........XXXjXX'
 ];
 const accessory={
+  curls:['...XXX.XX......','.XXllhXlhXXX...','XlhhhhhhllhhXX.', 'XhhDhDhhlhhhhhX','.XD.D.hDhDhDhX.', '......X..X..X..'],
+  scarf:['..baabbbaa..','.jabbbbbbaaj.','.jkaaakkkbbj.','..jjjjjbakkj.','........bakj.','........bakj.','........jbbj.','........jkaj.','.........jj..'],
+  shoalCap:['...XXXXXXX....','..XbbbaaaaXX..','.XbbaaakaaabX.','XaaakaaakkkaXX','XjjjjjkaaaabbX','XXXXXXXjjkkkkX'],
+  camera:['..XXbbbbXX..','.XbaaaaabbX.','XkkkXXXvvuuX','XkkXGPPXkkkX','XkkXqGGXjjjX','XjjjXXXjjjjX','.XXXXXXXXXX.'],
   pony:['...XXXX..','..XlhhhX.','.XhhhDhhX','.XhhDDhhX','XhllhDhX.','XhhhDhX..','XhhDDX...','.XhhX....','..XX.....'],
   bun:['..XXXX..','.XllhhX.','XlhhlhhX','XhhDDhhX','.XhhDhX.','..XXXX..'],
   bow:['a...a','aa.aa','baabb','a.X.a'],
@@ -108,13 +112,17 @@ function eyes(g,p,x,y,child,mood,blink){
     }else{
       if(!child)mark(g,p,'h',ex-1,y-2,3);
       if(mood==='confused' || mood==='impatient')mark(g,p,'E',ex+1,y-2);
-      mark(g,p,'Y',ex-1,y,3,1);
-      mark(g,p,'E',ex+(blink?0:1),y,blink?2:1,blink?1:2);
-      if(child && !blink)mark(g,p,'h',ex,y+1);
+      if(blink){mark(g,p,'E',ex-1,y+1,3);continue;}
+      mark(g,p,'Y',ex-1,y,3,2);
+      mark(g,p,'E',ex+1,y,1,2);
+      mark(g,p,'E',ex,y+1);
+      if(child)mark(g,p,'h',ex,y+2,2);
     }
   }
   const mouth=x+(child?5:4);
   mark(g,p,'t',mouth+1,y+2);
+  mark(g,p,'w',mouth,y+2);
+  mark(g,p,child||mood==='happy'?'r':'t',x-2,y+3,2);
   if(mood==='happy'){
     mark(g,p,'Z',mouth-1,y+4,4);mark(g,p,'Z',mouth,y+5,2);
     mark(g,p,'t',x-2,y+3,2);
@@ -129,9 +137,16 @@ function head(g,p,index,child,x,y,mood,blink){
   if(index===6)stamp(g,accessory.bun,x-2,y+4,p);
   stamp(g,child?childHead:adultHead,x,y,p);
   if(index===7)stamp(g,accessory.longFringe,x+1,y-1,p);
+  if(index===3 || index===6)stamp(g,accessory.curls,x+1,y,p);
+  if(index===1){
+    mark(g,p,'l',x+5,y+3,2);mark(g,p,'h',x+9,y+3,2,3);
+    mark(g,p,'h',x+8,y+4,2,2);mark(g,p,'h',x+7,y+5,1,2);
+    mark(g,p,'U',x+3,y+11,1,2);
+  }
   eyes(g,p,x+(child?6:7),y+(child?8:7),child,mood,blink);
   mark(g,p,'w',x+(child?17:15),y+(child?11:9));
-  if(index===2 || index===5)stamp(g,caps,x+(child?0:1),y-1,p);
+  if(index===2 || index===5)stamp(g,index===2?accessory.shoalCap:caps,x+1,y-1,p);
+  if(index===2){mark(g,p,'X',x+9,y+5,9);mark(g,p,'k',x+10,y+4,7);mark(g,p,'P',x+9,y+1,2,2);}
   if(index===1 || index===6)stamp(g,accessory.bow,x+(index===1?-1:0),y+5,p);
   if(index===3) { // Close-cropped sides and a swept, silver-edged curl.
     mark(g,p,'l',x+2,y+5,2,2);mark(g,p,'h',x+6,y+2,4,2);mark(g,p,'l',x+8,y+1,3);
@@ -140,7 +155,10 @@ function head(g,p,index,child,x,y,mood,blink){
     mark(g,p,'h',x+5,y+7,4);mark(g,p,'h',x+11,y+7,4);mark(g,p,'h',x+9,y+8,2);
     mark(g,p,'b',x+5,y+8);mark(g,p,'b',x+11,y+8);
   }
-  if(index===7){mark(g,p,'h',x+7,y+12,3);mark(g,p,'t',x+10,y+13,3);}
+  if(index===7){
+    mark(g,p,'h',x+7,y+12,3);mark(g,p,'t',x+10,y+13,3);
+    mark(g,p,'h',x+4,y+11,1,2);mark(g,p,'h',x+5,y+13,2,1);
+  }
   if(index===0){mark(g,p,'l',x+6,y+2,6);mark(g,p,'h',x+5,y+5,2,1);}
 }
 function frontArm(g,p,x,y,child,pose){
@@ -167,14 +185,21 @@ function outfit(g,p,i,child,y){
       mark(g,p,'v',13,y+5,10,5);mark(g,p,'a',14,y+5);mark(g,p,'a',21,y+5);
       mark(g,p,'q',16,y+7,4,2);
     }
+    mark(g,p,'P',12,y+12,3);mark(g,p,'b',18,y+12,3);
     return;
   }
   if(i===0 || i===7){ // Leather shoulder strap crosses the padded coat.
     for(let n=0;n<7;n++){mark(g,p,'N',21-n,y+2+n*2,2,3);mark(g,p,'O',21-n,y+2+n*2);}
     stamp(g,accessory.satchel,7,y+15,p);
+    mark(g,p,'Y',12,y+17,3);mark(g,p,'N',13,y+18);
+    if(i===7)stamp(g,accessory.scarf,11,y+1,p);
   }else if(i===3){
     mark(g,p,'a',13,y+5,5,2);mark(g,p,'b',12,y+6,2,6);
     mark(g,p,'k',21,y+12,2,3);mark(g,p,'b',20,y+11,3);
+    for(let n=0;n<7;n++){
+      mark(g,p,'q',12+Math.floor(n/2),y+1+n);mark(g,p,'q',22-Math.ceil(n/2),y+1+n);
+    }
+    stamp(g,accessory.camera,12,y+7,p);
   }else if(i===4){
     for(let n=0;n<4;n++){mark(g,p,'a',14,y+7+n*4);mark(g,p,'a',18,y+7+n*4);}
     mark(g,p,'j',12,y+18,3);mark(g,p,'b',12,y+19,2);
@@ -196,22 +221,27 @@ function paintFrame(g,index,child,mood,pose,step,blink){
     stamp(g,childLeg,18-stride,32,p);stamp(g,shoe,17-stride,45,p);
     mark(g,p,'X',9,21+bob,17,4);mark(g,p,'k',10,21+bob,15,3);
     stamp(g,childArm,7,20+bob,p);
+    mark(g,p,'k',11,20+bob,12,3);
     stamp(g,childShirt,10,18+bob,p);outfit(g,p,index,true,18+bob);
-    stamp(g,accessory.backpack,6,20+bob,p);
-    frontArm(g,p,23,20+bob,true,pose);
+    stamp(g,accessory.backpack,5,21+bob,p);
+    mark(g,p,'a',9,25+bob,3);mark(g,p,'P',9,26+bob);
+    frontArm(g,p,22,20+bob,true,pose);
+    mark(g,p,'k',22,21+bob,2,3);
     head(g,p,index,true,8+bend,1+bob+bend,mood,blink);
   }else{
     const stance=index===3 || index===7?1:0;
     stamp(g,trouserLeg,10+stride-stance,42,p);stamp(g,shoe,9+stride-stance,64,p);
     stamp(g,trouserLeg,18-stride+stance,42,p);stamp(g,shoe,17-stride+stance,65,p);
     mark(g,p,'X',6,23+bob,22,4);mark(g,p,'k',7,23+bob,20,3);
-    stamp(g,adultArm,4,22+bob,p);
+    stamp(g,adultArm,5,21+bob,p);
     mark(g,p,'X',21,23+bob,5,19);mark(g,p,'j',21,22+bob,4,19);
     stamp(g,adultCoat,9,18+bob,p);outfit(g,p,index,false,18+bob);
     if(index===1)stamp(g,accessory.flaredHem,9,41+bob,p);
     if(index===4)stamp(g,accessory.coatTails,9,43+bob,p);
-    if(index===3 || index===5)stamp(g,accessory.backpack,4,24+bob,p);
-    frontArm(g,p,24,21+bob,false,pose);
+    if(index===3 || index===5)stamp(g,accessory.backpack,4,25+bob,p);
+    frontArm(g,p,22,21+bob,false,pose);
+    mark(g,p,'k',22,22+bob,2,3);mark(g,p,'b',22,21+bob,2);
+    mark(g,p,'k',9,22+bob,2,3);mark(g,p,'b',9,21+bob,2);
     mark(g,p,'t',15+bend,15+bob,5,5);mark(g,p,'s',17+bend,15+bob,3,4);
     head(g,p,index,false,9+bend,1+bob+bend,mood,blink);
   }

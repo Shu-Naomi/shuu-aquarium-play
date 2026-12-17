@@ -1,4 +1,5 @@
 // Recognition never changes the ledger, the clock or the selected management screen.
+import { rankPerk } from './publicity.js';
 import { visitorSprite } from './life-art.js';
 
 const SOUND_KEY='shuu-aquarium-game:rank-sound';
@@ -44,7 +45,8 @@ export function showVenueHonor(el,event){
   badge.className='honor-medal';badge.textContent=event.level?'★'+event.level:'↑';badge.ariaHidden='true';
   title.textContent=event.heading;detail.textContent=event.detail;
   el.append(badge,title,detail);
-  if(event.extra){const small=document.createElement('small');small.textContent=event.extra;el.append(small);}
+  const note=[event.level?rankPerk(event.level):'',event.extra].filter(Boolean).join(' · ');
+  if(note){const small=document.createElement('small');small.textContent=note;el.append(small);}
   el.hidden=false;
   if(event.level)chime();
   timer=setTimeout(()=>clearVenueHonor(el),event.level?4800:3000);

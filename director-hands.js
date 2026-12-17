@@ -6,31 +6,43 @@ import { pantryFood, garnishFood } from './kitchen-food.js';
 import { drawKitchenIcon } from './kitchen-art.js';
 
 const tickets=[['adult-ticket','大人'],['child-ticket','子ども']];
-const goods={'aquarium-plush':'ぬいぐるみ','ray-keyring':'キーホルダー','jelly-postcard':'ポストカード'};
+export const shopGoodNames={'aquarium-plush':'ぬいぐるみ','ray-keyring':'キーホルダー','jelly-postcard':'ポストカード'};
 const foods={'aquarium-curry':'カレー鍋',hamburger:'パティ',fries:'ポテト','deep-blue-soda':'シロップ',
   hotdog:'ソーセージ',ramen:'生麺','paw-pancake':'生地'};
 const short={'バンズにはさむ':'バンズ','ごはんにかける':'ごはん','肉球の型で粉糖':'肉球粉糖','レモン炭酸水':'レモン炭酸','しょうゆスープ':'しょうゆ','カレーソース':'カレー','ソーダを注ぐ':'ソーダ'};
 const rightLabels={waiting:'注文',heating:'加熱中',ready:'取る',turn:'返す',finishing:'盛付',burnt:'廃棄',stock:'提供'};
 
-export function handActions(game,item,list,active,showGuide=true){
+export function handActions(game,item,list,active,showGuide=true,quick=true,shopHint=false){
   const live=game.speed>0 && !!active;
   const kind=item.type;
   if(kind!=='restaurant'){
     const desk=kind==='counter',stage=active?.stage??(desk?'issue':'pick');
+    const shelf=desk?[]:shopShelf(item);
     const left=desk?tickets.map(([value,label])=>({
       action:'issue',value,label,order:active?.id,enabled:live&&stage==='issue',icon:'ticket'
-    })):shopShelf(item).map(({id,stock})=>({
-      action:'pick',value:id,label:goods[id],badge:String(stock),order:active?.id,
-      enabled:live&&stage==='pick'&&stock>0,icon:'good'
+    })):shelf.map(({id,stock})=>({
+      action:'pick',value:id,label:shopGoodNames[id],badge:String(stock),order:active?.id,
+      enabled:live&&stage==='pick'&&stock>0,icon:'good',lit:shopHint&&stage==='pick'&&active?.recipeId===id
     }));
     const right=list.map(o=>{
       const current=o===active;
-      const action=stage==='hand'?'hand':current&&stage==='scan'?'scan':'select';
+      const action=stage==='hand'&&(desk||current)?'hand':current&&stage==='scan'?'scan':'select';
       const label=action==='hand'?'渡す':action==='scan'?'会計':!current?'選ぶ':desk?'発券待ち':'商品待ち';
       return {action,label,order:action==='hand'?active.id:o.id,guest:o.id,
         value:action==='hand'?String(o.visitorId):action==='scan'?o.recipeId:'',
         sub:'お客 '+o.visitorId,enabled:live,current,lit:current&&action!=='select'};
     });
+    if(!desk){
+      // Keep the register under the same thumb as guests move up the queue.
+      // Its waiting state accepts a staggered press on the same guest only.
+      const target=right.find(a=>a.current), ready=stage==='scan'||stage==='hand';
+      const register={...target,enabled:live,sub:active?shopGoodNames[active.recipeId]:'',
+        label:!active?'注文待ち':!ready?'棚のヒント':stage==='hand'?'お渡し':quick?'会計して渡す':'会計する'};
+      const n=shelf.reduce((n,a)=>n+a.stock,0),cap=shelf.reduce((n,a)=>n+a.capacity,0);
+      const refill={action:'restock',label:'全品補充',sub:'在庫 '+n+' / '+cap,
+        enabled:game.speed>0&&n<cap,urgent:shelf.some(a=>a.stock===0)};
+      return {left,right,head:'レジ',checkout:[register,refill]};
+    }
     return {left,right,head:stage==='hand'?'お渡し':stage==='scan'?'レジで会計':'お客さん'};
   }
   const left=availableRecipes(item).map(r=>{
@@ -167,7 +179,7 @@ export function mountHands(shell,item,cards,activate){
           b.dataset.duty=a?.action??'';b.dataset.value=a?.value??'';b.dataset.order=a?.order??'';
           sub.textContent=a?.sub??'';label.textContent=a?.label??'';badge.textContent=a?.badge??'';
           canvas.hidden=!a?.icon;img.hidden=!src;
-          b.setAttribute('aria-label',a?[a.sub,a.label].filter(Boolean).join(' '):'空き');
+          b.setAttribute('aria-label',a?[a.sub,a.label,a.icon==='good'?'在庫 '+a.badge:''].filter(Boolean).join(' '):'空き');
         }
         if(src&&img.getAttribute('src')!==src)img.src=src;
         if(a?.icon&&canvas._icon!==a.icon+a.value&&illustration(canvas,a.icon,a.value))canvas._icon=a.icon+a.value;
@@ -176,11 +188,11 @@ export function mountHands(shell,item,cards,activate){
     return paint;
   }
   const left=side('left',kitchen?'食材を投入':item.type==='shop'?'商品を取る':'発券',kitchen?availableRecipes(item).length:item.type==='shop'?3:2);
-  const right=side('right',kitchen?'調理・盛り付け':'お客さん',kitchen?6:4);
-  return (game,list,current,guide)=>{
-    const model=handActions(game,item,list,current,guide);
+  const right=side('right',kitchen?'調理・盛り付け':item.type==='shop'?'レジ':'お客さん',kitchen?6:item.type==='shop'?2:4);
+  return (game,list,current,guide,quick,shopHint)=>{
+    const model=handActions(game,item,list,current,guide,quick,shopHint);
     left(model.left);
     if(kitchen)model.finish.forEach((a,i)=>{model.right[i+4]=a;});
-    right(model.right,model.head);
+    right(model.checkout??model.right,model.head);
   };
 }
