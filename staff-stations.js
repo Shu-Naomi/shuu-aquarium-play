@@ -1,6 +1,6 @@
-// Positions are feet in world tiles. The visitor graph supplies the public leg.
+// Positions are feet in world tiles. The staff graph includes service doors.
 // Inside a shop only its measured, furniture-free staff passage is permitted.
-import { CATALOG, directorFits, openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
+import { CATALOG, directorFits, isStaffFacility, openingAccess, rotatedSize, staffUsePositions, staffRoute } from './model.js';
 
 const halls = new WeakMap();
 const front = ['south','west','north','east'];
@@ -30,18 +30,18 @@ export function clearStaffSegment(state, a, b) {
 export const near = (a,b) => Math.abs(a.x-b.x)+Math.abs(a.y-b.y)<.00001;
 export const stationPose = item => [item.type,item.x,item.y,item.rot ?? 0].join(':');
 export const routeToFoot = (state,from,to) =>
-  visitorRoute(state,from,{x:to.x-.5,y:to.y-.5})?.map(p=>({x:p.x+.5,y:p.y+.5})) ?? null;
+  staffRoute(state,from,{x:to.x-.5,y:to.y-.5})?.map(p=>({x:p.x+.5,y:p.y+.5})) ?? null;
 
 function inspectStation(state, item) {
   const inside = openingAccess(state).inside;
   if (!inside) return null;
   const spawn = {x:inside.x+.5,y:inside.y+.5};
-  if (CATALOG[item.type]?.capacity) {
+  if (CATALOG[item.type]?.capacity || isStaffFacility(item.type)) {
     const sites = [];
     const size = rotatedSize(item), center = {x:item.x+size.w/2,y:item.y+size.h/2};
-    for (const p of usePositions(state,item)) {
+    for (const p of staffUsePositions(state,item)) {
       const entry = {x:p.x+.5,y:p.y+.5};
-      if (!visitorRoute(state,spawn,p)) continue;
+      if (!staffRoute(state,spawn,p)) continue;
       const dx=center.x-entry.x,dy=center.y-entry.y;
       const facing=Math.abs(dx)>Math.abs(dy)?(dx>0?'east':'west'):(dy>0?'south':'north');
       // Stand beside the guest's viewing point, toward the glass. On a

@@ -1,4 +1,5 @@
 // Recognition belongs to the aquarium. Licences and equipment unlocks have their own progression.
+import { recordPublicityGuest } from './publicity.js';
 import { isCreator } from './modes.js';
 import { exhibitionStatistics } from './animal-care.js';
 
@@ -94,6 +95,7 @@ export function recordGrowthAdmission(state, staffed) {
   if (staffed) book.staffed++;
   const g = state.venueGrowth;
   g.visits = (g.visits ?? 0) + 1;
+  recordPublicityGuest(state);
 }
 
 export function recordGrowthReview(state, score) {

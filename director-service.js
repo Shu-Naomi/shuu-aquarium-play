@@ -1,3 +1,4 @@
+import { isCreator, supportsService } from './modes.js';
 // A shift owns only guests who have actually reached its public service point.
 // Reserved portions stay in consignment until service or disposal posts one receipt.
 import { openingAccess, usePositions, visitorRoute } from './model.js';
@@ -41,7 +42,8 @@ export function pauseForAlert(state) {
 }
 
 function shiftProblem(state,item) {
-  if (state.mode !== 'management' || state.bankrupt) return '館長の業務は経営モードで利用できるよ。';
+  if (!supportsService(state)) return '試験営業を開始してから代行してね。';
+  if (state.bankrupt) return 'この水族館の経営は終了したよ。';
   if (!item || !jobs.includes(item.type) || !state.items.includes(item)) return '代行する施設を選んでね。';
   if (item.type==='counter') {
     if (!state.hasOpened) return '初回の開館手続きを済ませてから受付に入ってね。';
@@ -127,7 +129,7 @@ export function queueDirectorGuest(state,item,v) {
       const kept=shift.held?.some(d=>sameDish(d,{recipeId:offer.id,visitorId:v.id}));
       if (!kept && settings.stock <= reservedStock(state,item)+reserve) return false;
     }
-    if (!offer || (offer.cost>offer.price && state.cash<offer.cost-offer.price)) return false;
+    if (!offer || (!isCreator(state) && offer.cost>offer.price && state.cash<offer.cost-offer.price)) return false;
   }
   // All four order slips are in use. The next real visitor waits at the
   // service point; billing, stock reservation and their timer start only
@@ -383,7 +385,7 @@ function completeDirectorOrder(state,order,mode) {
   const payout=servicePayout(shift,order.price,graded.grade);
   const {revenue}=payout;
   const stock=item.type==='shop'?shopShelf(item).find(g=>g.id===order.recipeId)?.stock:commerceSettings(item)?.stock;
-  if (!ticket && (!stock || (order.cost>revenue && state.cash<order.cost-revenue))) return '在庫か原価の支払資金が不足しているよ。';
+  if (!ticket && (!stock || (!isCreator(state) && order.cost>revenue && state.cash<order.cost-revenue))) return '在庫か原価の支払資金が不足しているよ。';
   if (mode==='manual') markServiceAction(state,order,true);
   unlinkOrder(shift,order);
   if (ticket) {
@@ -418,7 +420,7 @@ export function validDirectorService(state) {
   if (shift===undefined) return true;
   if (shift && Object.hasOwn(shift, 'previousSpeed') &&
       (!managementSpeeds.includes(shift.previousSpeed) || ![0, 1].includes(state.speed))) return false;
-  if (state.mode!=='management' || !shift || !jobs.includes(shift.type) ||
+  if (!supportsService(state) || !shift || !jobs.includes(shift.type) ||
       typeof shift.facilityId!=='string' || !shift.facilityId || typeof shift.pose!=='string' ||
       !whole(shift.startedAt) || shift.startedAt>state.minute || !whole(shift.revenue) || !whole(shift.served) ||
       !validShiftScore(shift) || !Array.isArray(shift.orders) || shift.orders.length>maxOrders) return false;

@@ -1,5 +1,8 @@
 // A save's mode is chosen once, when its world is created or restored.
 export const isCreator = state => state?.mode === 'creator';
+// A creator can rehearse service without changing modes or running a ledger.
+// The same flag that marks the first opening in management toggles rehearsals.
+export const supportsService = state => state?.mode === 'management' || (isCreator(state) && state.hasOpened === true);
 export const MAX_VISITORS = 18;
 export const CREATOR_DEFAULTS = Object.freeze({
   visitors: 0, incidents: false, complaints: false, pauseBuilding: true, lighting: 'normal', careDeterioration: false

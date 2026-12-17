@@ -1,3 +1,4 @@
+import { isCreator, supportsService } from './modes.js';
 import { openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
 import { isOpen } from './simulation.js';
 import { recordCommercialSale } from './commercial-ledger.js';
@@ -42,7 +43,7 @@ export function shopOffer(state,item,v,employeeOrder=null) {
     const held=reserved.filter(o=>o.recipeId===good.id).length;
     const employeeUnit=employeeOrder && employeeOrder.visitorId!==v.id &&
       (employeeOrder.meal?.id??PRODUCTS.shop.id)===good.id ? 1:0;
-    return good.stock>held+employeeUnit && (good.price>=good.cost || state.cash>=good.cost-good.price);
+    return good.stock>held+employeeUnit && (isCreator(state) || good.price>=good.cost || state.cash>=good.cost-good.price);
   });
   return shelf.length?shelf[(v.id-1)%shelf.length]:null;
 }
@@ -118,7 +119,7 @@ export function commerceStatus(state, item, visitor = null, acceptedMeal = null)
   const settings = commerceSettings(item);
   const product = settings && PRODUCTS[item.type];
   const installed = product && state.items.includes(item);
-  const staff = installed && product.role && state.mode === 'management' ? facilityStaff(state, item) : null;
+  const staff = installed && product.role && supportsService(state) ? facilityStaff(state, item) : null;
   let meal = item?.type==='restaurant' && visitor ? restaurantQuote(state,item,visitor,staff,acceptedMeal) : null;
   const assorted=item?.type==='shop' && !!settings?.shopLines;
   if (assorted && visitor) {
@@ -134,7 +135,7 @@ export function commerceStatus(state, item, visitor = null, acceptedMeal = null)
   }
   const price = meal?.price ?? settings?.price, cost=meal?.cost ?? product?.cost;
   let label = '営業中';
-  if (state.mode !== 'management') label = 'クリエイターモード';
+  if (!supportsService(state)) label = 'クリエイターモード';
   else if (!installed) label = '未設置';
   else if (!settings.enabled) label = '休業設定';
   else if (item.durability <= 0) label = '故障中';
@@ -146,21 +147,21 @@ export function commerceStatus(state, item, visitor = null, acceptedMeal = null)
   }
   else if (!isOpen(state)) label = '水族館は閉館中';
   else if (assorted ? (visitor ? !meal : !shopShelf(item).some(g=>g.stock>0)) : !settings.stock) label = '在庫切れ';
-  else if (assorted && !visitor) {
+  else if (!isCreator(state) && assorted && !visitor) {
     if (!shopShelf(item).some(g=>g.stock>0 && (g.price>=g.cost || state.cash>=g.cost-g.price))) label='原価の支払資金不足';
-  } else if (item.type==='restaurant' && item.kitchenMenu && !visitor) {
+  } else if (!isCreator(state) && item.type==='restaurant' && item.kitchenMenu && !visitor) {
     const canServe = item.kitchenMenu.some(id => {
       const recipe=KITCHEN_RECIPES[id];
       const paid=Math.round(settings.price*recipe.price/PRODUCTS.restaurant.price);
       return paid>=recipe.cost || state.cash>=recipe.cost-paid;
     });
     if (!canServe) label='原価の支払資金不足';
-  } else if (cost > price && state.cash < cost - price) label = '原価の支払資金不足';
+  } else if (!isCreator(state) && cost > price && state.cash < cost - price) label = '原価の支払資金不足';
   return {open:label === '営業中', label, staff, product, settings, meal};
 }
 
 function managedFacility(state, id) {
-  if (state.mode !== 'management' || state.bankrupt) return null;
+  if (!supportsService(state) || state.bankrupt) return null;
   return state.items.find(item => item.id === id && hasProduct(item.type)) ?? null;
 }
 function updateSettings(item, changes) {
@@ -227,7 +228,7 @@ export function restockCommerce(state, id, director = false) {
 }
 
 export function serviceCommerceStock(state) {
-  if (state.mode !== 'management' || !isOpen(state)) return;
+  if (!supportsService(state) || !isOpen(state)) return;
   const day = dayOf(state);
   for (const item of state.items) {
     const settings = commerceSettings(item);
@@ -240,7 +241,7 @@ export function serviceCommerceStock(state) {
 }
 
 export function purchaseAtFacility(state, item, visitor, acceptedMeal = null) {
-  if (state.mode !== 'management' || !visitor || visitor.phase !== 'commerce' ||
+  if (!supportsService(state) || !visitor || visitor.phase !== 'commerce' ||
       !item || visitor.targetId !== item.id || visitor.path.length || !state.visitors.includes(visitor)) return false;
   const purchases = visitor.commercePurchases ?? [];
   if (purchases.length >= MAX_VISITOR_PURCHASES || purchases.includes(item.type)) return false;

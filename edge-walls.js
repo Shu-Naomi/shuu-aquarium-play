@@ -2,11 +2,12 @@
 const outward = [[0,-1], [1,0], [0,1], [-1,0]];
 const THICKNESS = .10;
 
-export function isEdgeType(type) { return type === 'wallTile' || type === 'wallTank'; }
+export function isPartitionDoor(type) { return type === 'partitionDoor' || type === 'staffDoor'; }
+export function isEdgeType(type) { return type === 'wallTile' || type === 'wallTank' || isPartitionDoor(type); }
 
 export function isEdgeWall(item) {
   if (!item || !isEdgeType(item.type)) return false;
-  return item.type === 'wallTank' || item.edge === true || ['new','stock','move','rotate'].includes(item.kind);
+  return item.type !== 'wallTile' || item.edge === true || ['new','stock','move','rotate'].includes(item.kind);
 }
 
 // The returned anchor is the smaller-coordinate endpoint of the shared edge.

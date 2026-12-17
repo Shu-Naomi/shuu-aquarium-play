@@ -30,7 +30,12 @@ function fixture(name, price, upkeep, remove, w, h, height, extra = {}) {
 
 export const EQUIPMENT = {
   door: fixture('入場ドア', 100_000, 200, 800, 1, 1, 2.4, { solid: [] }),
+  exit: fixture('退館ドア', 80_000, 200, 800, 1, 1, 2.4, { solid: [] }),
+  partitionDoor: fixture('間仕切り扉', 15_000, 80, 300, 1, 1, 2.4, { solid: [] }),
+  staffDoor: fixture('職員専用扉', 20_000, 100, 300, 1, 1, 2.4, { solid: [] }),
   counter: fixture('受付カウンター', 200_000, 1800, 2400, 2, 1, 1.24, { usable: true }),
+  careStation: fixture('飼育作業台', 90_000, 800, 900, 1, 1, 1.15, { usable: true }),
+  nursery: fixture('繁殖設備', 300_000, 2200, 1800, 1, 1, 1.25, { usable: true }),
   floor: fixture('モザイク床', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
   path: fixture('石畳の通路', 3000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
   floorWood: fixture('チークのデッキ床', 4000, 0, 100, 1, 1, 0, { layer: 'floor', solid: [] }),
@@ -71,11 +76,11 @@ export const BUILD_TYPES = Object.keys(EQUIPMENT).filter(type => type !== 'wall'
 export const BUILD_CATEGORIES = {
   all: { label: 'すべて', types: BUILD_TYPES },
   floors: { label: '床材', types: BUILD_TYPES.filter(type => EQUIPMENT[type].layer === 'floor') },
-  walls: { label: '壁材', types: ['wallTile', 'wallTank'] },
+  walls: { label: '壁材', types: ['wallTile', 'wallTank', 'partitionDoor', 'staffDoor', 'door', 'exit'] },
   tanks: { label: '水槽', types: BUILD_TYPES.filter(type => EQUIPMENT[type].capacity) },
   shops: { label: '店舗', types: ['shop', 'restaurant', 'arcade', 'vending'] },
   plants: { label: '植物', types: ['plantSmall', 'plant', 'plantLarge'] },
-  facilities: { label: '館内設備', types: ['door', 'counter', 'bench', 'trash', 'sign', 'lamp', 'toilet'] }
+  facilities: { label: '館内設備', types: ['door', 'counter', 'exit', 'careStation', 'nursery', 'bench', 'trash', 'sign', 'lamp', 'toilet'] }
 };
 
 function futureTank(name, price, upkeep) {

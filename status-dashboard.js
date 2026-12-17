@@ -1,9 +1,10 @@
 // Rendering only. The simulation supplies the same immutable snapshot to each tab.
 import { trendChartMarkup, updateTrendChart } from './trend-chart.js';
 import { mountVenueRanking, updateVenueRanking, unmountVenueRanking } from './ranking-view.js';
+import { publicityMarkup, fillPublicity } from './publicity-view.js';
 import { dateParts } from './simulation.js';
 const dashboards = new WeakMap();
-const tabs = {overview:'総合', finance:'財務', visitors:'集客', rating:'評価', ranking:'全国ランキング'};
+const tabs = {overview:'総合', finance:'財務', visitors:'集客', publicity:'宣伝・昇格', rating:'評価', ranking:'全国ランキング'};
 const number = new Intl.NumberFormat('ja-JP');
 const finite = Number.isFinite;
 
@@ -93,7 +94,7 @@ function tabMarkup(tab) {
       +'</dl><dl class="sd-previous">'+row('previousProfit','前月の確定利益','money')+'</dl>'
       +'<div class="sd-ledger-note" data-note="profitChange"></div>'
       +'<details><summary>費用の内訳</summary><dl>'+row('expenses','計上済み費用','money')+row('feedCost','うち当月の飼料費','money')
-      +row('accrued','未払の設備維持費・給与','money')+'</dl></details></section>'
+      +row('publicityCost','うち当月の宣伝費','money')+row('accrued','未払の設備維持費・給与','money')+'</dl></details></section>'
       +'<section class="sd-ledger"><h3>資金と次回の支払い</h3><dl>'
       +row('cash','現金残高','money')+row('settlement','次回支払見込','money')+row('payroll','うち給与','money')
       +row('available','支払後の現金見込','money')+row('loanBalance','借入残高','money')+'</dl>'
@@ -110,9 +111,10 @@ function tabMarkup(tab) {
       +row('capacity','同時に滞在できる人数','people')+row('growthFactor','館の成長による集客倍率','factor')
       +row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
       +'<details><summary>倍率と入館の内訳</summary><dl>'+row('popularityFactor','人気度','factor')+row('awarenessFactor','知名度','factor')
-      +row('rankFactor','館のランク','factor')+row('stockedExhibits','見学できる展示','exhibits')+row('staffedDesks','担当者のいる受付','desks')
+      +row('campaignFactor','宣伝による抽選頻度','factor')+row('rankFactor','館のランク','factor')+row('stockedExhibits','見学できる展示','exhibits')+row('staffedDesks','担当者のいる受付','desks')
       +row('adultDemand','大人の成約率','rate')+row('childDemand','子どもの成約率','rate')+'</dl></details></div></section>'+trendChartMarkup('visitors');
   }
+  if (tab === 'publicity') return publicityMarkup();
   if (tab === 'ranking') return '<div class="sd-ranking-host" data-venue-ranking></div>';
   const buttons=Object.entries(axes).map(([key,label])=>'<button type="button" class="sd-axis" data-axis="'+key+'">'
     +'<span data-axis-name>'+label+'</span><b data-axis-value></b><span class="sd-track"><i></i></span></button>').join('');
@@ -304,6 +306,7 @@ function fillDashboard(d, animate) {
   const chart=d.body.querySelector('[data-chart]');
   if(chart)updateTrendChart(chart,d.snapshot,d.trendState);
   if(d.ranking)updateVenueRanking(d.ranking,d.snapshot);
+  if(d.tab==='publicity')fillPublicity(d);
   fillGrowth(d);
   if(!d.frame && [...d.values.values()].some(v=>v.running))d.frame=requestAnimationFrame(t=>drawNumbers(d,t));
 }
@@ -386,6 +389,15 @@ export function mountStatusDashboard(host, snapshot, tab='overview') {
   host.addEventListener('click',event=>{
     const tabButton=event.target.closest('[data-status-tab]');
     if(tabButton){setStatusDashboardTab(host,tabButton.dataset.statusTab);return;}
+    const offer=event.target.closest('[data-publicity-plan]');
+    if(offer && d.tab==='publicity'){
+      d.campaign=offer.dataset.publicityPlan;fillPublicity(d);return;
+    }
+    if(event.target.closest('[data-rank-goals]')){
+      d.goalStage='next';d.section.overview='goals';
+      setStatusDashboardTab(host,'overview');
+      host.querySelector('[data-goal-stage]').focus({preventScroll:true});return;
+    }
     const axis=event.target.closest('[data-axis]');
     if(axis){d.axis=axis.dataset.axis;fillGrowth(d);return;}
     const section=event.target.closest('[data-go-section]');

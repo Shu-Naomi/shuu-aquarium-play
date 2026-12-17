@@ -11,7 +11,8 @@ import { jointSwimClock, jointWaterLevel, panelSwimmer } from './fish-swim.js';
 import { FISH_FORMS } from './fish-forms.js';
 import { residentShu, shuSprite } from './shu.js';
 import { shu3DFrame } from './shu-3d.js';
-import { edgeBounds, isEdgeWall, wallLine } from './edge-walls.js';
+import { edgeBounds, isEdgeWall, wallLine, isPartitionDoor } from './edge-walls.js';
+import { shellKinds, shellStyle, shellBounds, shellProjection, staffFloor } from './shell-art.js';
 import { floorFinishes, floorTexture, wallFaceTexture, wallProjection } from './building-art.js';
 import { drawAmbientLight } from './ambient.js';
 import { fixtureKinds, fixtureSprite, fixtureProjection, openVenues, staffedFixtures, furnitureBounds } from './fixture-art.js';
@@ -40,7 +41,7 @@ export function equipmentArtKey(type,rot=0,doorStyle,edge,finish){
   if(finish)return type+'-'+finish+'-'+turn;
   if(edgeArt(type,edge))return type+'-edge-'+turn;
   if(type==='door'&&hasEntranceArt(doorStyle))return 'door-'+doorStyle+'-'+turn;
-  if(modular.has(type)||isJoint(type))return type+'-'+turn;
+  if(modular.has(type)||isJoint(type)||shellKinds.includes(type))return type+'-'+turn;
   if(baseArt[type])return baseArt[type];
   // Local +Y faces us on turns 0 and 3. The other two expose the rear.
   return (turn===1||turn===2)&&rearViews.has(type)?type+'-back':type;
@@ -61,6 +62,7 @@ export function equipmentView(type,rot=0,doorStyle,edge,finish){
   return viewsByType.get(type)[positiveRotation(rot)];
 }
 function generatedSprite(type,rot,doorStyle,mask=0,edge,finish){
+  if(shellKinds.includes(type))return shellProjection(type,rot,CATALOG[type].height).image;
   if(edgeArt(type,edge))return wallProjection(type,rot,CATALOG[type].height,finish).image;
   if(Object.hasOwn(gardenDesigns,finish))return gardenSprite(finish,rot);
   const turn=positiveRotation(rot);
@@ -70,7 +72,7 @@ function generatedSprite(type,rot,doorStyle,mask=0,edge,finish){
 }
 export function equipmentAsset(type,rot=0,doorStyle,edge,finish){
   const key=equipmentArtKey(type,rot,doorStyle,edge,finish);
-  if(!finish&&!edgeArt(type,edge)&&!modular.has(type)&&!isJoint(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
+  if(!finish&&!shellKinds.includes(type)&&!edgeArt(type,edge)&&!modular.has(type)&&!isJoint(type)&&!(type==='door'&&hasEntranceArt(doorStyle)))return new URL('./assets/'+key+'.webp',import.meta.url).href;
   if(!thumbnailURLs.has(key))thumbnailURLs.set(key,generatedSprite(type,rot,doorStyle,0,edge,finish).toDataURL());
   return thumbnailURLs.get(key);
 }
@@ -304,12 +306,19 @@ const artSpec={
   plantSmall:{width:.56},plantLarge:{width:1.18},trash:{width:.56}
 };
 function physicalBounds(e){
+  if(shellStyle(e))return shellBounds(e);
   return isEdgeWall(e)?edgeBounds(e):{x:e.x,y:e.y,...rotatedSize(e)};
 }
 function itemRect(e,record){
   const {w,h}=rotatedSize(e);
   const center=project(e.x+w/2,e.y+h/2);
   const view=equipmentView(e.type,e.rot,e.doorStyle,isEdgeWall(e),e.finish);
+  if(record?.shell){
+    const b=shellBounds(e), origin=project(b.x,b.y), shape=record.shell;
+    const y=origin.y+shape.top;
+    return {x:origin.x+shape.left,y,w:shape.width,h:shape.height,originY:y,spriteHeight:shape.height,
+      view:{key:view.key,flip:false,shear:0}};
+  }
   if(openVenues.has(e.type)){
     // Open furniture seldom fills its rectangular parcel. Its projected world
     // origin keeps each register, seat and doorway on its own floor position.
@@ -453,7 +462,8 @@ function drawSurface(g,e){
   if(floorFinishes.includes(e.finish||e.type)){
     const p=project(e.x,e.y);
     g.save();g.transform(HALF_W/48,HALF_H/48,-HALF_W/48,HALF_H/48,p.x,p.y);
-    g.drawImage(floorTexture(e.finish||e.type,e.rot),0,0);g.restore();return;
+    const staff=e.backyard && !e.finish && e.type==='floorSlate';
+    g.drawImage(staff?staffFloor(e.rot):floorTexture(e.finish||e.type,e.rot),0,0);g.restore();return;
   }
   if(e.type!=='path'){drawAccentedTile(g,e);return;}
   const turn=positiveRotation(e.rot);
@@ -561,6 +571,14 @@ function fetchArt() {
   }
   return {
     get revision(){return revision;},
+    shell(kind,rot,height){
+      const key='shell-'+kind+'-'+rot;
+      if(!records.has(key)){
+        const shell=shellProjection(kind,rot,height), record={shell,image:shell.image};
+        measure(record,key);records.set(key,record);
+      }
+      return records.get(key);
+    },
     furniture(type,rot,group){
       const key=type+'-'+rot+'-furniture-'+group;
       if(!records.has(key)){
@@ -710,8 +728,10 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     cam={x:width*.50-anchor.x*s+panX,y:originY+panY,scale:s};
     return cam;
   }
-  function objectRecord(item,items,worldItem){
+  function objectRecord(item,items,worldItem,cut=false,staffRoom=false){
     if(isSurface(item))return null;
+    const style=shellStyle(item,worldItem,cut,staffRoom);
+    if(style)return assets.shell(style,item.rot,CATALOG[item.type].height);
     const ports=jointMask(items,worldItem);
     const mask=((ports<<cameraTurn)|(ports>>(4-cameraTurn)))&15;
     return assets.get(item.type,item.rot,item.doorStyle,mask,isEdgeWall(item),item.finish);
@@ -744,8 +764,10 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       drawMeadow(g,meadowBounds(visible,lot,cameraTurn),grass);g.restore();
       drawParcelGrid(g,land.w,land.h,c.scale);
     }
+    const staffTiles=new Set();
     for(const worldItem of state.items)if(isSurface(worldItem)){
       const item=viewEquipment(worldItem,lot,cameraTurn);
+      if(item.backyard)staffTiles.add(worldItem.x+worldItem.y*lot.w);
       drawSurface(g,item);
     }
     if(view.draft?.subcell)drawSmallGrid(g,land.w,land.h,c.scale);
@@ -755,7 +777,9 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const worldItem of state.items){
       if(isSurface(worldItem)||!CATALOG[worldItem.type])continue;
       const item=viewEquipment(worldItem,lot,cameraTurn);
-      const size=physicalBounds(item),rec=objectRecord(item,previewItems,worldItem),rr=itemRect(item,rec);
+      const cut=worldItem.id!==view.selectedId && (!view.idleView || !!view.draft);
+      const staffRoom=staffTiles.has(worldItem.x+worldItem.y*lot.w);
+      const size=physicalBounds(item),rec=objectRecord(item,previewItems,worldItem,cut,staffRoom),rr=itemRect(item,rec);
       if(!overlap(visible,rr))continue;
       const pt=project(size.x+size.w/2,size.y+size.h/2);
       if(tankTypes.has(item.type))glow(g,pt.x,pt.y+11,(size.w+size.h)*16,(size.w+size.h)*6,'rgba(113,223,238,.41)');
@@ -815,7 +839,13 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     else wallOpacity=null;
     for(const a of active){
       if(a.item){
-        if(revealWalls && isPlainWall(a.item)){
+        // During placement keep the tile grid legible through partitions, gates
+        // and the near cutaway. The preview above them stays at normal opacity.
+        const gate=isPartitionDoor(a.item.type)||a.item.type==='door'||a.item.type==='exit';
+        if(view.draft && (isPlainWall(a.item)||gate)){
+          const rear=a.item.facade&&(a.item.rot===0||a.item.rot===3);
+          g.globalAlpha=rear?.82:gate?.42:.31;
+        }else if(revealWalls && isPlainWall(a.item)){
           const target=wallRevealOpacity(a,figuresBehind);
           const before=wallOpacity.get(a.worldItem) ?? 1;
           const step=dt/240;
@@ -891,10 +921,10 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       }
       return;
     }
-    if(obj.type==='door'&&d.kind!=='remove'){
+    if((obj.type==='door'||obj.type==='exit')&&d.kind!=='remove'){
       // Inward travel is local +Y. Keep the arrow beyond the door so its jambs never hide it.
       const directions=[[0,1],[-1,0],[0,-1],[1,0]];
-      const [dx,dy]=directions[positiveRotation(obj.rot)];
+      const [dx,dy]=directions[positiveRotation(obj.rot+(obj.type==='exit'?2:0))];
       const cx=obj.x+.5,cy=obj.y+.5;
       const pt=(forward,side)=>project(cx+dx*forward+dy*side,cy+dy*forward-dx*side);
       poly(ctx,[pt(.62,-.09),pt(1.04,-.09),pt(1.04,-.24),pt(1.39,0),pt(1.04,.24),pt(1.04,.09),pt(.62,.09)],'#ffe3a2','#594d3b',1.4);
