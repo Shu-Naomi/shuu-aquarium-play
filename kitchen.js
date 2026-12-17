@@ -19,9 +19,12 @@ const recipes = [
   {id:'paw-pancake', name:'肉球パンケーキ', level:4, station:'grill', ingredient:'パンケーキ生地', price:1050, cost:290,
     minutes:14, window:7, middle:'生地を返す', pickup:'皿に取る', steps:[['肉球の型で粉糖','マスタード'],['メープル','しょうゆスープ']]}
 ];
+const shelfNames = {fries:'ポテト','deep-blue-soda':'シロップ','paw-pancake':'生地'};
+const choiceNames = {'バンズにはさむ':'バンズ','ごはんにかける':'ごはん','肉球の型で粉糖':'肉球粉糖','レモン炭酸水':'レモン炭酸','しょうゆスープ':'しょうゆ','カレーソース':'カレー'};
+export const choiceName=choice=>choiceNames[choice]??choice.replace('を振る','');
 const stationNames = {grill:'フライパン', fryer:'フライヤー', drink:'ドリンク機', stove:'鍋'};
 export const KITCHEN_RECIPES = Object.freeze(Object.fromEntries(recipes.map(recipe => [recipe.id, Object.freeze({
-  ...recipe, stationName:stationNames[recipe.station], finish:recipe.steps[0][0], choices:recipe.steps[0]
+  ...recipe, shelfName:shelfNames[recipe.id]??recipe.ingredient, stationName:stationNames[recipe.station], finish:recipe.steps[0][0], choices:recipe.steps[0]
 })])));
 
 export function availableRecipes(item) {
@@ -273,22 +276,31 @@ export function kitchenGuide(state,item,o){
     case 'waiting':{
       const space=kitchenSpace(item,orders,r.station);
       if(space)return guide('','',space);
-      return guide('ingredient',r.id,'① 手前の「'+r.ingredient+'」をタップで調理開始');
+      return guide('ingredient',r.id,'下の「'+r.shelfName+'」で調理開始');
     }
-    case 'heating':
-      return guide('','',p.label+'・あと'+Math.ceil(p.remaining)+'分 ｜ 別の食材も同時に調理できるよ');
+    case 'heating':{
+      // Keep the chosen ticket on screen, but point to a different pan
+      // if its burger needs turning before the selected dish is ready.
+      const next=nextKitchenOrder(state,orders);
+      if(next && next!==o && ['turn','ready'].includes(kitchenProgress(state,next).phase)){
+        const urgent=kitchenGuide(state,item,next);
+        return {...urgent,order:urgent.order??next.id};
+      }
+      const free=orders.some(other=>!other.kitchen&&!kitchenSpace(item,orders,KITCHEN_RECIPES[other.recipeId].station));
+      return guide('','',free?'番号のついた食材で同時に調理できるよ':'器具に「今」と出たらタップ');
+    }
     case 'ready':
       if(prepping.length>=capacity.prep){
         const next=prepping[0], step=kitchenProgress(state,next);
         if(stock.length>=capacity.stock)return clear();
-        return guide('plate',step.finish,'先に盛り付けよう ｜ '+step.finish);
+        return {...guide('plate',step.finish,'盛り付け台が満杯。先に「'+choiceName(step.finish)+'」'),order:next.id};
       }
       // falls through
-    case 'turn':return guide('work',r.station,'② '+r.stationName+'をタップして'+p.label+'（あと'+Math.ceil(p.remaining)+'分）');
+    case 'turn':return guide('work',r.station,(orders.indexOf(o)+1)+'番の'+r.stationName+'をタップして'+p.label);
     case 'finishing':
       if(stock.length>=capacity.stock)return clear();
       return guide('plate',p.finish,o.kitchen.finishStep+1===r.steps.length
-        ?'③ 「'+p.finish+'」で仕上げて、そのままお届け！':'③ 盛り付け台 ｜ '+p.label);
+        ?'「'+choiceName(p.finish)+'」で仕上げて自動お届け':'中央で「'+choiceName(p.finish)+'」');
     case 'stock':return guide('stock',plateKey(o),'右の保管皿をタップしてお届け');
     default:return guide('work',r.station,p.label+'料理をタップして片付けよう');
   }

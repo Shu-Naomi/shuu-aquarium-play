@@ -1,4 +1,4 @@
-// Production texture pages are 4 x 4, with transparent gutters inside every 128 px tile.
+// Original fallback pages use a 4 × 4 grid of 128 px tiles.
 // Load them on entering the kitchen, keeping the small procedural icons as fallbacks.
 import { kitchenRequest, KITCHEN_RECIPES } from './kitchen.js';
 
@@ -11,10 +11,49 @@ export function foodPage(key){
     sheets.set(key,img);
   }
   const img=sheets.get(key);
-  return img.complete && img.naturalWidth===512 && img.naturalHeight===512?img:null;
+  const size=key==='specials'||key==='market'?1254:512;
+  return img.complete && img.naturalWidth===size && img.naturalHeight===size?img:null;
+}
+// Bounds of the individual dishes, excluding the transparent gutters and
+// neighbouring glints. The larger art loads only while working in the kitchen.
+const specials=[
+  [3,13,307,296],[337,14,275,295],[627,43,311,253],[943,43,310,253],
+  [1,349,310,255],[316,345,309,255],[628,341,306,273],[938,303,312,312],
+  [3,651,310,273],[316,652,310,272],[683,622,195,315],[990,622,233,315],
+  [0,958,312,291],[315,958,310,291],[627,978,309,241],[944,969,309,256]
+];
+const market=[
+  [4,11,306,282],[315,57,302,237],[631,49,296,243],[993,13,249,287],
+  [3,362,307,237],[317,350,301,250],[634,318,295,299],[947,355,296,243],
+  [12,680,282,212],[325,693,292,184],[626,670,306,235],[938,668,316,228],
+  [14,959,283,284],[308,983,307,236],[620,975,318,253],[944,954,304,285]
+];
+const freshTiles={
+  pantry:{0:0,1:1,2:2,3:3,4:4,5:5,6:6},
+  griddle:{1:8,2:7,6:9,10:10,12:11},
+  prep:{8:12,9:13,10:14,11:15}
+};
+function freshTile(g,key,index,x,y,w,h){
+  const page=key==='plated'?'specials':'market';
+  const slot=page==='specials'?index:freshTiles[key]?.[index];
+  if(slot==null||(slot>13&&page==='specials'))return false;
+  const area=(page==='specials'?specials:market)[slot];
+  const img=area&&foodPage(page);
+  if(!img)return false;
+  const [sx,sy,sw,sh]=area;
+  // A pan is seen from above, while the finished food stands upright.
+  const width=Math.min(w,h*sw/sh*1.16);
+  const height=Math.min(h,w*sh/sw);
+  const dw=key==='griddle'?w:width;
+  g.save();
+  g.imageSmoothingEnabled=true;
+  g.drawImage(img,sx,sy,sw,sh,x-dw/2,y-height/2,dw,height);
+  g.restore();
+  return true;
 }
 export function foodTile(g,key,index,x,y,w,h=w){
   if(!Number.isInteger(index)||index<0||index>15)return false;
+  if(freshTile(g,key,index,x,y,w,h))return true;
   const img=foodPage(key);
   if(!img)return false;
   g.save();
