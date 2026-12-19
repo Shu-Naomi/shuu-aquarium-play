@@ -171,3 +171,19 @@
   #dock { --dock-pad:5px; }
   #dock button { font-size:14px; gap:2px; }
 }
+/* Short landscape windows need the floor between the HUD and the dock.
+   Keep the balance, clock, notices and time controls available while building. */
+@container aquarium-game (max-width:640px) and (max-height:480px) {
+  #aquarium:has(#draftbar:not([hidden])) #hud {
+    display:flex; justify-content:space-between; gap:3px; height:auto; min-height:43px;
+  }
+  #aquarium:has(#draftbar:not([hidden])) #hud :is(.gain,.attendance) { display:none; }
+  #aquarium #draftbar:not(.choose-gate) {
+    grid-template-columns:minmax(0,1fr) auto; gap:4px; padding-inline:5px;
+  }
+  #aquarium #draftbar:not(.choose-gate) .draft-buttons {
+    grid-column:auto; gap:3px; max-width:52cqw; flex-wrap:wrap;
+  }
+  #aquarium #draftbar .draft-buttons .btn { padding-inline:4px; }
+  #aquarium #draftbar .batch-copy { gap:1px 5px; font-size:11px; }
+}

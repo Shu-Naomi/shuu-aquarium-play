@@ -37,7 +37,7 @@ function ticketTotals(service){
 }
 
 // Receipts stay with the facility ID for the whole month, including after sale or storage.
-export function recordCommercialSale(state, item, revenue, cost, directorReceipt = null) {
+export function recordCommercialSale(state, item, revenue, cost, directorReceipt = null, fromDisplay = false) {
   if (isCreator(state)) return;
   const ledger = currentLedger(state);
   let account = ledger.facilities.find(facility => facility.id === item.id);
@@ -46,7 +46,10 @@ export function recordCommercialSale(state, item, revenue, cost, directorReceipt
     ledger.facilities.push(account);
   }
   for (const period of [account.day, account.month]) {
-    if (directorReceipt?.mode !== 'waste') period.units++;
+    if (directorReceipt?.mode !== 'waste') {
+      period.units++;
+      if (fromDisplay && item.type==='shop') period.fromDisplay=(period.fromDisplay??0)+1;
+    }
     if (directorReceipt) {
       const byMode = period.director ??= {};
       const receipt = byMode[directorReceipt.mode] ??= {count:0, base:0, revenue:0, cost:0};
@@ -111,6 +114,7 @@ function validTickets(service,admissionsPaid,admissionsCount){
 }
 function validSales(sales) {
   if (!sales || !validAmount(sales.units) || !validAmount(sales.revenue) || !validAmount(sales.cost)) return false;
+  if (sales.fromDisplay !== undefined && (!validAmount(sales.fromDisplay) || sales.fromDisplay > sales.units)) return false;
   if (sales.director === undefined) return true;
   if (!sales.director || typeof sales.director !== 'object' || Array.isArray(sales.director)) return false;
   let units=0, revenue=0, cost=0;
@@ -130,7 +134,7 @@ function validateAndSum(entries, monthly) {
     if (!entry || typeof entry.id !== 'string' || !entry.id || ids.has(entry.id) || !isStore(entry.type)) return null;
     const sale = monthly ? entry.month : entry;
     if (!validSales(sale)) return null;
-    if (monthly && (!validSales(entry.day) || entry.day.units > sale.units ||
+    if (monthly && (!validSales(entry.day) || entry.day.units > sale.units || (entry.day.fromDisplay??0) > (sale.fromDisplay??0) ||
         entry.day.revenue > sale.revenue || entry.day.cost > sale.cost)) return null;
     ids.add(entry.id);
     sum.units += sale.units;

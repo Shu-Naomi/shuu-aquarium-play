@@ -50,7 +50,8 @@ export function validReceiptBonus(receipt) {
 
 export function markServiceAction(state,order,correct) {
   const shift=state.directorShift;
-  if (!shift?.orders.includes(order) || state.speed===0) return;
+  if (!shift || state.speed===0 || (!shift.orders.includes(order) &&
+      !shift.orders.some(o=>o.side===order) && !shift.prep?.includes(order))) return;
   shift.attempts=(shift.attempts??0)+1;
   if (correct) shift.successes=(shift.successes??0)+1;
   else {
@@ -69,7 +70,7 @@ export function finishServiceScore(shift,grade) {
 }
 
 export function newReceptionTotals() {
-  return {baseSales:0,salesBonus:0,discount:0,skipped:0,unserved:0};
+  return {baseSales:0,salesBonus:0,discount:0,skipped:0,unserved:0,recovered:0};
 }
 
 // The guest has already paid. These counters explain the shift's income
@@ -87,7 +88,7 @@ function receptionSummary(shift) {
   const totals=shift.receptionTotals;
   // v0.4.27 captured the actual receipts, but not a per-shift fare split.
   return {baseSales:totals?.baseSales??null,salesBonus:totals?.salesBonus??null,
-    discount:totals?.discount??null,skipped:totals?.skipped??null,
+    discount:totals?.discount??null,skipped:totals?.skipped??null,recovered:totals?.recovered??null,
     handled:totals?(shift.served??0)+totals.unserved:null,failed:(shift.judged??0)-(shift.passed??0)};
 }
 
@@ -112,10 +113,16 @@ export function closeServiceScore(state,endReason) {
   records[shift.type]={bestSales:last.bestSales,bestCombo:last.bestCombo,last};
 }
 
+// Each successful retry requires both a mistaken input and a passed order.
+function validRecoveries(n,score) {
+  return whole(n) && n<=(score.passed??0) && n<=(score.attempts??0)-(score.successes??0);
+}
+
 export function validShiftScore(shift) {
   const t=shift.receptionTotals;
   if (t!==undefined && (shift.type!=='counter' || !t ||
       !['baseSales','salesBonus','discount','skipped','unserved'].every(k=>whole(t[k])) ||
+      (t.recovered!==undefined && !validRecoveries(t.recovered,shift)) ||
       t.baseSales+t.salesBonus-t.discount!==shift.revenue || t.discount>t.baseSales ||
       t.skipped>shift.served || t.unserved>(shift.judged??0)-(shift.passed??0))) return false;
   return ['combo','peakCombo','attempts','successes','judged','passed'].every(k=>optionalCount(shift,k)) &&
@@ -124,6 +131,7 @@ export function validShiftScore(shift) {
 }
 
 function validReceptionResult(last) {
+  if (last.recovered!=null && !validRecoveries(last.recovered,last)) return false;
   if (last.endReason!==undefined && !['closed','last-admission'].includes(last.endReason)) return false;
   if (last.baseSales===undefined) return true; // saved before receipt totals existed
   if (!whole(last.failed) || last.failed!==last.judged-last.passed) return false;

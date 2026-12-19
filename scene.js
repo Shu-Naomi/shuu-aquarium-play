@@ -673,6 +673,27 @@ function bubble(g,x,y,emotion,scale){
 export function mapPixelRatio(w,h,dpr) {
   return Math.min(dpr||1,3,Math.max(1,Math.sqrt(2200000/Math.max(1,w*h))));
 }
+// The draft bar takes space away from the floor on short screens. Magnify small
+// tiles about the current view centre, then pan only enough to expose the ghost.
+export function placementFrame(base,width,height,box,subcell=false){
+  const target=subcell ? 1.15 : .95;
+  const wanted=clamp(target/base.scale,1,subcell ? 1.7 : 1.5);
+  return revealDraft(base,width,height,box,base.scale*wanted);
+}
+
+function revealDraft(base,width,height,box,preferredScale=base.scale){
+  const margin=Math.min(18,height*.1,width*.1);
+  const fit=box?Math.min((width-2*margin)/box.w,(height-2*margin)/box.h):Infinity;
+  const scale=Math.min(preferredScale,fit);
+  const ratio=scale/base.scale;
+  let x=width/2+(base.x-width/2)*ratio,y=height/2+(base.y-height/2)*ratio;
+  if(box){
+    x=clamp(x,margin-box.x*scale,width-margin-(box.x+box.w)*scale);
+    y=clamp(y,margin-box.y*scale,height-margin-(box.y+box.h)*scale);
+  }
+  return {x,y,scale};
+}
+
 export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onStaff,onZoom,onOverlap,onWallMountPick}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let cameraTurn=0;
@@ -680,6 +701,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   let framedState=null,framedVersion=-1,framedAssets=0,plotTop=0;
   let bg=null,grass=null,width=0,height=0,pixelRatio=1,cam={x:0,y:0,scale:1};
   let panX=0,panY=0,localZoom=1,active=[],prevTime=0,anim=0;
+  let focus=null,manualDraft=null;
   let wallOpacity=null;
   const pointers=new Map();let pinch=null;
   let draftCache={key:'',checkedAt:0,valid:false};
@@ -696,6 +718,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     const w=canvas.clientWidth,h=canvas.clientHeight;
     const dpr=mapPixelRatio(w,h,window.devicePixelRatio);if(w===width&&h===height&&dpr===pixelRatio)return;
     cancelGestures();
+    focus=null;
     width=w;height=h;pixelRatio=dpr;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     bg=width&&height?backdrop(width,height):null;
     return true;
@@ -722,11 +745,37 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     const fit = Math.min(width / (worldW * (finished ? .86 : 1.06)), height / galleryHeight);
     const z=(b.zoom||1)*(onZoom?1:localZoom),s=fit*z;
     const anchor=finished ? project(w*.51,h*.48) : project(w/2,h/2);
-    panX=clamp(panX,-worldW*s*.64,worldW*s*.64);panY=clamp(panY,-worldH*s*.74,worldH*s*.74);
+    const limitedX=clamp(panX,-worldW*s*.64,worldW*s*.64),limitedY=clamp(panY,-worldH*s*.74,worldH*s*.74);
     const normalY = (height - galleryHeight * fit) * .5 - galleryTop * fit;
     const originY = height * .52 + (normalY - height * .52) * z;
-    cam={x:width*.50-anchor.x*s+panX,y:originY+panY,scale:s};
+    cam={x:width*.50-anchor.x*s+limitedX,y:originY+limitedY,scale:s};
+    const d=b.draft;
+    // Keep the whole parcel in view when choosing a gate or a new room.
+    // Manual zoom and the normal map pan are never overwritten by a preview.
+    if(!d || !fit || d.kind==='room' || state.setupStage==='entrance' || d===manualDraft || Math.abs(z-1)>.001){
+      panX=limitedX;panY=limitedY;
+      focus=null;
+      if(!d)manualDraft=null;
+      return cam;
+    }
+    const placed=Number.isFinite(d.x)&&Number.isFinite(d.y)&&d.x>=0&&d.y>=0&&d.x<=lot.w&&d.y<=lot.h;
+    if(focus?.tool!==d){
+      const box=placed?draftBox(d,lot,state):null;
+      focus={tool:d,frame:placementFrame(cam,width,height,box,d.subcell),fit,x:d.x,y:d.y,rot:d.rot};
+    }else if(!pointers.size && (focus.x!==d.x || focus.y!==d.y || focus.rot!==d.rot)){
+      // Never shift the floor beneath a brush stroke or fight a manual pan.
+      if(placed && !canPaint?.())focus.frame=revealDraft(focus.frame,width,height,draftBox(d,lot,state));
+      focus.x=d.x;focus.y=d.y;focus.rot=d.rot;
+    }
+    cam={...focus.frame};
     return cam;
+  }
+  function draftBox(d,lot,state){
+    const e=viewEquipment(d,lot,cameraTurn),b=physicalBounds(e);
+    const r=itemRect(e,objectRecord(e,state.items,d));
+    const [top,right,bottom,left]=floorPoly(b.x,b.y,b.w,b.h);
+    const x=Math.min(r.x,left.x),y=Math.min(r.y,top.y);
+    return {x,y,w:Math.max(r.x+r.w,right.x)-x,h:Math.max(r.y+r.h,bottom.y)-y};
   }
   function objectRecord(item,items,worldItem,cut=false,staffRoom=false){
     if(isSurface(item))return null;
@@ -910,7 +959,16 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       ctx.save();ctx.globalAlpha=.52;spriteShape(ctx,obj,r,rec,now,false);ctx.restore();
     }
     if(queued)return;
-    for(const p of points){ctx.fillStyle='#164555';ctx.fillRect(p.x-3,p.y-3,6,6);ctx.fillStyle=color;ctx.fillRect(p.x-2,p.y-2,4,4);}
+    // Outline above the transparent sprite at a constant width in screen pixels.
+    const px=1/cam.scale;
+    ctx.save();ctx.lineJoin='round';
+    poly(ctx,points,null,'#102d40',4*px);
+    poly(ctx,points,null,color,2*px);
+    for(const p of points){
+      ctx.fillStyle='#102d40';ctx.fillRect(p.x-3*px,p.y-3*px,6*px,6*px);
+      ctx.fillStyle=color;ctx.fillRect(p.x-2*px,p.y-2*px,4*px,4*px);
+    }
+    ctx.restore();
     if(isEdgeWall(obj))return;
     if(isJoint(obj.type)){
       for(const {side,other} of jointLinks(previewItems,worldItem)){
@@ -930,10 +988,15 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       poly(ctx,[pt(.62,-.09),pt(1.04,-.09),pt(1.04,-.24),pt(1.39,0),pt(1.04,.24),pt(1.04,.09),pt(.62,.09)],'#ffe3a2','#594d3b',1.4);
       return;
     }
-    // Orientation notch on the side where an observer approaches the exhibit.
+    // Mark the front edge of orientable fixtures in the rotated camera.
+    if(isSurface(obj)||d.kind==='remove'||obj.subcell||obj.type==='round')return;
     const edge=(positiveRotation(obj.rot)+2)%4;
     const pp=points[edge],nn=points[(edge+1)%4];
-    const p={x:(pp.x+nn.x)/2,y:(pp.y+nn.y)/2};flatDisc(ctx,p.x,p.y,5,3,color);
+    const p={x:(pp.x+nn.x)/2,y:(pp.y+nn.y)/2};
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(nn.y-pp.y,nn.x-pp.x));
+    ctx.scale(px,px);ctx.lineJoin='round';
+    poly(ctx,[{x:-7,y:-2},{x:0,y:-10},{x:7,y:-2}],ok?'#ffe59c':color,'#102d40',1.8);
+    ctx.restore();
   }
   function drawDebugFloors(ctx,s){
     const {w,h}=landBounds(s);
@@ -993,8 +1056,10 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(first?.type==='advisor'){onAdvisor?.();return;}
     onPick?.(onFloor?.id??null);
   }
+  function currentZoom(){return focus?focus.frame.scale/focus.fit:(getView()?.zoom||1)*(onZoom?1:localZoom);}
   function zoomTo(n,p,anchor=worldPoint(p)){
     n=clamp(n,.7,1.8);
+    manualDraft=getView()?.draft;
     if(onZoom)onZoom(n);else localZoom=n/(getView()?.zoom||1);
     const updated=camera();
     panX+=p.x-(updated.x+anchor.x*updated.scale);
@@ -1012,7 +1077,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       const [a,b]=pointers.values();
       const mid={x:(a.latest.x+b.latest.x)/2,y:(a.latest.y+b.latest.y)/2};
       pinch={dist:Math.hypot(a.latest.x-b.latest.x,a.latest.y-b.latest.y),
-        zoom:(getView()?.zoom||1)*(onZoom?1:localZoom),anchor:worldPoint(mid)};
+        zoom:currentZoom(),anchor:worldPoint(mid)};
     }
   });
   function gridPoint(p){const w=worldPoint(p),v=unproject(w.x,w.y);return mapPoint(v.x,v.y,landBounds(getState()),cameraTurn);}
@@ -1039,7 +1104,12 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
         if(q.strokeOffset){at.x+=q.strokeOffset.x;at.y+=q.strokeOffset.y;}
         onStroke('move',at);
       }
-      else {panX+=p.x-q.prev.x;panY+=p.y-q.prev.y;}
+      else if(focus){
+        const frame=focus.frame;
+        const {w,h}=viewLot(landBounds(getState()),cameraTurn);
+        frame.x=clamp(frame.x+p.x-q.prev.x,width*.1-w*HALF_W*frame.scale,width*.9+h*HALF_W*frame.scale);
+        frame.y=clamp(frame.y+p.y-q.prev.y,height*.1-(w+h)*HALF_H*frame.scale,height*.9);
+      }else {panX+=p.x-q.prev.x;panY+=p.y-q.prev.y;}
     }
     q.prev=p;
   }
@@ -1073,7 +1143,12 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
   // map already handled this touch, so suppress its compatibility mouse click.
   canvas.addEventListener('touchend',e=>e.preventDefault(),{passive:false});
   canvas.addEventListener('lostpointercapture',e=>end(e,false));
-  canvas.addEventListener('wheel',e=>{e.preventDefault();if(measure())draw(performance.now());const n=(getView()?.zoom||1)*(onZoom?1:localZoom);zoomTo(n*Math.exp(-e.deltaY*.0017),pointerInElement(canvas,e));},{passive:false});
+  canvas.addEventListener('wheel',e=>{e.preventDefault();if(measure())draw(performance.now());zoomTo(currentZoom()*Math.exp(-e.deltaY*.0017),pointerInElement(canvas,e));},{passive:false});
+  function changeZoom(delta){
+    if(measure())draw(performance.now());
+    if(!width||!height)return;
+    zoomTo(currentZoom()+delta,{x:width/2,y:height/2});
+  }
   function centerOn(id){const e=getState().items.find(v=>v.id===id);if(!e)return;const sz=rotatedSize(e);measure();camera();
     const pt=viewPoint(e.x+sz.w/2,e.y+sz.h/2,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);panX+=width*.5-(cam.x+target.x*cam.scale);panY+=height*.55-(cam.y+target.y*cam.scale);}
   function rotateCamera(step){
@@ -1082,13 +1157,15 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     cancelGestures();camera();
     const center={x:width/2,y:height/2},anchor=gridPoint(center);
     cameraTurn=(cameraTurn+step+4)&3;
-    framedState=null;
+    framedState=null;focus=null;
     camera();
-    const pt=viewPoint(anchor.x,anchor.y,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);
-    panX+=center.x-(cam.x+target.x*cam.scale);panY+=center.y-(cam.y+target.y*cam.scale);
+    if(!focus){
+      const pt=viewPoint(anchor.x,anchor.y,landBounds(getState()),cameraTurn),target=project(pt.x,pt.y);
+      panX+=center.x-(cam.x+target.x*cam.scale);panY+=center.y-(cam.y+target.y*cam.scale);
+    }
     draw(performance.now());
   }
-  function resetCamera(){wallOpacity=null;cameraTurn=0;framedState=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
-  return {draw,centerOn,resetCamera,rotateCamera};
+  function resetCamera(){wallOpacity=null;cameraTurn=0;framedState=null;focus=null;manualDraft=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
+  return {draw,centerOn,resetCamera,rotateCamera,changeZoom};
 }
 function positiveRotation(rot){return ((rot||0)%4+4)%4;}

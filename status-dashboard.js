@@ -107,9 +107,9 @@ function tabMarkup(tab) {
       +metric('dayRecord','1日の最多','icon-profit','people','dayRecord')
       +metric('monthRecord','月間の最多','icon-chart','people','monthRecord')+'</div>'
       +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b></div></div>'
-      +'<div data-pane="demand" hidden><dl class="sd-demand-facts">'
+      +'<div data-pane="demand" hidden><p class="sd-draw" data-note="draw"></p><dl class="sd-demand-facts">'
       +row('capacity','同時に滞在できる人数','people')+row('growthFactor','館の成長による集客倍率','factor')
-      +row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
+      +row('exhibitFactor','展示による抽選頻度','factor')+row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
       +'<details><summary>倍率と入館の内訳</summary><dl>'+row('popularityFactor','人気度','factor')+row('awarenessFactor','知名度','factor')
       +row('campaignFactor','宣伝による抽選頻度','factor')+row('rankFactor','館のランク','factor')+row('stockedExhibits','見学できる展示','exhibits')+row('staffedDesks','担当者のいる受付','desks')
       +row('adultDemand','大人の成約率','rate')+row('childDemand','子どもの成約率','rate')+'</dl></details></div></section>'+trendChartMarkup('visitors');
@@ -251,6 +251,10 @@ function fillDashboard(d, animate) {
     cashChange:finite(finance.cashChange)?'月初比 '+changeText(finance.cashChange,'money'):'月初残高の記録待ち',
     admissions:finite(visitors.today)?'今日の来館 '+formatValue(visitors.today,'people'):'今日の来館者は未集計',
     profitBasis:'未払固定費を控除',
+    draw:(rating.feature?'★ 目玉展示　'+rating.feature+'　':'')+
+      (rating.variety?'元気な展示魚は'+rating.variety+'種。':'入口から見学できる水槽と魚の調子を確認しよう。')+
+      (rating.variety && rating.variety<5?' あと1種で展示の集客効果＋3%。':'')+
+      (rating.variety && !rating.feature?' レア度3以上でさらに＋10%。':''),
     reviews:rating.reviews>0?(rating.reviewsExact===false?'記録分 ':'今月 ')+formatValue(rating.reviews,'reviews')+'の回答':'来館者の回答待ち',
     dayChange:finite(visitors.yesterday)?'前日計 '+formatValue(visitors.yesterday,'people'):'前日の記録待ち',
     monthCompare:sameDay(comparison,'visitors','people',false),

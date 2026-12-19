@@ -1,6 +1,9 @@
 import { supportsService } from './modes.js';
 import { markServiceAction, serviceGrade } from './service-performance.js';
-// Cooking uses the aquarium clock. Each ticket owns its ingredients until served or discarded.
+// Each guest has one slip. The cooking stations see each portion separately,
+// including work started before any matching guest arrives.
+export const kitchenOrders=shift=>shift.orders.flatMap(o=>o.side?[o,o.side]:[o]);
+export const kitchenJobs=shift=>[...kitchenOrders(shift),...(shift.prep??[])];
 const recipes = [
   {id:'aquarium-curry', name:'水族館カレー', level:1, station:'stove', ingredient:'カレー鍋', price:1400, cost:470,
     minutes:14, window:10, middle:'鍋をかき混ぜる', pickup:'火を止める',
@@ -75,7 +78,7 @@ export function kitchenCapacity(item) {
   // fryers have their own power, so they never occupy a stove ring.
   const i=Math.max(0,Math.min(4,(item.level??1)-1));
   const pans=[1,2,2,3,4][i], pots=[1,2,2,2,2][i], burners=[2,2,3,4,4][i];
-  return {pots,pans,burners,prep:[1,1,2,2,2][i],stock:[2,3,3,4,4][i],pantry:30+5*i,
+  return {pots,pans,burners,prep:[1,1,2,2,2][i],stock:[3,3,4,4,4][i],pantry:30+5*i,
     stations:{grill:pans,stove:pots,fryer:i>=2?2:1,drink:i>=1?2:1}};
 }
 
@@ -89,14 +92,14 @@ export function kitchenSpace(item,orders,station){
 
 export const sameDish=(a,b)=>a.recipeId===b.recipeId && kitchenRequest(a)===kitchenRequest(b);
 export const plateKey=o=>o.kitchen?.plateId??o.id;
-export const readyDishes=shift=>[...shift.orders.filter(o=>o.kitchen?.phase==='stock'),...(shift.held??[])]
+export const readyDishes=shift=>[...kitchenOrders(shift).filter(o=>o.kitchen?.phase==='stock'),...(shift.held??[])]
   .sort((a,b)=>a.kitchen.platedAt-b.kitchen.platedAt);
 
 function activeTicket(state, item, order) {
   const shift = state.directorShift;
   return supportsService(state) && !state.bankrupt && state.speed !== 0 && item?.type === 'restaurant' &&
-    shift?.facilityId === item.id && order?.facilityId === item.id && shift.orders.includes(order) &&
-    state.minute < order.expiresAt && state.items.includes(item);
+    shift?.facilityId === item.id && order?.facilityId === item.id && state.items.includes(item) &&
+    (order.makeAhead ? shift.prep?.includes(order) : kitchenOrders(shift).includes(order) && state.minute < order.expiresAt);
 }
 
 // Choosing an ingredient is enough to start a real outstanding ticket.
@@ -115,7 +118,7 @@ export function startKitchenDish(state, item, order, recipeId, station = null) {
     resetKitchenCombo(item);
     return '注文の食材と調理器具を確認してね。';
   }
-  const error=kitchenSpace(item,state.directorShift.orders,recipe.station);
+  const error=kitchenSpace(item,kitchenJobs(state.directorShift),recipe.station);
   if(error)return error;
   markServiceAction(state,order,true);
   order.kitchen = {phase:'heat', startedAt:state.minute, finishStep:0, mistakes:0};
@@ -129,6 +132,7 @@ export function kitchenRequest(order) {
   const recipe = KITCHEN_RECIPES[order?.recipeId];
   if (!recipe) return '';
   if(order.request!==undefined)return order.request;
+  if(order.makeAhead)return recipe.steps.at(-1)[0];
   return order.visitorId % 2 === 0 ? alternatives[recipe.id] : recipe.steps.at(-1)[0];
 }
 function orderedChoices(step, seed) {
@@ -144,8 +148,9 @@ export function kitchenProgress(state, order) {
     const step = recipe.steps[job.finishStep];
     const choices = last ? [step[0], alternatives[recipe.id]] : step;
     const finish = last ? kitchenRequest(order) : step[0];
-    return {...status('finishing', '仕上げ ' + (job.finishStep + 1) + '/' + recipe.steps.length + '・' + finish),
-      choices:orderedChoices(choices, order.visitorId + job.finishStep), finish};
+    const freeChoice=last&&!!order.makeAhead;
+    return {...status('finishing',freeChoice?'仕上げを選んで作り置き':'仕上げ ' + (job.finishStep + 1) + '/' + recipe.steps.length + '・' + finish),
+      choices:orderedChoices(choices, (order.visitorId??0) + job.finishStep), finish,freeChoice};
   }
   const elapsed = state.minute - job.startedAt;
   const end = recipe.minutes + recipe.window;
@@ -159,32 +164,60 @@ export function kitchenProgress(state, order) {
     Math.min(1, elapsed / recipe.minutes), next - elapsed);
 }
 
+// A full prep counter is a temporary bottleneck, not a bad input.
+// The canvas, tickets and hint all point to the same actionable dish.
+export const kitchenNumber=(orders,o)=>o.makeAhead?'作':(o.slip??orders.indexOf(o)+1);
+export function kitchenBlock(state,item,selected){
+  const shift=state.directorShift;
+  if(!shift)return null;
+  const jobs=kitchenJobs(shift);
+  const prep=jobs.filter(o=>o.kitchen?.phase==='finish');
+  const capacity=kitchenCapacity(item);
+  if(prep.length<capacity.prep)return null;
+  let waiting,minutes=Infinity;
+  for(const o of jobs){
+    if(o.kitchen?.phase!=='heat')continue;
+    const p=kitchenProgress(state,o);
+    if(p.phase==='ready'&&p.remaining<minutes){waiting=o;minutes=p.remaining;}
+  }
+  if(!waiting)return null;
+  const first=prep.includes(selected)?selected:prep[0];
+  const number=kitchenNumber(jobs,first);
+  const stockFull=!!first.makeAhead && readyDishes(shift).length>=capacity.stock;
+  const priority=stockFull?'保管皿':first.makeAhead?'作り置き':number+'番';
+  const timer=KITCHEN_RECIPES[waiting.recipeId].stationName+'あと'+Math.ceil(minutes)+'分';
+  return {first,number,stockFull,priority,timer};
+}
+
 export function collectKitchenDish(state, item, order) {
   if (!activeTicket(state, item, order)) return '有効な厨房の注文を選んでね。';
   const progress = kitchenProgress(state, order), job = order.kitchen;
   if (progress.phase === 'turn') { job.turnedAt = state.minute; markServiceAction(state,order,true); return ''; }
   if (progress.phase !== 'ready') return progress.phase === 'burnt' ? 'この材料は廃棄しよう。' : '取り出せるタイミングを待ってね。';
-  const busy=state.directorShift.orders.filter(o=>o.kitchen?.phase==='finish').length;
-  if(busy>=kitchenCapacity(item).prep)return '盛り付け台が満杯。先に一皿仕上げよう';
+  const block=kitchenBlock(state,item,order);
+  if(block)return '盛り付け台が満杯。先に'+block.priority+'・'+block.timer;
   markServiceAction(state,order,true);
   job.collectedAt = state.minute;
   job.phase = 'finish';
   return '';
 }
 
-export function plateKitchenDish(state, item, order, choice) {
+export function plateKitchenDish(state, item, order, choice, direct=false) {
   if (!activeTicket(state, item, order)) return '有効な厨房の注文を選んでね。';
   const progress = kitchenProgress(state, order);
   if (progress.phase !== 'finishing') return '取り出した料理を選んでね。';
   const job = order.kitchen;
-  if(order.kitchen.finishStep+1===KITCHEN_RECIPES[order.recipeId].steps.length &&
-      readyDishes(state.directorShift).length>=kitchenCapacity(item).stock)return '提供台が満杯。先に完成皿をタップしよう';
-  markServiceAction(state,order,choice===progress.finish);
-  if (choice !== progress.finish) {
+  const occupied=readyDishes(state.directorShift).length+(order.makeAhead?0:state.directorShift.prep?.length??0);
+  if(!direct && job.finishStep+1===KITCHEN_RECIPES[order.recipeId].steps.length &&
+      occupied>=kitchenCapacity(item).stock)return '提供台が満杯。先に完成皿をタップしよう';
+  const correct=progress.freeChoice?progress.choices.includes(choice):choice===progress.finish;
+  markServiceAction(state,order,correct);
+  if (!correct) {
     job.mistakes = Math.min(3, job.mistakes + 1);
     resetKitchenCombo(item);
     return '注文と違う仕上げだよ。伝票をもう一度見てね。';
   }
+  if(progress.freeChoice)order.request=choice;
   job.finishStep++;
   if (job.finishStep === KITCHEN_RECIPES[order.recipeId].steps.length) {
     job.phase = 'stock';
@@ -262,16 +295,21 @@ export function validKitchenOrder(order, minute, shiftStart=order.startedAt) {
 }
 
 // A hint is a projection of the live ticket, never another saved progress flag.
-export function kitchenGuide(state,item,o){
+export function kitchenGuide(state,item,o,block=kitchenBlock(state,item,o)){
   const p=kitchenProgress(state,o), r=KITCHEN_RECIPES[o.recipeId];
   const guide=(action,value,text)=>({action,value,text});
-  const orders=state.directorShift.orders,capacity=kitchenCapacity(item);
-  const prepping=orders.filter(t=>t.kitchen?.phase==='finish');
+  const orders=kitchenJobs(state.directorShift),capacity=kitchenCapacity(item);
   const stock=readyDishes(state.directorShift);
   const clear=()=>{
-    const first=stock.find(d=>orders.some(t=>sameDish(d,t)));
+    const first=stock.find(d=>orders.some(t=>!t.makeAhead&&sameDish(d,t)));
     return first?guide('stock',plateKey(first),'提供台が満杯。完成皿をタップして渡そう'):guide('','','注文待ちの皿が満杯。設定から片付けられるよ');
   };
+  if(block && p.phase!=='turn' && p.phase!=='burnt'){
+    if(block.stockFull)return clear();
+    const step=kitchenProgress(state,block.first);
+    const text='先に'+block.priority+(step.freeChoice?'の仕上げを選択':'の「'+choiceName(step.finish)+'」')+'・'+block.timer;
+    return {...guide('plate',step.finish,text),order:block.first.id};
+  }
   switch(p.phase){
     case 'waiting':{
       const space=kitchenSpace(item,orders,r.station);
@@ -290,15 +328,10 @@ export function kitchenGuide(state,item,o){
       return guide('','',free?'番号のついた食材で同時に調理できるよ':'器具に「今」と出たらタップ');
     }
     case 'ready':
-      if(prepping.length>=capacity.prep){
-        const next=prepping[0], step=kitchenProgress(state,next);
-        if(stock.length>=capacity.stock)return clear();
-        return {...guide('plate',step.finish,'盛り付け台が満杯。先に「'+choiceName(step.finish)+'」'),order:next.id};
-      }
-      // falls through
-    case 'turn':return guide('work',r.station,(orders.indexOf(o)+1)+'番の'+r.stationName+'をタップして'+p.label);
+    case 'turn':return guide('work',r.station,(o.makeAhead?'作り置きの':kitchenNumber(orders,o)+'番の')+r.stationName+'をタップして'+p.label);
     case 'finishing':
-      if(stock.length>=capacity.stock)return clear();
+      if(o.makeAhead&&stock.length>=capacity.stock)return clear();
+      if(p.freeChoice)return guide('plate',p.finish,'仕上げを選んで作り置き');
       return guide('plate',p.finish,o.kitchen.finishStep+1===r.steps.length
         ?'「'+choiceName(p.finish)+'」で仕上げて自動お届け':'中央で「'+choiceName(p.finish)+'」');
     case 'stock':return guide('stock',plateKey(o),'右の保管皿をタップしてお届け');

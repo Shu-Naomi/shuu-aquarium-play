@@ -3,7 +3,9 @@ import { jointGroup } from './joint-tanks.js';
 import { staffAssignments } from './staff-assignments.js';
 import { growthDemandFactors } from './venue-growth.js';
 import { publicityFactor, publicityInterval } from './publicity.js';
-import { MAX_VISITORS } from './modes.js';
+import { SPECIES } from './species-catalog.js';
+import { CARE_BALANCE } from './care-balance.js';
+import { MAX_VISITORS, isCreator } from './modes.js';
 
 // Provisional capacity and arrival rules. Durations are simulated minutes per arrival attempt.
 export const ARRIVAL_BALANCE = Object.freeze({
@@ -35,6 +37,35 @@ function arrivalLayout(state) {
   return layout;
 }
 
+// Count species, not heads or individual segments of a joined tank.
+// A change to stock or animal care takes effect without invalidating the map.
+export function exhibitDraw(state) {
+  const neutral = {variety:0, feature:null, featureId:null, exhibitFactor:1};
+  if (isCreator(state)) return neutral;
+  const {groups} = arrivalLayout(state);
+  const visible = new Set();
+  for (const group of groups) {
+    if (group.some(part => part.quality < CARE_BALANCE.quality[0])) continue;
+    for (const part of group) if (part.fish.length) visible.add(part.id);
+  }
+  if (!visible.size) return neutral;
+  const seen = new Set();
+  let feature = null, featureId = null;
+  for (const animal of state.animals ?? []) {
+    if (!visible.has(animal.locationId) || animal.health < CARE_BALANCE.health[0] || animal.stress >= CARE_BALANCE.stress[0]) continue;
+    const species = SPECIES[animal.species];
+    if (!species) continue;
+    seen.add(species.id);
+    if (species.rarity >= 3 && (!feature || species.rarity > feature.rarity)) {
+      feature = species;
+      featureId = animal.locationId;
+    }
+  }
+  const variety = seen.size;
+  const bonus = Math.min(4,Math.max(0,variety-1))*3 + (feature ? 10 : 0);
+  return {variety, feature:feature?.name ?? null, featureId, exhibitFactor:(100+bonus)/100};
+}
+
 export function arrivalConditions(state) {
   const {groups, counters} = arrivalLayout(state);
   // Fish transfers and roster edits can change capacity without moving any walls.
@@ -53,10 +84,11 @@ export function arrivalConditions(state) {
   const growthFactor = Math.min(b.maxGrowth, Math.max(b.minGrowth, rankFactor * popularityFactor * awarenessFactor));
   const facilities = 1 + b.extraExhibitBonus * Math.min(b.maxExtraExhibits, Math.max(0, stockedExhibits - 1))
     + b.extraDeskBonus * Math.min(b.maxExtraDesks, Math.max(0, staffedDesks - 1));
-  const interval = Math.round(10 * b.baseInterval / (facilities * growthFactor)) / 10;
+  const draw = exhibitDraw(state);
+  const interval = Math.round(10 * b.baseInterval / (facilities * growthFactor * draw.exhibitFactor)) / 10;
   const regularInterval = Math.max(b.minInterval, Math.min(b.maxInterval, interval));
   const campaignFactor = publicityFactor(state);
   const arrivalInterval = publicityInterval(regularInterval,campaignFactor);
-  return {stockedExhibits, staffedDesks, capacity, arrivalInterval, regularInterval, campaignFactor, queueCapacity:b.baseQueue + b.queuePerDesk * staffedDesks,
+  return {...draw, stockedExhibits, staffedDesks, capacity, arrivalInterval, regularInterval, campaignFactor, queueCapacity:b.baseQueue + b.queuePerDesk * staffedDesks,
     rankFactor, popularityFactor, awarenessFactor, growthFactor};
 }

@@ -1,7 +1,8 @@
 import { foodTile, grillIndex, pantryFood, garnishFood } from './kitchen-food.js';
-import { choiceName, ingredientOrder, availableRecipes, kitchenSpace, kitchenCapacity, sameDish, readyDishes, plateKey, kitchenRequest, KITCHEN_RECIPES, kitchenProgress } from './kitchen.js';
+import { kitchenBlock, kitchenNumber, choiceName, ingredientOrder, availableRecipes, kitchenSpace, kitchenCapacity, sameDish, readyDishes, plateKey, kitchenRequest, KITCHEN_RECIPES, kitchenProgress } from './kitchen.js';
 import { drawPlate } from './kitchen-plates.js';
 import { drawKitchenIcon } from './kitchen-art.js';
+import { makeAheadProblem } from './director-service.js';
 
 // Rectangles and all pixels share the bitmap's logical coordinates. UI hit targets scale with the drawing.
 export const KITCHEN_SIZE = Object.freeze({width:520, height:172});
@@ -120,12 +121,12 @@ function strip(g,x,y,w,h,colors){
     rect(g,x,y+start,w,Math.floor((i+1)*h/colors.length)-start,colors[i]);
   }
 }
-function nameplate(g,x,w,label,n){
+function nameplate(g,x,w,label,count){
   bevel(g,x,1,w,15,'#122b47','#f4cb81','#0b182b');
   strip(g,x+2,3,w-4,11,['#426582','#305372','#213f61','#1c3650']);
   for(const u of [x+4,x+w-6]){rect(g,u,7,2,2,P.brass);rect(g,u,7,1,1,P.white);}
-  letters(g,label,x+w/2,9,'#ffefc4',10);
-  if(n)for(let k=-5;k<=5;k++)rect(g,x+w-Math.abs(k)-1,8+k,4,1,k<0?'#ffe693':'#e6892c');
+  letters(g,label,x+w/2-12,9,'#ffefc4',10);
+  letters(g,count,x+w/2+18,9,'#fff6db',11);
 }
 function plate(g,x,y,w){
   const r=Math.round(w/2),h=Math.round(w*.16);
@@ -144,14 +145,17 @@ function badge(g,x,y,number,active=true){
   oval(g,x,y,7,7,active?'#843d22':'#104453');
   letters(g,String(number),x,y+.5,P.white,10);
 }
+const ticketLabel=(orders,o)=>o.makeAhead?'作り置き':kitchenNumber(orders,o)+'番';
 function pantry(g,d,hits){
   const span=d.spots.pantry.w;
+  const live=d.state.directorShift?.type==='restaurant';
   timber(g,0,125,span,47);
   rect(g,0,125,span,2,'#ffcd79');
   availableRecipes(d.item).forEach((r,i)=>{
     const {x,y,w,h}=tray(d.item,i,span),cx=x+w/2;
     const ticket=ingredientOrder(d.orders,r.id,d.selectedOrder?.id);
     const open=ticket&&!kitchenSpace(d.item,d.orders,r.station);
+    const problem=ticket?'':live?makeAheadProblem(d.state,d.item,r.id):'注文なし';
     const wide=w>=100,dx=wide?x+Math.floor(w*.28):cx;
     bevel(g,x,y,w-1,h,'#905837','#efbd74','#492732');
     bevel(g,x+2,y+2,w-5,h-4,'#b6a483','#54332f','#f4dca9');
@@ -167,11 +171,13 @@ function pantry(g,d,hits){
     bevel(g,left,top,bw,bh,open?'#fff0b9':'#452939',open?'#fffceb':'#dfac75','#35212a');
     letters(g,r.shelfName,left+bw/2,top+bh/2+.5,open?'#512d20':'#fff4d5',wide?11:10);
     if(open){
-      badge(g,x+11,y+10,d.orders.indexOf(ticket)+1,ticket===d.selectedOrder);
+      badge(g,x+11,y+10,kitchenNumber(d.orders,ticket),ticket===d.selectedOrder);
       corner(g,x+1,y+1,w-3,h-2,'#fff2a0');
+    }else if(!ticket&&!problem){
+      badge(g,x+11,y+10,'作',false);
     }
-    hits.push({action:'ingredient',value:r.id,order:ticket?.id,x,y,w:w-1,h,disabled:!ticket,
-      label:r.ingredient+'・'+r.name+(ticket?'を調理開始（'+(d.orders.indexOf(ticket)+1)+'番）':'・注文なし')});
+    hits.push({action:'ingredient',value:r.id,order:ticket?.id??'',x,y,w:w-1,h,disabled:!ticket&&!live,
+      label:r.ingredient+'・'+r.name+(ticket?'を調理開始（'+ticketLabel(d.orders,ticket)+'）':problem?'・'+problem:'を作り置き')});
   });
 }
 
@@ -392,6 +398,7 @@ function stationWork(g,id,d,t,hits){
   const cw=(w-6)/count,ch=h-4;
   for(let i=0;i<count;i++){
     const o=placed[i],p=o&&d.phaseFor(o),left=x+3+i*cw,top=y+2;
+    const blocked=p?.phase==='ready'&&d.block;
     const cx=Math.round(left+cw/2),cy=top+22,size=Math.min(cw-3,hot?potSize(id):80);
     g.save();g.beginPath();g.rect(left,top,cw,ch);g.clip();
     const launching=o&&d.launches?.has(o.id);
@@ -406,10 +413,11 @@ function stationWork(g,id,d,t,hits){
       if(!launching && id!=='drink')vesselFood(g,o,p,0,id==='grill'?-2:0,size,t);
       g.restore();
       if(f<1 && pot){g.save();g.translate(cx+9*Math.cos(f*7),cy);g.rotate(.55);rect(g,-2,-24,4,25,'#cc8d47');oval(g,0,0,4,2,P.brass);g.restore();}
-      hits.push({action:'work',value:id,order:o.id,label:(d.orders.indexOf(o)+1)+'番・'+o.name+'・'+p.label,x:left,y:top,w:cw,h:ch});
+      hits.push({action:'work',value:id,order:o.id,label:ticketLabel(d.orders,o)+'・'+o.name+'・'+
+        (blocked?'先に'+blocked.priority+'・あと'+Math.ceil(p.remaining)+'分':p.label),x:left,y:top,w:cw,h:ch});
     }
     const action=p&&['turn','ready'].includes(p.phase), danger=action&&p.remaining<=4, burnt=p?.phase==='burnt';
-    const ready=p?.phase==='ready';
+    const ready=p?.phase==='ready'&&!blocked;
     const color=burnt?'#8e7c78':danger?'#ff5434':ready?'#ffe374':action?'#ffb53d':'#71e3b1';
     if(ready && t%12<7){
       const u=cx+Math.round(size*.25),v=cy-11-(t%12>>1);
@@ -426,20 +434,20 @@ function stationWork(g,id,d,t,hits){
     if(burnt)text='廃棄';
     else if(p){
       const timer=Math.ceil(p.remaining)+'分';
-      text=action?'今'+verb:verb;
+      text=blocked?'先に'+blocked.priority:action?'今'+verb:verb;
       if(short){
         const tw=Math.min(23,cw-18);
         rect(g,left+cw-tw,top+4,tw,12,danger?'#9a251a':'#102033');
         letters(g,timer,left+cw-tw/2,top+10,'#fff1c0',Math.min(10,tw/2.25));
       }else{
-        text+=(action&&cw>96?'！ 残り':'  ')+timer;
+        text+=(blocked&&cw>96?'・あと':action&&cw>96?'！ 残り':'  ')+timer;
       }
     }
     const by=top+ch-15;
     bevel(g,left+1,by,cw-2,16,burnt?'#8b2823':danger?'#9a251a':ready?'#086353':action?'#87431c':'#11263b',action?color:'#5b7883',P.ink);
     letters(g,text,cx,by+(p?6.5:8),action||burnt?P.white:p?'#ffe4a0':'#d4e6ea',Math.min(10.5,(cw-3)/text.length));
     if(p){
-      badge(g,left+10,top+10,d.orders.indexOf(o)+1,o===d.selectedOrder);
+      badge(g,left+10,top+10,kitchenNumber(d.orders,o),o===d.selectedOrder);
       const recipe=KITCHEN_RECIPES[o.recipeId];
       const window=recipe.window+(p.phase==='turn'?Math.floor(recipe.minutes/2):0);
       const fill=Math.round((cw-6)*Math.min(1,action?p.remaining/window:p.progress));
@@ -458,14 +466,14 @@ function prepCounter(g,d,t,hits){
   const focus=prep.find(o=>o===d.selectedOrder)??prep[0];
   const {x,w,h}=d.spots.prep, cx=x+w/2;
   const active=focus||d.selectedOrder;
-  const n=active?d.orders.indexOf(active)+1:0;
   timber(g,x,0,w,h);
   bevel(g,x+3,2,w-6,h-4,'#64393a','#ffe3a1','#311d2c');
   const hue=focus?'#864227':'#104956';
   bevel(g,x+5,4,w-10,h-8,hue,focus?'#c97939':'#518d8d','#321d32');
   const caption=focus?'盛り付け台':active?'完成見本':'盛り付け台';
-  const label=n?n+'番　'+caption:caption;
-  letters(g,label,cx,13,'#fff1c4',11);
+  const step=focus&&d.phaseFor(focus);
+  const label=d.block?'先に'+d.block.priority:step?.freeChoice?'仕上げを選ぶ':active?ticketLabel(d.orders,active)+'　'+caption:caption;
+  letters(g,label,cx,13,'#fff1c4',Math.min(11,82/label.length));
   for(const sign of [-1,1]){
     const u=cx+sign*45;
     rect(g,u-2,12,5,1,'#e7b778');rect(g,u,10,1,5,'#ffdf9b');
@@ -503,7 +511,9 @@ function prepCounter(g,d,t,hits){
       }
     }else{
       plate(g,cx,70,width-8);
+      letters(g,'注文分は',cx,39,'#d2ede6',10);
       letters(g,'自動お届け',cx,71,'#5b423b',10);
+      letters(g,d.stock.length>=d.capacity.stock?'保管皿が満杯':'食材から作り置き',cx,103,'#ffedb1',11);
     }
     return;
   }
@@ -523,19 +533,19 @@ function prepCounter(g,d,t,hits){
     }
     if(prep.length>1){
       if(o===focus)corner(g,u,21,cell-1,55,'#fffbc0');
-      badge(g,u+10,32,d.orders.indexOf(o)+1,o===focus);
-      hits.push({action:'select',value:'prep',order:o.id,label:(d.orders.indexOf(o)+1)+'番・'+o.name+'を盛り付ける',x:u,y:21,w:cell-1,h:55});
+      badge(g,u+10,32,kitchenNumber(d.orders,o),o===focus);
+      hits.push({action:'select',value:'prep',order:o.id,label:ticketLabel(d.orders,o)+'・'+o.name+'を盛り付ける',x:u,y:21,w:cell-1,h:55});
     }
     d.anchors.set(o.id,[mid,cy]);
   }
-  d.phaseFor(focus).choices.forEach((choice,i)=>{
+  step.choices.forEach((choice,i)=>{
     const bw=(w-14)/2,u=x+6+i*(bw+2),y=78,mid=u+bw/2;
     bevel(g,u,y,bw,43,'#462b30','#ffdc91','#311e2b');
     strip(g,u+2,y+2,bw-4,25,['#704032','#995638','#ba7945','#d69055']);
     garnishFood(g,choice,mid,y+14,43,27);
     const label=choiceName(choice);
     letters(g,label,mid,y+35,P.white,Math.min(10,(bw-4)/label.length));
-    hits.push({action:'plate',value:choice,order:focus.id,x:u,y,w:bw,h:43,label:choice+'・'+focus.name});
+    hits.push({action:'plate',value:choice,order:focus.id,x:u,y,w:bw,h:43,label:choice+'・'+focus.name+(step.freeChoice?'を作り置き':'')});
   });
 }
 
@@ -559,34 +569,44 @@ function passAndStock(g,d,t,hits){
   const stock=d.stock;
   if(!stock.length)return;
   timber(g,432,17,88,154);
-  nameplate(g,432,88,'保管皿',false);
+  nameplate(g,432,88,'保管皿',stock.length+'/'+d.capacity.stock);
   const n=Math.max(2,stock.length),h=152/n;
   for(let i=0;i<n;i++){
     const o=stock[i],y=18+i*h,cy=y+h/2;
-    bevel(g,434,y,84,h-2,o?'#16634c':'#52352c',o?'#8bffb7':'#d39358','#2b2030');
-    strip(g,437,y+3,78,h-9,o?['#52c984','#26936b','#135549']:['#492e30','#6d4334','#955837']);
-    rect(g,438,y+3,76,2,o?'#fff7b4':'#c48652');
+    const match=o&&d.orders.find(a=>!a.makeAhead&&sameDish(a,o));
+    bevel(g,434,y,84,h-2,match?'#16634c':'#234059',match?'#8bffb7':'#789eaa','#2b2030');
+    strip(g,437,y+3,78,h-9,match?['#52c984','#26936b','#135549']:['#447391','#31617c','#164961']);
+    rect(g,438,y+3,76,2,match?'#fff7b4':'#779dab');
     if(o){
-      const match=d.orders.find(a=>sameDish(a,o));
       const key=plateKey(o);
       const age=d.effect?.type==='plate' && d.effect.orderId===o.id?d.now-d.effect.startedAt:1000;
-      const width=Math.min(79,(h-14)/.75);
+      // Four stacked dishes still need readable condiment labels. Move
+      // the picture beside the label when the shelf has three or more.
+      const compact=n>=3,px=compact?452:476,py=compact?cy-6:cy-12;
+      const width=compact?Math.min(33,(h-16)/.75):61;
       if(age<330){
         const u=age/330;
-        const start=d.effect.origin?.[1]??74,base=start+(cy-start)*u;
-        g.save();g.translate(227+249*u,base-17*Math.sin(Math.PI*u));
+        const [sx,sy]=d.effect.origin??[227,74],x=sx+(px-sx)*u,base=sy+(py-sy)*u;
+        g.save();g.translate(x,base-17*Math.sin(Math.PI*u));
         g.scale(1.7,1.7);preparedFood(g,{...o,kitchen:{finishStep:1}},0,0);g.restore();
-        garnishFood(g,kitchenRequest(o),227+249*u,base-27*(1-u)-16*Math.sin(Math.PI*u),32,22);
+        garnishFood(g,kitchenRequest(o),x,base-27*(1-u)-16*Math.sin(Math.PI*u),32,22);
       }else{
-        drawPlate(g,o,476,cy-5,width);
-        if(o.recipeId!=='deep-blue-soda'){g.save();g.globalAlpha=.58;wisp(g,477,cy-h*.28,t);g.restore();}
+        drawPlate(g,o,px,py,width);
+        if(!compact&&o.recipeId!=='deep-blue-soda'){g.save();g.globalAlpha=.58;wisp(g,px,py-9,t);g.restore();}
         const q=t%18;
-        if(q<5){rect(g,489,cy-14,1,6,P.white);rect(g,487,cy-12,5,1,P.white);}
+        if(!compact&&q<5){rect(g,489,py-8,1,6,P.white);rect(g,487,py-6,5,1,P.white);}
       }
-      const held=!match;
-      bevel(g,437,y+h-15,78,13,held?'#463349':'#07402d',held?'#d1af9a':'#abffba',P.ink);
-      letters(g,held?'注文待ち':'タップで提供',476,y+h-9,P.white,10);
-      hits.push({action:'stock',value:key,order:o.id,x:434,y,w:84,h:h-2,label:o.name+'・'+kitchenRequest(o)+(held?' 注文待ち':' タップで提供')});
+      const finish=choiceName(kitchenRequest(o)),fx=compact?491:476,fy=compact?py:y+h-22;
+      const fw=compact?47:78;
+      rect(g,fx-fw/2,fy-6,fw,13,'#103249');
+      letters(g,finish,fx,fy,'#ffedb1',Math.min(10.5,(fw-2)/finish.length));
+      bevel(g,437,y+h-15,78,13,match?'#07402d':'#21374b',match?'#abffba':'#789eaa',P.ink);
+      if(match){
+        rect(g,438,y+h-14,14,11,'#ffdf83');
+        letters(g,String(kitchenNumber(d.orders,match)),445,y+h-8,'#382119',10);
+      }
+      letters(g,match?'タップで提供':'注文待ち',match?483:476,y+h-8,match?P.white:'#b3d7e8',10);
+      hits.push({action:'stock',value:key,order:o.id,x:434,y,w:84,h:h-2,label:o.name+'・'+kitchenRequest(o)+(match?' '+ticketLabel(d.orders,match)+'にタップで提供':' 注文待ち')});
     }else{
       // A blue aquarium window is visible behind each empty shelf.
       strip(g,437,y+5,78,h-11,['#55bbc8','#3f9cba','#297f9b','#206787','#19486c']);
@@ -631,6 +651,7 @@ export function paintKitchenScene(g,layout){
   g.save();g.imageSmoothingEnabled=false;
   const hits=[],t=Math.floor((d.now??0)/95);
   rect(g,0,0,520,172,'#152338');
+  if(d.block===undefined)d.block=kitchenBlock(d.state,d.item,d.selectedOrder);
   d.stock=readyDishes(d.state.directorShift??{orders:d.orders});
   d.spots=d.stock.length?withShelf:wide;
   pantry(g,d,hits);
