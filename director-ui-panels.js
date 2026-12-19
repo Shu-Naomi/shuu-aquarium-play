@@ -1,8 +1,9 @@
 import { isCreator } from './modes.js';
-import { availableRecipes, kitchenMenu, kitchenCapacity, kitchenRequest, choiceName } from './kitchen.js';
+import { kitchenKind, availableRecipes, kitchenMenu, kitchenCapacity, kitchenRequest, choiceName } from './kitchen.js';
 import { menuIcon } from './kitchen-plates.js';
 import { upgradeCost } from './model.js';
 import { directorAudioSettings } from './director-audio.js';
+import { shopBasketName } from './commerce.js';
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 export const yen = n => '¥'+Math.round(n??0).toLocaleString('ja-JP');
@@ -18,36 +19,40 @@ const heading=(icon,title,body)=>`<div class="dw-modal-title"><span class="sprit
 
 function equipment(item){
   const c=kitchenCapacity(item);
-  return '鍋 '+c.pots+'・パン '+c.pans+'・共用コンロ '+c.burners+'口・フライヤー '+c.stations.fryer+'・ドリンク '+c.stations.drink+'・盛付 '+c.prep+'・提供 '+c.stock+'・食材 '+c.pantry;
+  return '鍋 '+c.pots+'・パン '+c.pans+'・共用コンロ '+c.burners+'口・フライヤー '+c.stations.fryer+'・ドリンク '+c.stations.drink+'・料理台 '+c.prep+'・料理保管 '+c.stock+'皿・ドリンク保管 '+c.drinkStock+'杯・食材 '+c.pantry;
 }
 
-export function settingsPanel(item,guide=true,held=[],hands=true,quick=true,game) {
+export function settingsPanel(item,guide=false,held=[],hands=true,quick=true,game) {
   const s=directorAudioSettings(),value=Math.round(s.volume*100);
   const sound=`<fieldset><legend>効果音</legend><div class="dw-sound">${button('sound',s.enabled?'音 ON':'音 OFF',{pressed:s.enabled})}<label>音量 <input type="range" min="0" max="100" step="5" data-duty-volume value="${value}"><output>${value}%</output></label>${button('preview','♪ 試聴',{disabled:!s.enabled||!value})}</div></fieldset>`;
   let kitchen='';
   if(item.type==='restaurant'){
     const enabled=kitchenMenu(item), rec=item.kitchenRecords??{};
     const cards=availableRecipes(item).map(r=>button('menu',`<img alt="" src="${menuIcon(r.id)}"><span>${esc(r.name)}<small>${enabled.includes(r.id)?'提供中':'休止中'} · 熟練 ${rec.mastery?.[r.id]??0}</small></span>`,{value:r.id,pressed:enabled.includes(r.id),kind:'dw-recipe'})).join('');
-    const discard=held.length?button('ask-clear','注文待ちの皿を片付ける（'+held.length+'皿）'):'';
+    const discard=['food','drink'].map(kind=>{
+      const n=held.filter(d=>kitchenKind(d)===kind).length;
+      return n?button('ask-clear',(kind==='drink'?'ドリンク '+n+'杯':'料理 '+n+'皿')+'を片付ける',{value:kind}):'';
+    }).join(' ');
     const next=availableRecipes({...item,level:item.level+1}).filter(r=>r.level===item.level+1).map(r=>r.name);
-    kitchen=`<fieldset><legend>厨房 Lv.${item.level} · 設定中は時間停止</legend>${button('guide','操作の光枠 '+(guide?'ON':'OFF'),{pressed:guide})} <span>${equipment(item)}</span> ${discard} ${item.level<5?button('upgrade','設備強化 '+(isCreator(game)?'無料':yen(upgradeCost(item,game))),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
+    kitchen=`<fieldset><legend>厨房 Lv.${item.level} · 設定中は時間停止</legend>${button('guide','操作ガイド '+(guide?'ON':'OFF'),{pressed:guide})} <span>${equipment(item)}</span> ${discard} ${item.level<5?button('upgrade','設備強化 '+(isCreator(game)?'無料':yen(upgradeCost(item,game))),{kind:'dw-accent'}):''} ${next.length?'<small>次に解禁　'+esc(next.join('・'))+'</small>':''}</fieldset><fieldset class="dw-menus"><legend>提供メニュー</legend><div>${cards}</div></fieldset>`;
   }
-  const checkout=item.type==='shop'?` ${button('quick','会計と同時にお渡し '+(quick?'ON':'OFF'),{pressed:quick})} <span>OFFなら、会計とお渡しを別々にタップ。上の注文票でお客さんを選べるよ。</span>`:'';
+  const checkout=item.type==='shop'?` ${button('quick','会計と同時にお渡し '+(quick?'ON':'OFF'),{pressed:quick})} <span>商品を1点ずつタップして、そろったらレジへ。上の注文票で切り替えても、トレイはお客さんごとに残るよ。OFFなら会計とお渡しは別々にタップ。</span>`:'';
   return heading('icon-facility','業務設定',`<div class="dw-settings-body">${kitchen?'':`<fieldset><legend>操作</legend>${button('hands','両手パネル '+(hands?'ON':'OFF'),{pressed:hands})} <span>左で選び、右で仕上げ。中央も直接タップできるよ。</span>${checkout}</fieldset>`}${sound}${kitchen}</div>`+actions(button('cancel','業務に戻る',{kind:'dw-accent'})));
 }
 
-export function confirmPanel(type,game,item,list,order) {
+export function confirmPanel(type,game,item,list,order,kind='all') {
   const trial=isCreator(game);
   let title,body,act,primary,disabled=false;
   if(type==='skip' && order){
     title=order.pair?'この1品を簡易処理する？':'この注文を簡易処理する？';
     const revenue=Math.round(order.price*.8);
-    body=`<p>${esc(order.name)} · 基準 ${yen(order.price)} × 0.80 ＝ <b>${yen(revenue)}</b>${trial?' · 模擬売上':order.cost?' · 原価 '+yen(order.cost):''}</p>`;
+    const name=item.type==='shop'?shopBasketName(order):order.name;
+    body=`<p>${esc(name)} · 基準 ${yen(order.price)} × 0.80 ＝ <b>${yen(revenue)}</b>${trial?' · 模擬売上':order.cost?' · 原価 '+yen(order.cost):''}</p>`;
     act='skip';primary='この注文を処理';disabled=game.speed===0 || game.minute<order.eligibleAt;
     if(disabled)body+='<p>'+ (game.speed===0?'再開してから処理しよう。':'受付処理中だよ。')+'</p>';
   }else if(type==='clear'){
-    const held=game.directorShift?.held??[];
-    title='注文待ちの料理を廃棄する？';
+    const held=(game.directorShift?.held??[]).filter(d=>kind==='all'||kitchenKind(d)===kind);
+    title=kind==='drink'?'注文待ちのドリンクを廃棄する？':'注文待ちの料理を廃棄する？';
     body='<p>'+held.map(d=>esc(d.name)+'（'+esc(choiceName(kitchenRequest(d)))+'）').join('・')+(trial?'': '　原価 '+yen(held.reduce((sum,d)=>sum+d.cost,0)))+'</p>';
     act='clear-held';primary='廃棄する';disabled=!held.length;
   }else if(type==='upgrade'){

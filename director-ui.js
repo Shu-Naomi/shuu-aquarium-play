@@ -2,11 +2,11 @@ import { isCreator } from './modes.js';
 import { mountHands, shopGoodNames } from './director-hands.js';
 import { drawPlate } from './kitchen-plates.js';
 import { foodPage, pantryFood } from './kitchen-food.js';
-import { commerceSettings, storageCapacity, shopShelf } from './commerce.js';
+import { commerceSettings, storageCapacity, shopShelf, shopItems, shopTray, shopRemaining } from './commerce.js';
 import { upgrade } from './model.js';
 import { nextReceptionWaveMinute, directorIdleForward } from './simulation.js';
 import { startDirectorShift, endDirectorShift, directorOrders, directorRestock, clearHeldPlates, kitchenRecipient, serveReadyDish, finishKitchenStep, settleDirectorOrder, wasteDirectorOrder, serviceDirectorOrder, directorSummary, directorOrderStage, receptionTarget, startMakeAhead } from './director-service.js';
-import { kitchenNumber, kitchenBlock, KITCHEN_RECIPES, ingredientOrder, kitchenSpace, kitchenMenu, setKitchenMenu, kitchenRequest, kitchenProgress, kitchenGuide, nextKitchenOrder, startKitchenDish, collectKitchenDish, kitchenJobs, kitchenCapacity, readyDishes, choiceName } from './kitchen.js';
+import { kitchenKind, setKitchenBun, kitchenNumber, kitchenBlock, KITCHEN_RECIPES, ingredientOrder, kitchenSpace, kitchenMenu, setKitchenMenu, kitchenRequest, kitchenProgress, kitchenGuide, nextKitchenOrder, startKitchenDish, collectKitchenDish, kitchenJobs, kitchenCapacity, readyDishes, choiceName } from './kitchen.js';
 import { paintDiningWindow, paintKitchenScene, KITCHEN_SIZE } from './kitchen-scene.js';
 import { drawCounterScene, SHOP_SIZE, souvenir } from './counter-scene.js';
 import { RECEPTION_SIZE, drawReceptionScene } from './reception-scene.js';
@@ -20,11 +20,11 @@ const titles={counter:'入館受付',shop:'ミュージアムショップ',resta
 const phases={waiting:'注文',heating:'調理中',turn:'返す',ready:'取り出す',finishing:'盛り付け',stock:'保管中',burnt:'廃棄'};
 const dishNames={'aquarium-curry':'カレー',hamburger:'バーガー',fries:'ポテト','deep-blue-soda':'ソーダ',hotdog:'ドッグ',ramen:'ラーメン','paw-pancake':'パンケーキ'};
 const shortPhase={waiting:'未',heating:'調理',turn:'返す',ready:'取る',finishing:'盛付',stock:'提供',burnt:'廃棄'};
-const shortAction={'台待ち':'台待','混ぜる':'混ぜ','止める':'止め'};
+const shortAction={'台待ち':'台待','混ぜる':'混ぜ','満タン':'満杯'};
 function dishLabel(o,name,block){
   if(block&&name==='ready')return '台待ち';
   if(name==='turn'&&o.recipeId==='aquarium-curry')return '混ぜる';
-  if(name==='ready'&&o.recipeId==='deep-blue-soda')return '止める';
+  if(name==='ready'&&kitchenKind(o)==='drink')return '満タン';
   return name==='waiting'?'未着手':name==='finishing'?'仕上げ':phases[name];
 }
 function pairLine(o){
@@ -68,7 +68,7 @@ export function receptionTapGuard(repeatDelay=360){
       else fingers.delete(e.pointerId);
     },
     cancel(e){if(e)fingers.delete(e.pointerId);else fingers.clear();},
-    accept(target,orderStep,e,wrongTicket){
+    accept(target,orderStep,e,wrongTicket,allowRepeat=false){
 
       // Keyboard and assistive technology activate the focused control directly.
       if(e.detail===0 && !e.pointerType)return true;
@@ -79,7 +79,7 @@ export function receptionTapGuard(repeatDelay=360){
       const safe=wrongTicket?Math.min(10,Math.min(rect.width,rect.height)*.2):0;
       if(!inside(start,rect,safe)||!inside(point,rect,safe)||Math.hypot(point.x-start.x,point.y-start.y)>16)return false;
       const time=e.timeStamp;
-      if(last && time-last.time<repeatDelay && Math.hypot(point.x-last.x,point.y-last.y)<15)return false;
+      if(!allowRepeat && last && time-last.time<repeatDelay && Math.hypot(point.x-last.x,point.y-last.y)<15)return false;
       last={...point,time};
       return true;
     }
@@ -112,7 +112,45 @@ export function syncWorkTargets(hits,buttons,regions,size,paused) {
   }
 }
 
-// The two-tap shop shortcut uses both normal service steps on one live
+function shopIcon(id){
+  const picture=document.createElement('canvas');
+  picture.width=48;picture.height=40;picture.setAttribute('aria-hidden','true');
+  souvenir(picture.getContext('2d'),0,0,id,2);
+  return picture;
+}
+const countGood=(goods,id)=>goods.filter(g=>g===id).length;
+function setupShopSlip(card,o){
+  const bubble=card.querySelector('.dw-bubble'),goods=shopItems(o);
+  card.dataset.good=o.recipeId;
+  if(goods.length===1){
+    bubble.prepend(shopIcon(o.recipeId));
+    return;
+  }
+  // One button per customer. Keep each requested SKU in the same row
+  // while the tray fills, even if another visitor is served in between.
+  bubble.classList.add('dw-basket');
+  bubble.querySelector('b').remove();
+  bubble.querySelector('.dw-request').remove();
+  for(const id of new Set(goods)){
+    const row=document.createElement('span');
+    row.className='dw-good';row.dataset.good=id;
+    row.append(shopIcon(id),shopGoodNames[id],document.createElement('strong'));
+    bubble.insertBefore(row,bubble.querySelector('small'));
+  }
+}
+function updateShopSlip(bubble,o,left){
+  const goods=shopItems(o),tray=shopTray(o),summary=[];
+  for(const row of bubble.querySelectorAll('.dw-good')){
+    const id=row.dataset.good,want=countGood(goods,id),have=countGood(tray,id);
+    row.dataset.filled=String(have===want);
+    setText(row.querySelector('strong'),have+'/'+want);
+    summary.push(shopGoodNames[id]+want+'点のうち'+have+'点');
+  }
+  setText(bubble.querySelector('[data-phase]'),o.stage==='pick'?yen(o.price):stepNames[o.stage]);
+  bubble.setAttribute('aria-label','お客さん'+o.visitorId+'を選ぶ。トレイ '+summary.join('、')+'。'+yen(o.price)+'、'+stepNames[o.stage]+'、残り'+left+'分');
+}
+
+// One register tap uses both normal service steps on one live
 // ticket. Only the handoff settles the sale, preserving stock and grades.
 export function checkoutShopOrder(state,order,value){
   const shift=state.directorShift;
@@ -172,10 +210,10 @@ export function mountDirector(host,game,item,api) {
   let destroyed=false,currentId='',lastRefresh=-Infinity,sceneTime=0,lastSceneTime=performance.now();
   let modal=null,lastSummary=null,unavailable='',notice='',noticeUntil=0,animation=null,feedbackUntil=0;
   const guideKey='shuu-aquarium-game:kitchen-highlight';
-  let showGuide=true;
-  try { showGuide=localStorage.getItem(guideKey)!=='off'; } catch {}
+  let showGuide=false;
+  try { showGuide=localStorage.getItem(guideKey)==='on'; } catch {}
   let previousOrders=null,lastResultId='',exitFollowup=null,started=false;
-  const anchors=new Map(),launches=new Map(),slotByJob=new WeakMap();
+  const anchors=new Map(),launches=new Map(),slotByJob=new WeakMap(),shelfSlots=new WeakMap();
   const cardsByOrder=new Map(), lineMoves=new Map(), hotSpots=new Map();
   const receptionEffects=[],tapGuard=kitchen?null:receptionTapGuard(shop?125:360);
   const quickKey='shuu-aquarium-game:shop-auto-hand';
@@ -279,7 +317,7 @@ export function mountDirector(host,game,item,api) {
     animate(result.mode==='waste'?'wrong':'hand',order,order?.recipeId,person,result.mode!=='waste');
   }
   function progress(o){return kitchen?phase(o).phase:stage(o);}
-  function updateQueue(list,block,jobs) {
+  function updateQueue(list,jobs) {
     const states=new Map(jobs.map(o=>[o.id,progress(o)]));
     if(previousOrders && game.speed>0){
       if(list.some(o=>!previousOrders.has(o.id)))playDirectorCue('arrival');
@@ -319,13 +357,7 @@ export function mountDirector(host,game,item,api) {
               bubble.insertAdjacentHTML('afterbegin','<span class="dw-sample"><canvas width="96" height="72" aria-hidden="true"></canvas></span>');
             }
           }
-          if(shop){
-            card.dataset.good=o.recipeId;
-            const picture=document.createElement('canvas');
-            picture.width=48;picture.height=40;picture.setAttribute('aria-hidden','true');
-            souvenir(picture.getContext('2d'),0,0,o.recipeId,2);
-            card.querySelector('.dw-bubble').prepend(picture);
-          }
+          if(shop)setupShopSlip(card,o);
           cardsByOrder.set(o.id,card);
         }
         // Retain each guest's actual button when someone else joins or leaves.
@@ -367,17 +399,20 @@ export function mountDirector(host,game,item,api) {
       card.dataset.current=String(!!selected);card.dataset.phase=name;
       if(o.side){
         bubble.querySelectorAll('.dw-line').forEach((line,i)=>{
-          const d=parts[i],step=states.get(d.id),label=dishLabel(d,step,block);
+          const d=parts[i],step=states.get(d.id),label=dishLabel(d,step,step==='ready'&&kitchenBlock(game,item,d));
           line.setAttribute('aria-pressed',String(d===selected));
           line.setAttribute('aria-label',card.dataset.place+'番・'+d.name+'・'+kitchenRequest(d)+'・'+label);
           line.dataset.step=step;
           setText(line.querySelector('strong'),shortAction[label]??shortPhase[step]);
         });
+      }else if(shop && bubble.classList.contains('dw-basket')){
+        bubble.setAttribute('aria-pressed',String(!!selected));
+        updateShopSlip(bubble,o,left);
       }else{
         bubble.setAttribute('aria-pressed',String(!!selected));
         const guestLabel=(o===nextGuest?'次は ':'')+'お客 '+o.visitorId;
         setText(card.querySelector('.dw-request'),kitchen?kitchenRequest(o):shop?yen(o.price):guestLabel);
-        setText(card.querySelector('[data-phase]'),kitchen?dishLabel(o,name,block):stepNames[name]??'注文');
+        setText(card.querySelector('[data-phase]'),kitchen?dishLabel(o,name,name==='ready'&&kitchenBlock(game,item,o)):stepNames[name]??'注文');
       }
       setText(card.querySelector('[data-time]'),(o.pair&&!o.side?'残り1品 · ':kitchen?'期限 ':'残り')+left+'分');
       const urgent=kitchen&&parts.some(d=>['ready','turn'].includes(states.get(d.id))&&phase(d).remaining<=4);
@@ -398,7 +433,7 @@ export function mountDirector(host,game,item,api) {
     for(const [id,startedAt] of launches)if(sceneTime-startedAt>260)launches.delete(id);
     anchors.clear();
     const layout={anchors,state:game,game,item,facility:item,type:kind,orders:list,selectedOrder:order,selectedOrderId:order?.id,
-      launches,slotByJob,quick,phaseFor:phase,block,
+      launches,slotByJob,shelfSlots,showGuide,quick,phaseFor:phase,
       records:item.kitchenRecords??{},effect:animation&&{...animation,type:({station:'start',work:'collect',hand:'serve'})[animation.action]??animation.action},now:sceneTime,lineMoves,receptionEffects,step:order&&!kitchen?stage(order):null,animation,receipt:game.directorShift?.lastResult};
     const regions=kitchen?paintKitchenScene(g,layout):reception?drawReceptionScene(g,layout):drawCounterScene(g,layout);
     syncWorkTargets(hits,hotSpots,regions??[],size,game.speed===0||!owned());
@@ -412,14 +447,17 @@ export function mountDirector(host,game,item,api) {
   }
   function hint(o,guide) {
     if(game.speed===0)return '一時停止中。▶再開でお客さんと調理の時計が動くよ。';
-    if(!o && kitchen && game.directorShift?.held?.length){
-      const n=game.directorShift.held.length,limit=kitchenCapacity(item).stock;
-      return '作り置き '+n+'/'+limit+'皿 ｜ '+(n>=limit?'同じ注文が来たら皿をタップ':'食材をタップで追加できるよ');
+    if(kitchen && game.directorShift && (!showGuide || (!o && game.directorShift.held?.length))){
+      const shift=game.directorShift,c=kitchenCapacity(item);
+      return '料理 '+readyDishes(shift,'food').length+'/'+c.stock+'皿　ドリンク '+readyDishes(shift,'drink').length+'/'+c.drinkStock+'杯';
     }
     if(shop){
       if(!o)return shopShelf(item).some(g=>!g.stock)?'「'+(hands?'全品補充':'補充')+'」で棚をいっぱいにしよう':'左の棚から注文の品を選んで、レジでお会計';
-      const name=shopGoodNames[o.recipeId];
-      if(stage(o)==='pick')return (hands?'左から':'棚から')+'「'+name+'」を選ぼう';
+      if(stage(o)==='pick'){
+        const pending=shopRemaining(o);
+        if(shopItems(o).length>1)return 'あと '+[...new Set(pending)].map(id=>shopGoodNames[id]+'×'+countGood(pending,id)).join('・');
+        return (hands?'左から':'棚から')+'「'+shopGoodNames[o.recipeId]+'」を選ぼう';
+      }
       if(stage(o)==='scan')return (hands?'右のボタン':'レジ')+'をタップして'+(quick?'会計・お渡し':'お会計');
       return hands?'右の「お渡し」をタップ':'選んだお客さんに渡そう';
     }
@@ -450,7 +488,7 @@ export function mountDirector(host,game,item,api) {
     if(active && result && result.orderId!==lastResultId){lastResultId=result.orderId;receipt(result,null,null);}
     const block=kitchen&&active?kitchenBlock(game,item,o):null;
     const guests=kitchen?game.directorShift?.orders??[]:list;
-    updateQueue(guests,block,list);
+    updateQueue(guests,list);
     setText(metrics.combo,summary.combo??0);setText(metrics.bestCombo,summary.bestCombo??0);setText(metrics.revenue,yen(summary.revenue));
     setText(metrics.lastRate,result?rate(result.multiplier):'—');
     setText(metrics.multiplier,o||kitchen?(Number.isFinite(summary.projectedMultiplier)?rate(summary.projectedMultiplier):'—'):rate(summary.multiplier??1));
@@ -487,7 +525,7 @@ export function mountDirector(host,game,item,api) {
       if(modal?.type==='result')markup=scorePanel(lastSummary??{},kind,game);
       else if(modal?.type==='settings')markup=settingsPanel(item,showGuide,game.directorShift?.held,hands,quick,game);
       else if(progress)markup='';
-      else if(modal)markup=confirmPanel(modal.type,game,item,list,list.find(x=>x.id===modal.order));
+      else if(modal)markup=confirmPanel(modal.type,game,item,list,list.find(x=>x.id===modal.order),modal.kind);
       else markup='<h3>業務を開始できないよ</h3><p>'+esc(unavailable)+'</p>'+button('close-result','館内に戻る');
       if(!dialog.querySelector('[data-duty-volume]:active'))replaceControls(dialog,markup);
     }else overlay.hidden=true;
@@ -500,8 +538,8 @@ export function mountDirector(host,game,item,api) {
     // Shelf help is explicit, temporary and tied to one guest. It never picks
     // a product, updates the score or transfers to the next order.
     if(shopHint && (o!==shopHint.order||stage(o)!=='pick'||sceneTime>=shopHint.until))shopHint=null;
-    const guide=!o||!active||modal?null:kitchen?kitchenGuide(game,item,o,block):
-      {action:stage(o)==='hand'?'hand':stage(o)==='scan'?'scan':shopHint?'pick':'',value:stage(o)==='hand'?o.visitorId:o.recipeId};
+    const guide=!o||!active||modal||(kitchen&&!showGuide)?null:kitchen?kitchenGuide(game,item,o,block):
+      {action:stage(o)==='hand'?'hand':stage(o)==='scan'?'scan':shopHint?'pick':'',value:stage(o)==='hand'?o.visitorId:shopHint?shopRemaining(o)[0]:o.recipeId};
     shell.dataset.hands=hands?'on':'off';
     if(active && !modal){
       paint(list,o,now,guide,block);
@@ -536,10 +574,10 @@ export function mountDirector(host,game,item,api) {
       }
     }
     else if(resultOfAction?.stored){
-      const n=readyDishes(shift).length;
+      const kind=kitchenKind(o),n=readyDishes(shift,kind).length,c=kitchenCapacity(item);
       animate(action,o,value,null);
       currentId=activeOrder(kitchenJobs(shift))?.id??'';
-      message('作り置き '+n+'/'+kitchenCapacity(item).stock+'皿 ｜ '+dishNames[o.recipeId]+'・'+choiceName(kitchenRequest(o)),1.5);
+      message('作り置き '+n+'/'+(kind==='drink'?c.drinkStock+'杯':c.stock+'皿')+' ｜ '+dishNames[o.recipeId]+'・'+choiceName(kitchenRequest(o)),1.5);
     }
     else animate(action,resultOfAction?.order??o,value,person);
     if(animation)animation.queueIndex=queueIndex;
@@ -663,14 +701,15 @@ export function mountDirector(host,game,item,api) {
     const r=KITCHEN_RECIPES[o.recipeId],p=phase(o);
     switch(action){
       case 'station':
-        if(!o.kitchen)message('下の「'+r.shelfName+'」をタップ',1);
+        if(showGuide&&!o.kitchen)message('下の「'+r.shelfName+'」をタップ',1);
         break;
       case 'work':{
-        const block=p.phase==='ready'&&kitchenBlock(game,item,activeOrder(list));
+        const block=p.phase==='ready'&&kitchenBlock(game,item,o);
         if(block){
           // Retain the current prep choice. A blocked tap must not flash
           // an error over the plate or break the player's combo.
-          activate(block.first.id);noticeUntil=0;
+          if(block.first && showGuide)activate(block.first.id);
+          message(!block.first?'バンズをタップで戻せるよ':kitchenKind(o)==='drink'?'グラスの仕上げ台は満杯':'料理の仕上げ台は満杯',1);
           break;
         }
         activate(o.id);
@@ -694,7 +733,7 @@ export function mountDirector(host,game,item,api) {
   }
   function repeatedKey(e){
     if(kitchen){
-      if(e.repeat && e.target.closest('[data-duty="ingredient"],[data-duty="stock"],[data-duty="plate"]'))e.preventDefault();
+      if(e.repeat && e.target.closest('[data-duty="bun"],[data-duty="return-bun"],[data-duty="ingredient"],[data-duty="stock"],[data-duty="plate"]'))e.preventDefault();
       return;
     }
     if(e.repeat && (e.key==='Enter'||e.key===' ') && guarded.has(e.target.closest('[data-duty]')?.dataset.duty))e.preventDefault();
@@ -708,7 +747,12 @@ export function mountDirector(host,game,item,api) {
     if(b.closest('.dw-pad') && (!owned()||game.speed===0||modal))return;
     if(tapGuard && guarded.has(action)){
       if(!o || !owned() || game.speed===0 || modal)return;
-      if(!tapGuard.accept(b,binding(),e,(action==='issue'||action==='pick') && v!==o.recipeId))return;
+      const picking=shop&&action==='pick';
+      const wrong=picking?!shopRemaining(o).includes(v):action==='issue'&&v!==o.recipeId;
+      // Two postcards require two real presses. A completed line and a
+      // replacement ticket still keep the protection against a stray double tap.
+      const repeat=picking&&!wrong&&shopTray(o).includes(v);
+      if(!tapGuard.accept(b,binding(),e,wrong,repeat))return;
     }
     if(kitchen && action==='ingredient' && !b.closest('.dw-pad') && performance.now()<ignoreClickUntil){
       ignoreClickUntil=0;return;
@@ -722,6 +766,13 @@ export function mountDirector(host,game,item,api) {
       if(!ticket&&lastIngredientTap?.id===v&&now-lastIngredientTap.at<250)return;
       lastIngredientTap={id:v,at:now};
       cook(ticket,v);
+      update(true);return;
+    }
+    if(kitchen && (action==='bun'||action==='return-bun')){
+      if(!owned()||modal||game.speed===0||!b.isConnected)return;
+      const error=setKitchenBun(game,item,Number(v),action==='bun');
+      if(error)message(error,1);
+      else {primeDirectorAudio();playDirectorCue('take');api.changed();noticeUntil=0;}
       update(true);return;
     }
     if(kitchen && action==='plate'){
@@ -746,7 +797,7 @@ export function mountDirector(host,game,item,api) {
         activate(id);noticeUntil=0;
         if(shop && b.closest('.dw-right') && stage(o)==='pick'){
           shopHint={order:o,until:sceneTime+1600};
-          message('光っている「'+shopGoodNames[o.recipeId]+'」をタップ',1.6);
+          message('光っている「'+shopGoodNames[shopRemaining(o)[0]]+'」をタップ',1.6);
         }
         break;
       case 'guest':{
@@ -783,9 +834,9 @@ export function mountDirector(host,game,item,api) {
       case 'ask-skip':modal={type:'skip',order:id};break;
       case 'skip':perform('skip',o,'',()=>settleDirectorOrder(game,id,'skip'),'register');modal=null;break;
       case 'restock':if(perform('restock',null,'',()=>directorRestock(game),'correct'))message(kitchen?'食材を補充したよ。':'商品を棚に補充したよ。');break;
-      case 'ask-clear':modal={type:'clear'};break;
+      case 'ask-clear':modal={type:'clear',kind:v};break;
       case 'clear-held':
-        clearHeldPlates(game);api.changed();modal={type:'settings'};break;
+        clearHeldPlates(game,modal.kind);api.changed();modal={type:'settings'};break;
       case 'upgrade':modal={type:'upgrade'};break;
       case 'buy-upgrade':{
         const error=upgrade(game,item.id);if(!error){api.changed();playDirectorCue('correct');}

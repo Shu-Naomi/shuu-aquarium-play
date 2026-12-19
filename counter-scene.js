@@ -1,7 +1,7 @@
 // The gift shop and the admissions hall share their furniture and people.
 import { R, polygon, frame, fish, label } from './venue-pixels.js';
 import { drawReceptionGuest, receptionGuestHeight } from './reception-guests.js';
-import { shopShelf } from './commerce.js';
+import { shopShelf, shopItems, shopTray } from './commerce.js';
 
 const navy='#243c4a', brass='#bb955e', gold='#eed69a', ivory='#f4ead0';
 const R2=(g,x,y,w,h,hi,lo)=>{R(g,x,y,w,h,lo);R(g,x,y,w,1,hi);R(g,x,y,1,h,hi);};
@@ -375,11 +375,18 @@ function actors(g,layout,active,step,hits,a){
     const cycle=walking?290:1800;
     drawReceptionGuest(g,v,x,y,{mood,pose,phase:((now+v.id*97)%cycle)/cycle});
     if(selected){
-      const cx=x-20,cy=y-h-43;
-      frame(g,cx,cy,40,35,navy,'#ffe794','#fff2c6',2);
+      const goods=shopItems(o),kinds=[...new Set(goods)],width=kinds.length>1?56:40;
+      const cx=Math.min(SHOP_SIZE.width-width,x-width/2),cy=y-h-43;
+      frame(g,cx,cy,width,35,navy,'#ffe794','#fff2c6',2);
       R(g,x-4,cy+34,9,3,navy);R(g,x-2,cy+37,5,2,navy);
       R(g,x-3,cy+32,7,3,'#fff2c6');R(g,x-1,cy+35,3,2,'#fff2c6');
-      souvenir(g,cx+2,cy+2,o.recipeId,1.5);
+      if(goods.length===1)souvenir(g,cx+2,cy+2,o.recipeId,1.5);
+      else kinds.forEach((id,i)=>{
+        const mid=cx+(i+.5)*width/kinds.length;
+        souvenir(g,mid-12,cy+3,id);
+        frame(g,mid-8,cy+23,16,10,navy,navy,'#14655c',1);
+        numbers(g,goods.filter(v=>v===id).length,mid,cy+25,1,ivory);
+      });
       if(step==='hand')hits.push({action:'hand',order:o.id,value:String(o.visitorId),label:'お客さん'+o.visitorId+'にお渡し',
         x:Math.min(424,x-28),y:y-h-42,w:56,h:h+48});
     }
@@ -387,14 +394,28 @@ function actors(g,layout,active,step,hits,a){
   }
   return gift;
 }
+function drawTray(g,order,a){
+  const items=shopItems(order),placed=shopTray(order);
+  // Only the active customer's tray is on the counter. Animate the actual
+  // item tapped into the next bay; prior picks stay visible on fast taps.
+  frame(g,6,121,197,33,'#54313a','#ffe2a1','#194956',2);
+  for(let i=0;i<items.length;i++){
+    const mid=104+(i-(items.length-1)/2)*62,id=placed[i];
+    frame(g,mid-28,124,56,27,'#0e3245',id?'#80dba2':'#6f9d99',id?'#27665e':'#133743',1);
+    if(!id){
+      numbers(g,i+1,mid,132,2,'#81aea9');
+      continue;
+    }
+    const moving=a?.action==='pick'&&a.success!==false&&a.orderId===order.id&&i===placed.length-1;
+    const t=moving?clamp(a.t*2.5):1;
+    const x=displays.find(v=>v.id===id).x+30;
+    souvenir(g,mid-15+(x-mid)*(1-t),125-66*(1-t)-18*Math.sin(Math.PI*t),id,1.25);
+  }
+}
 function wrapping(g,order,step,a,gift){
   const ready=step==='scan'||step==='hand';
   numbers(g,ready?order.price:0,243,99,1,ready?'#b4f8af':'#82bba8');
-  if(a?.action==='pick' && a.success!==false && step==='scan' && a.orderId===order.id){
-    const x=displays.find(v=>v.id===order.recipeId).x+11;
-    const t=clamp(a.t*1.45);
-    souvenir(g,x+(147-x)*t,58+55*t-15*Math.sin(Math.PI*t),order.recipeId,1.45);
-  }else if(step==='scan')souvenir(g,147,113,order.recipeId,1.45);
+  if(step==='pick'||step==='scan')drawTray(g,order,a);
   else if(step==='hand')bag(g,155,116);
   if(a?.action!=='scan'&&!gift)return;
   if(a.t<.47){
@@ -424,7 +445,7 @@ export function drawCounterScene(ctx,layout){
   const gift=actors(ctx,layout,order,step,hits,animation);
   wrapping(ctx,order,step,animation,gift);
   if(step==='scan')hits.push({action:'scan',order:order.id,value:order.recipeId,
-    label:layout.quick?'レジで会計して渡す':'レジで会計する',x:206,y:81,w:75,h:78});
+    label:shopItems(order).length+'点をレジで'+(layout.quick?'会計して渡す':'会計する'),x:206,y:81,w:75,h:78});
   ctx.restore();return hits;
 }
 
