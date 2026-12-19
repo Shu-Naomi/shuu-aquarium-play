@@ -176,6 +176,12 @@
   height:clamp(45px,6.5cqw,66px);
 }
 .dw-board[data-kind="counter"] .dw-portrait { min-height:44px; }
+.dw-guest[data-fare="adult-ticket"] { --fare:#c9f2df; }
+.dw-guest[data-fare="child-ticket"] { --fare:#ffd7a5; }
+.dw-guest[data-fare] .dw-bubble { background:var(--fare); }
+.dw-guest[data-fare] .dw-bubble::after { border-right-color:var(--fare); }
+.dw-guest[data-fare][data-current="true"] .dw-bubble { box-shadow:inset 0 0 0 2px #fffcec; }
+.dw-board[data-kind="counter"] .dw-retries { margin:3px 0; color:#b6ede3; font-size:.94em; }
 .dw-board[data-kind="counter"] .dw-accounts { padding-top:3px; }
 @container aquarium-game (max-height:380px) {
   .dw-board[data-kind="counter"] .dw-dialog:has(.dw-accounts) { width:min(95%,580px); }
@@ -314,6 +320,37 @@
 .dw-progress .dw-stat:has([data-stat="slip"]) { grid-column:1/-1; }
 .dw-progress [data-stat="slip"] { font-size:1.05em; }
 .dw-dining .dw-wait { margin:auto; padding:5px 14px; border-radius:8px; background:#143553df; }
+/* A pair shares one ticket number, diner and countdown. The two colored
+   strips are independent controls, even when all four places are taken. */
+.dw-board .dw-dining .dw-queue .dw-pair {
+  display:flex; flex-direction:column; align-items:stretch; gap:1px;
+  padding:2px 2px 5px; min-width:0; cursor:auto;
+}
+.dw-line {
+  display:flex; align-items:center; justify-content:space-between; gap:2px;
+  min-width:0; min-height:clamp(24px,6.2cqh,38px); padding:1px 3px; border:none;
+  border-radius:4px; background:#fff8e4; color:#213d46; text-align:left;
+  font-size:clamp(11px,1.3cqw,16px); font-weight:800; letter-spacing:-.05em; white-space:nowrap;
+}
+.dw-line[aria-pressed="true"],.dw-line:focus-visible { outline:2px solid #9e520e; outline-offset:-2px; background:#ffe5a1; }
+.dw-line .dw-flavor { font-size:.94em; color:#7b380d; }
+.dw-line strong { padding:2px; line-height:1; border-radius:3px; font-size:.92em; background:#d1e1dc; color:#21545a; }
+.dw-line:is([data-step="ready"],[data-step="turn"],[data-step="burnt"]) strong { background:#9c391c; color:white; }
+.dw-line[data-step="stock"] strong { background:#1b6a40; color:white; }
+.dw-board .dw-dining .dw-queue .dw-line canvas { width:clamp(24px,3cqw,44px); max-height:clamp(19px,5.5cqh,32px); object-fit:contain; }
+.dw-pair small { padding-inline:3px; font-weight:700; }
+@container aquarium-game (max-width:990px){
+  .dw-board .dw-dining .dw-queue .dw-line canvas { display:none; }
+}
+@container aquarium-game (max-width:800px){
+  .dw-board .dw-dining .dw-queue .dw-guest[data-side] { grid-template-columns:18% minmax(0,1fr); }
+  .dw-line { gap:1px; font-size:10px; padding-inline:2px; }
+}
+@container aquarium-game (max-width:670px){
+  .dw-board .dw-dining .dw-queue .dw-guest[data-side] { grid-template-columns:minmax(0,1fr); }
+  .dw-guest[data-side] .dw-portrait { display:none; }
+  .dw-guest[data-side] .dw-pair small { padding-left:18px; }
+}
 @container aquarium-game (max-width:900px){
   .dw-board .dw-dining .dw-queue .dw-guest { grid-template-columns:23% minmax(0,1fr); }
   .dw-board .dw-dining .dw-bubble { padding-inline:2px; column-gap:1px; }

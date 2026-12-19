@@ -1,5 +1,6 @@
 import { isCreator, supportsService } from './modes.js';
-import { openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
+import { jointGroup } from './joint-tanks.js';
+import { CATALOG, openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
 import { isOpen } from './simulation.js';
 import { recordCommercialSale } from './commercial-ledger.js';
 import { facilityStaff, cueStaff } from './staff-assignments.js';
@@ -97,6 +98,52 @@ export function commercialServicePoints(state, item) {
     access.points.set(item.id, sites);
   }
   return access.points.get(item.id);
+}
+
+// Near means no more than four walkable tiles from a viewing point to
+// a working counter face. Cache geometry only: transfers never rebuild a map.
+const SHOP_WALK = 4;
+export function nearbyDisplays(state, shop) {
+  if (shop.type !== 'shop' || isCreator(state)) return [];
+  const desks = commercialServicePoints(state,shop);
+  if (!desks.length) return [];
+  const cache = accessByLayout.get(state);
+  cache.links ??= new Map();
+  if (!cache.links.has(shop.id)) {
+    const groups = [], seen = new Set();
+    const close = from => desks.some(to => {
+      if (Math.abs(from.x-to.x)+Math.abs(from.y-to.y)>SHOP_WALK) return false;
+      const start = {x:from.x+.5,y:from.y+.5};
+      const path = visitorRoute(state,start,to);
+      if (!path) return false;
+      let length = 0, prev = from;
+      for (const p of path) {
+        length += Math.hypot(p.x-prev.x,p.y-prev.y);
+        prev = p;
+      }
+      return length <= SHOP_WALK;
+    });
+    for (const tank of state.items) {
+      if (!CATALOG[tank.type]?.capacity || seen.has(tank)) continue;
+      const group = jointGroup(state.items,tank);
+      for (const member of group) seen.add(member);
+      const spots = group.flatMap(part => usePositions(state,part)).filter(close);
+      if (spots.length) groups.push({group,spots});
+    }
+    cache.links.set(shop.id,groups);
+  }
+  return cache.links.get(shop.id).filter(({group}) => group.some(part => part.fish.length));
+}
+
+export function visitingFromDisplay(state, shop, guest) {
+  if (shop.type!=='shop' || !guest || isCreator(state)) return false;
+  // At checkout, keep the origin selected when the guest set off. A purchase
+  // at a different stop must not be attributed to earlier visits to the tank.
+  if (guest.phase==='commerce') return guest.targetId===shop.id && guest.displayStop===shop.id;
+  if (guest.phase!=='watch' || !guest.targetId) return false;
+  return nearbyDisplays(state,shop).some(({group,spots}) =>
+    group.some(part => part.id===guest.targetId) &&
+    spots.some(p => Math.hypot(guest.x-p.x-.5,guest.y-p.y-.5)<1e-5));
 }
 
 // Once an employee starts cooking, a menu or price edit applies only to later tickets.
@@ -256,7 +303,8 @@ export function purchaseAtFacility(state, item, visitor, acceptedMeal = null) {
   }
   if (!commercialServicePoints(state,item).some(p=>
     Math.abs(visitor.x-p.x-.5)<1e-6 && Math.abs(visitor.y-p.y-.5)<1e-6)) return false;
-  recordCommercialSale(state, item, meal?.price ?? settings.price, meal?.cost ?? product.cost);
+  recordCommercialSale(state, item, meal?.price ?? settings.price, meal?.cost ?? product.cost,
+    null, visitingFromDisplay(state,item,visitor));
   if (item.type==='shop') consumeShopGood(item,meal?.id??PRODUCTS.shop.id);
   else updateSettings(item, {stock:settings.stock - 1});
   visitor.commercePurchases = [...purchases, item.type];

@@ -322,3 +322,7 @@
   #management-dashboard[data-active-tab=finance] details { margin-top:2px; }
   #management-dashboard .sd-ending { margin:2px 0 0; }
 }
+.sd-draw {
+  margin:2px 0 6px; padding:6px 9px; color:#fff2c4; line-height:1.45;
+  border-left:3px solid #e5c26b; background:#153951; font-size:clamp(12px,1.5cqw,15px);
+}

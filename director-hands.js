@@ -1,5 +1,5 @@
 // Both sides dispatch the same operations as the original work surface.
-import { availableRecipes, kitchenProgress, kitchenSpace, ingredientOrder, KITCHEN_RECIPES, plateKey } from './kitchen.js';
+import { kitchenBlock, kitchenNumber, availableRecipes, kitchenProgress, kitchenSpace, ingredientOrder, KITCHEN_RECIPES, plateKey } from './kitchen.js';
 import { shopShelf } from './commerce.js';
 import { paperTicket, souvenir } from './counter-scene.js';
 import { pantryFood, garnishFood } from './kitchen-food.js';
@@ -54,16 +54,18 @@ export function handActions(game,item,list,active,showGuide=true,quick=true,shop
   });
   const prep=list.filter(o=>o.kitchen?.phase==='finish');
   const focus=prep.includes(active)?active:prep[0];
-  const right=list.map((o,i)=>{
+  const block=kitchenBlock(game,item,active);
+  const right=list.map(o=>{
     const p=kitchenProgress(game,o),r=KITCHEN_RECIPES[o.recipeId];
     const work=['turn','ready','burnt'].includes(p.phase),stock=p.phase==='stock';
     const action=stock?'stock':work?'work':'select';
-    const label=p.phase==='heating'?p.label:p.phase==='turn'&&r.station==='stove'?'混ぜる':
+    const blocked=block&&p.phase==='ready';
+    const label=blocked?'先に'+block.priority:p.phase==='heating'?p.label:p.phase==='turn'&&r.station==='stove'?'混ぜる':
       p.phase==='ready'&&r.station==='drink'?'止める':rightLabels[p.phase];
     const remaining=p.remaining?' '+Math.ceil(p.remaining)+'分':'';
     return {action,value:stock?plateKey(o):work?r.station:'',order:o.id,
-      sub:(i+1)+' '+foods[r.id],label:label+remaining,
-      enabled:live,current:o===active,lit:work||stock,urgent:p.phase==='burnt'||(work&&p.remaining<=4),
+      sub:kitchenNumber(list,o)+' '+foods[r.id],label:label+remaining,
+      enabled:live,current:o===active,lit:!blocked&&(work||stock),urgent:p.phase==='burnt'||(work&&p.remaining<=4),
       phase:p.phase};
   });
   const step=focus&&kitchenProgress(game,focus);
@@ -71,7 +73,7 @@ export function handActions(game,item,list,active,showGuide=true,quick=true,shop
     action:'plate',value,label:short[value]??value.replace('を振る',''),icon:'garnish',
     order:focus.id,phase:focus.kitchen.finishStep,lit:showGuide&&step.finish===value,enabled:live
   }))??[];
-  return {left,right,finish,head:focus?(list.indexOf(focus)+1)+' 番の盛り付け':'調理・取り出し'};
+  return {left,right,finish,head:focus?kitchenNumber(list,focus)+' 番の盛り付け':'調理・取り出し'};
 }
 
 // A finger owns its original control and ticket until release. Another finger
@@ -191,7 +193,8 @@ export function mountHands(shell,item,cards,activate){
   const right=side('right',kitchen?'調理・盛り付け':item.type==='shop'?'レジ':'お客さん',kitchen?6:item.type==='shop'?2:4);
   return (game,list,current,guide,quick,shopHint)=>{
     const model=handActions(game,item,list,current,guide,quick,shopHint);
-    left(model.left);
+    const ticket=item.type==='counter' && current && model.left.find(a=>a.value===current.recipeId);
+    left(model.left,ticket?'#'+current.visitorId+'　'+ticket.label+'券':undefined);
     if(kitchen)model.finish.forEach((a,i)=>{model.right[i+4]=a;});
     right(model.checkout??model.right,model.head);
   };

@@ -9,7 +9,7 @@ import { jointGroup } from './joint-tanks.js';
 import { isCreator, supportsService, MAX_VISITORS } from './modes.js';
 import { nextLoanPayment, settleMonthlyLoan } from './operations.js';
 import { monthlyCommerce } from './commercial-ledger.js';
-import { PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
+import { visitingFromDisplay, PRODUCTS, MAX_VISITOR_PURCHASES, commercialServicePoints, commerceStatus, purchaseAtFacility, serviceCommerceStock } from './commerce.js';
 import { cueStaff, facilityStaff, staffAssignments } from './staff-assignments.js';
 import { completedTask, finishedGuestService, mealQuality } from './staff-service.js';
 import { staffAtPost, stepStaffWork } from './staff-work.js';
@@ -18,7 +18,7 @@ import { CARE_BALANCE } from './care-balance.js';
 import { careCriticalEvent } from './care-alerts.js';
 import { closeFeedMonth } from './care-supplies.js';
 import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './status-data.js';
-import { arrivalConditions } from './arrival-balance.js';
+import { exhibitDraw, arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
 import { visitorIsChild } from './visitor-age.js';
@@ -302,6 +302,13 @@ function approachExhibit(state, v, tank) {
 function chooseExhibit(state, v) {
   const tanks = exhibits(state);
   if (!tanks.length) return false;
+  // Give part of the opening crowd a real destination. Other parties
+  // keep browsing, and a blocked route always falls back to the usual tour.
+  if (!v.views && v.id%3!==0) {
+    const {featureId} = exhibitDraw(state);
+    const star = tanks.find(t => t.id===featureId);
+    if (star && approachExhibit(state,v,star)) return true;
+  }
   const offset = (v.id * 7 + v.views * 3) % tanks.length;
   for (let i = 0; i < tanks.length; i++) {
     const tank = tanks[(offset + i) % tanks.length];
@@ -342,7 +349,10 @@ function shoppingInterest(state, v, item, status) {
   const serving = directorAt(state,item);
   const interest = serving ? (favorite ? 1 : .88) * (isServiceRush(state,item.type) ? 1.16 : 1)
     * (1 + .06 * Math.min(3,item.level-1)) : appeal / (1 + .45 * others);
-  const chance = Math.min(.98, interest * Math.min(1.6, priceRatio));
+  // A convenient souvenir stop helps a sale, never bypasses the stock,
+  // staffing, crowding or price checks, and does not grant extra purchases.
+  const convenience = visitingFromDisplay(state,item,v) ? 1.25 : 1;
+  const chance = Math.min(.98, interest * convenience * Math.min(1.6, priceRatio));
   const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
     (v.commercePurchases?.length ?? 0) * 31) % 101 + .5) / 101;
   return chance - roll;
@@ -356,10 +366,14 @@ function approachBusiness(state, v, item) {
   sites.sort((a, b) => positionScore(a) - positionScore(b));
   for (const site of sites) {
     if (!route(state, v, site)) continue;
+    const fromDisplay = visitingFromDisplay(state,item,v);
+    if (fromDisplay) v.displayStop = item.id;
+    else delete v.displayStop;
     v.phase = 'commerce';
     v.targetId = item.id;
     v.emotion = '';
-    v.thought = CATALOG[item.type].name + 'へ行ってみよう。';
+    v.thought = fromDisplay ? '水槽のすぐそばに売店がある！ 見ていこう。' :
+      CATALOG[item.type].name + 'へ行ってみよう。';
     return true;
   }
   return false;
@@ -490,6 +504,7 @@ function beginWatching(state, v) {
   if (firstView) recordGrowthViewing(state, neighbours >= 3);
   const calm = isCreator(state) && !state.creatorSettings.complaints;
   const careScore = count ? exhibitCareBonus(state, tank) : 0;
+  const draw = exhibitDraw(state);
   if (calm && (!count || neighbours >= 3)) {
     enjoyScenery(v);
   } else if (!count) {
@@ -501,6 +516,9 @@ function beginWatching(state, v) {
   } else if (!calm && careScore < -3) {
     v.emotion = '…';
     v.thought = 'お魚たちの様子が少し気になるな。';
+  } else if (draw.feature && exhibit.some(part => part.id===draw.featureId)) {
+    v.emotion = '★';
+    v.thought = draw.feature + 'に会いたくて来たんだ！ もう少しここで見ていたいな。';
   } else if (tank.type === 'round') {
     v.emotion = '♥';
     v.thought = '丸いガラスの向こうを、ゆっくり漂ってる！';
@@ -1052,7 +1070,7 @@ function tick(state) {
 // normal simulation, scheduled skips and saves still use ordinary minutes.
 export function directorIdleForward(state) {
   const shift = state.directorShift;
-  if (!shift || state.speed !== 1 || shift.orders.length || shift.held?.length ||
+  if (!shift || state.speed !== 1 || shift.orders.length || shift.prep?.length || shift.held?.length ||
       shift.surplus?.length || !isOpen(state)) return false;
   return shiftCanServe(state);
 }

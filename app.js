@@ -39,7 +39,8 @@ import { mountDirector } from './director-ui.js';
 import { installDirectorAudioUnlock, primeDirectorAudio } from './director-audio.js';
 import { ensureAnimalRecords } from './animal-records.js';
 import { buyFeedPack, feedSummary, setAutoFeedOrder } from './care-supplies.js';
-import { storageCapacity, PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
+import { exhibitDraw } from './arrival-balance.js';
+import { nearbyDisplays, storageCapacity, PRODUCTS, MAX_COMMERCE_PRICE, commerceStatus, shopShelf, setCommercePrice, setCommerceOpen, setAutoRestock, restockCommerce } from './commerce.js';
 
 import { syncGuide, starterOffers } from './guide.js';
 import { stampBookMarkup, stampIcon } from './stamp-book.js';
@@ -698,11 +699,15 @@ function commerceFigures(e,status){
   const {today,month}=getFacilitySales(game,e.id);
   const {product,settings,staff}=status;
   const shelf=e.type==='shop' && settings.shopLines?shopShelf(e):[];
+  const nearby=nearbyDisplays(game,e).length;
   return {
     status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。':status.label,
     staff:product.role?(staff?staff.name+'（'+product.role+'）':product.role+'が未配置'):'無人販売',
     stock:settings.stock+' / '+storageCapacity(e), price:yen(settings.price),
     full:shelf.length?shelf.every(g=>g.stock===g.capacity):settings.stock>=storageCapacity(e),
+    gallery:nearby ? '近くに展示が'+nearby+'か所。見学後に立ち寄りやすい配置だよ。'
+      : '水槽の観覧場所からレジまで、歩いて4マス以内が目安だよ。',
+    todayWalkIns:(today.fromDisplay??0)+'人',monthWalkIns:(month.fromDisplay??0)+'人',
     stockLines:shelf.map(g=>g.name+' '+g.stock+'/'+g.capacity).join('、'),
     todayUsers:today.units+'人',monthUsers:month.units+'人',todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
     todayCost:yen(today.cost),monthCost:yen(month.cost),todayGross:yen(today.revenue-today.cost),monthGross:yen(month.revenue-month.cost),
@@ -724,8 +729,11 @@ function commercePanel(e){
     const periodRow=(name,day,month)=>'<tr><th scope="row">'+name+'</th><td>'+value(day)+'</td><td>'+value(month)+'</td></tr>';
     return '<section class="commercial-panel">'+label
       +'<table class="commercial-sales" aria-label="施設の販売成績"><thead><tr><th scope="col">販売成績</th><th scope="col">本日</th><th scope="col">当月</th></tr></thead><tbody>'
-      +periodRow('利用者数','todayUsers','monthUsers')+periodRow('売上','todayRevenue','monthRevenue')
+      +periodRow('利用者数','todayUsers','monthUsers')
+      +(e.type==='shop'?periodRow('うち近くの展示から','todayWalkIns','monthWalkIns'):'')
+      +periodRow('売上','todayRevenue','monthRevenue')
       +periodRow('商品原価','todayCost','monthCost')+periodRow('粗利益','todayGross','monthGross')+'</tbody></table>'
+      +(e.type==='shop'?'<p class="note">'+value('gallery')+'</p>':'')
       +'<div data-director-receipts>'+directorSalesRows(getFacilitySales(game,e.id).month)+'</div>'
       +row('月間維持費',yen(CATALOG[e.type].upkeep))+(figures.stockLines?row('商品別の在庫',value('stockLines')):row(e.type==='restaurant'?'共通食材の在庫（食分）':esc(product.name)+'の在庫',value('stock')))
       +row('担当',value('staff'))+(product.role?btn('commerce-staff','スタッフ管理'):'')+'</section>';
@@ -1983,6 +1991,7 @@ function doAction(action,b){
       if(page!=='choose-display')break;
       const id=b.dataset.tank;
       const firstExhibit=!isCreator(game) && !tanks().some(t=>t.fish.length);
+      const previousDraw=exhibitDraw(game);
       const error=transfer(game,id,displaySpecies,'in',displayQuantity,b.dataset.water,displayAnimalId||undefined);
       if(error){toast(error);renderPanel();break;}
       storeGame();
@@ -1991,7 +2000,10 @@ function doAction(action,b){
       }
       if(displayAnimalId && displayAnimalId===careList.expanded){animalTab='care';setPage('animals');}
       else{view.selectedId=id;page='fish';renderPanel();}
-      toast(fishName(displaySpecies)+' '+displayQuantity+'匹を展示したよ');break;
+      const draw=exhibitDraw(game);
+      const effect=draw.exhibitFactor>previousDraw.exhibitFactor ?
+        '　展示の集客効果 ＋'+Math.round((draw.exhibitFactor-1)*100)+'%' : '';
+      toast(fishName(displaySpecies)+' '+displayQuantity+'匹を展示したよ'+effect);break;
     }
     case 'tank-catalog':buildCategory='tanks';
       // fall through to the same ready/entrance checks as the construction menu
@@ -2125,7 +2137,7 @@ function doAction(action,b){
       if(choice?.type==='advisor' && game.advisor?.joined)setPage('advisor');
       break;
     }
-    case 'zoom-in':case 'zoom-out':view.zoom=Math.max(.7,Math.min(1.8,view.zoom+(action==='zoom-in'?.15:-.15)));break;
+    case 'zoom-in':case 'zoom-out':scene.changeZoom(action==='zoom-in'?.15:-.15);break;
     case 'debug':view.debug=!view.debug;navState();toast(view.debug?'判定表示 · 緑は通路、赤は障害物':'判定表示を終了');break;
     case 'save':storeGame(true);break;
     case 'load':setPage('load');break;
