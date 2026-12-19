@@ -38,15 +38,99 @@ export function openShopTrays(item) {
   const initial=settings.stock>0 && settings.autoRestock;
   updateSettings(item,{shopLines:{'ray-keyring':initial?8:0,'jelly-postcard':initial?10:0}});
 }
-export function shopOffer(state,item,v,employeeOrder=null) {
+// Keep one ticket per shopper. Old saves encode a single item in the stage.
+export const shopItems=o=>o?(o.items??[o.recipeId]):[];
+export const shopTray=o=>o?(o.tray??(['scan','hand'].includes(o.stage)?[o.recipeId]:[])):[];
+export function shopRemaining(order) {
+  const rest=[...shopItems(order)];
+  for(const id of shopTray(order)){
+    const i=rest.indexOf(id);
+    if(i>=0)rest.splice(i,1);
+  }
+  return rest;
+}
+export function shopBasketName(order) {
+  const items=shopItems(order);
+  return [...new Set(items)].map(id=>{
+    const count=items.filter(key=>key===id).length;
+    return SHOP_GOODS[id].name+(count>1?'×'+count:'');
+  }).join('と');
+}
+
+// Reserve all requested units, including those still on the shelf. Picking
+// moves goods onto a guest's tray without posting a partial sale.
+function shopReserved(orders,id){
+  return orders.reduce((n,o)=>n+shopItems(o).filter(key=>key===id).length,0);
+}
+export function shopStockCovers(item,orders) {
+  return item?.type==='shop' && shopShelf(item).every(g=>g.stock>=shopReserved(orders,g.id));
+}
+function availableShopGoods(state,item,v,employeeOrder) {
   const reserved=directorAt(state,item)?state.directorShift.orders:[];
-  const shelf=shopShelf(item).filter(good=>{
-    const held=reserved.filter(o=>o.recipeId===good.id).length;
-    const employeeUnit=employeeOrder && employeeOrder.visitorId!==v.id &&
+  const shelf=[];
+  for(const good of shopShelf(item)){
+    const employeeUnit=employeeOrder?.facilityId===item.id && employeeOrder.visitorId!==v.id &&
       (employeeOrder.meal?.id??PRODUCTS.shop.id)===good.id ? 1:0;
-    return good.stock>held+employeeUnit && (isCreator(state) || good.price>=good.cost || state.cash>=good.cost-good.price);
-  });
-  return shelf.length?shelf[(v.id-1)%shelf.length]:null;
+    const free=good.stock-shopReserved(reserved,good.id)-employeeUnit;
+    if(free>0 && (isCreator(state) || good.price>=good.cost || state.cash>=good.cost-good.price)){
+      shelf.push({...good,free});
+    }
+  }
+  return shelf;
+}
+export function shopOffer(state,item,v,employeeOrder=null) {
+  const shelf=availableShopGoods(state,item,v,employeeOrder);
+  return shelf.length?shelf[(v.id+shelf.length-1)%shelf.length]:null;
+}
+
+// Only the director's counter supports baskets. Staff and unattended sales
+// keep their original one-product quote and inventory transaction.
+export function shopBasket(state,item,v,employeeOrder) {
+  const shelf=availableShopGoods(state,item,v,employeeOrder);
+  if(!shelf.length)return null;
+  const index=(v.id+shelf.length-1)%shelf.length,first=shelf[index];
+  // With a full shelf, half ask for one item, three in eight ask for
+  // two, and one in eight asks for two of one good plus a different one.
+  const pattern=(v.id+3*dayOf(state))%8;
+  if(![0,4,5,6].includes(pattern))return first;
+  const items=[first.id];
+  let cost=first.cost,price=first.price;
+  first.free--;
+  const next=shelf[(index+1)%shelf.length];
+  const add=good=>{
+    if(!good.free || (!isCreator(state) && state.cash+price+good.price<cost+good.cost))return false;
+    good.free--;
+    items.push(good.id);
+    cost+=good.cost;
+    price+=good.price;
+    return true;
+  };
+  // If the desired second unit is unavailable, fall back to another
+  // affordable combination or the original single item.
+  if(pattern===5||pattern===6){
+    if(!add(first)||pattern===6)add(next);
+  }else if(!add(next))add(first);
+  if(items.length===1)return first;
+  return {id:first.id,name:first.name,price,cost,items,shopPrice:commerceSettings(item).price};
+}
+
+export function validShopBasket(o) {
+  const good=Object.hasOwn(SHOP_GOODS,o.recipeId)&&SHOP_GOODS[o.recipeId];
+  if(!good||o.name!==good.name)return false;
+  if(o.items===undefined)return o.tray===undefined && o.shopPrice===undefined &&
+    o.cost===good.cost && o.price<=Math.round(MAX_COMMERCE_PRICE*good.price/PRODUCTS.shop.price);
+  if(!Array.isArray(o.items)||o.items.length<2||o.items.length>3||o.items[0]!==o.recipeId||
+      !Array.isArray(o.tray)||o.tray.length>o.items.length||new Set(o.items).size>2||
+      !Number.isSafeInteger(o.shopPrice)||o.shopPrice<0||o.shopPrice>MAX_COMMERCE_PRICE)return false;
+  let cost=0, price=0;
+  for(const id of o.items){
+    if(typeof id!=='string'||!Object.hasOwn(SHOP_GOODS,id))return false;
+    cost+=SHOP_GOODS[id].cost;
+    price+=Math.round(o.shopPrice*SHOP_GOODS[id].price/PRODUCTS.shop.price);
+  }
+  const remaining=shopRemaining(o).length;
+  return cost===o.cost && price===o.price && remaining+o.tray.length===o.items.length &&
+    (remaining?o.stage==='pick':['scan','hand'].includes(o.stage));
 }
 export function consumeShopGood(item,id) {
   const settings=commerceSettings(item);
@@ -297,7 +381,7 @@ export function purchaseAtFacility(state, item, visitor, acceptedMeal = null) {
   if (directorAt(state,item)) {
     const orders=state.directorShift.orders;
     const portions=item.type==='shop' && meal
-      ? meal.stock-orders.filter(o=>o.recipeId===meal.id).length
+      ? meal.stock-shopReserved(orders,meal.id)
       : settings.stock-reservedStock(state,item);
     if (!facilityStaff(state,item) || orders.some(o=>o.visitorId===visitor.id) || portions<=0) return false;
   }

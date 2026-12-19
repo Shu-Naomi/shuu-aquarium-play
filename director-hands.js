@@ -1,6 +1,6 @@
 // Both sides dispatch the same operations as the original work surface.
 import { kitchenBlock, kitchenNumber, availableRecipes, kitchenProgress, kitchenSpace, ingredientOrder, KITCHEN_RECIPES, plateKey } from './kitchen.js';
-import { shopShelf } from './commerce.js';
+import { shopShelf, shopItems, shopTray, shopRemaining } from './commerce.js';
 import { paperTicket, souvenir } from './counter-scene.js';
 import { pantryFood, garnishFood } from './kitchen-food.js';
 import { drawKitchenIcon } from './kitchen-art.js';
@@ -18,11 +18,12 @@ export function handActions(game,item,list,active,showGuide=true,quick=true,shop
   if(kind!=='restaurant'){
     const desk=kind==='counter',stage=active?.stage??(desk?'issue':'pick');
     const shelf=desk?[]:shopShelf(item);
+    const hint=!desk&&shopHint&&active&&stage==='pick'?shopRemaining(active)[0]:null;
     const left=desk?tickets.map(([value,label])=>({
       action:'issue',value,label,order:active?.id,enabled:live&&stage==='issue',icon:'ticket'
     })):shelf.map(({id,stock})=>({
       action:'pick',value:id,label:shopGoodNames[id],badge:String(stock),order:active?.id,
-      enabled:live&&stage==='pick'&&stock>0,icon:'good',lit:shopHint&&stage==='pick'&&active?.recipeId===id
+      enabled:live&&stage==='pick'&&stock>0,icon:'good',lit:hint===id
     }));
     const right=list.map(o=>{
       const current=o===active;
@@ -36,7 +37,9 @@ export function handActions(game,item,list,active,showGuide=true,quick=true,shop
       // Keep the register under the same thumb as guests move up the queue.
       // Its waiting state accepts a staggered press on the same guest only.
       const target=right.find(a=>a.current), ready=stage==='scan'||stage==='hand';
-      const register={...target,enabled:live,sub:active?shopGoodNames[active.recipeId]:'',
+      const total=active?shopItems(active).length:0;
+      const sub=total>1?'トレイ '+shopTray(active).length+'/'+total+'点':active?shopGoodNames[active.recipeId]:'';
+      const register={...target,enabled:live,sub,
         label:!active?'注文待ち':!ready?'棚のヒント':stage==='hand'?'お渡し':quick?'会計して渡す':'会計する'};
       const n=shelf.reduce((n,a)=>n+a.stock,0),cap=shelf.reduce((n,a)=>n+a.capacity,0);
       const refill={action:'restock',label:'全品補充',sub:'在庫 '+n+' / '+cap,
@@ -54,15 +57,14 @@ export function handActions(game,item,list,active,showGuide=true,quick=true,shop
   });
   const prep=list.filter(o=>o.kitchen?.phase==='finish');
   const focus=prep.includes(active)?active:prep[0];
-  const block=kitchenBlock(game,item,active);
   const right=list.map(o=>{
     const p=kitchenProgress(game,o),r=KITCHEN_RECIPES[o.recipeId];
     const work=['turn','ready','burnt'].includes(p.phase),stock=p.phase==='stock';
     const action=stock?'stock':work?'work':'select';
-    const blocked=block&&p.phase==='ready';
-    const label=blocked?'先に'+block.priority:p.phase==='heating'?p.label:p.phase==='turn'&&r.station==='stove'?'混ぜる':
-      p.phase==='ready'&&r.station==='drink'?'止める':rightLabels[p.phase];
-    const remaining=p.remaining?' '+Math.ceil(p.remaining)+'分':'';
+    const blocked=p.phase==='ready'&&kitchenBlock(game,item,o);
+    const label=blocked?'先に'+blocked.priority:p.phase==='heating'?p.label:p.phase==='turn'&&r.station==='stove'?'混ぜる':
+      p.phase==='ready'&&r.station==='drink'?'満タン':rightLabels[p.phase];
+    const remaining=p.remaining&&Number.isFinite(p.remaining)?' '+Math.ceil(p.remaining)+'分':'';
     return {action,value:stock?plateKey(o):work?r.station:'',order:o.id,
       sub:kitchenNumber(list,o)+' '+foods[r.id],label:label+remaining,
       enabled:live,current:o===active,lit:!blocked&&(work||stock),urgent:p.phase==='burnt'||(work&&p.remaining<=4),
@@ -117,7 +119,8 @@ function illustration(canvas,icon,value){
 }
 
 export function mountHands(shell,item,cards,activate){
-  const kitchen=item.type==='restaurant';
+  // The kitchen owns a single ingredient row on its worktop.
+  if(item.type==='restaurant')return null;
   const presses=handPresses();
   function side(name,title,count){
     const pad=document.createElement('div');
@@ -189,13 +192,12 @@ export function mountHands(shell,item,cards,activate){
     }
     return paint;
   }
-  const left=side('left',kitchen?'食材を投入':item.type==='shop'?'商品を取る':'発券',kitchen?availableRecipes(item).length:item.type==='shop'?3:2);
-  const right=side('right',kitchen?'調理・盛り付け':item.type==='shop'?'レジ':'お客さん',kitchen?6:item.type==='shop'?2:4);
+  const left=side('left',item.type==='shop'?'商品を取る':'発券',item.type==='shop'?3:2);
+  const right=side('right',item.type==='shop'?'レジ':'お客さん',item.type==='shop'?2:4);
   return (game,list,current,guide,quick,shopHint)=>{
     const model=handActions(game,item,list,current,guide,quick,shopHint);
     const ticket=item.type==='counter' && current && model.left.find(a=>a.value===current.recipeId);
     left(model.left,ticket?'#'+current.visitorId+'　'+ticket.label+'券':undefined);
-    if(kitchen)model.finish.forEach((a,i)=>{model.right[i+4]=a;});
     right(model.checkout??model.right,model.head);
   };
 }

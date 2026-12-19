@@ -1070,7 +1070,7 @@ function tick(state) {
 // normal simulation, scheduled skips and saves still use ordinary minutes.
 export function directorIdleForward(state) {
   const shift = state.directorShift;
-  if (!shift || state.speed !== 1 || shift.orders.length || shift.prep?.length || shift.held?.length ||
+  if (!shift || state.speed !== 1 || shift.orders.length || shift.buns?.length || shift.prep?.length || shift.held?.length ||
       shift.surplus?.length || !isOpen(state)) return false;
   return shiftCanServe(state);
 }
