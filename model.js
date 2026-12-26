@@ -747,7 +747,13 @@ function review(state, draft) {
     }
     if (isGate(equipment) && !canReach(equipment)) return { error: '出入口をふさぐ配置にはできないよ。' };
   }
-  return proposal;
+  return {...proposal, plan:next};
+}
+// The proposed layout has already passed the full geometry review. Keep it
+// separate from a purchase so a preview cannot change cash or cancel a shift.
+export function previewBuild(state, draft) {
+  const {error, plan} = review(state,draft);
+  return {error:error || '', plan};
 }
 export function validateBuild(state, draft) {
   return review(state, draft).error || '';

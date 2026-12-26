@@ -32,3 +32,13 @@ export const CARE_BALANCE = {
   stress: [42, 65, 85], density: [1, 1.35, 2], filtration: [45, 25, 10],
   temperatureGap: [1, 3, 6]
 };
+
+// Healthy and caution ranges keep their existing appeal. Between 要対応
+// and 危険, use the worse of health and water without charging both twice.
+export function displayConcern(health, quality) {
+  function severity(value, [, action, danger]) {
+    return Number.isFinite(value) ? (action - value) / (action - danger) : 0;
+  }
+  return Math.min(1, Math.max(0, severity(health, CARE_BALANCE.health),
+    severity(quality, CARE_BALANCE.quality)));
+}

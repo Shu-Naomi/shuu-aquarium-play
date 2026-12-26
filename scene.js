@@ -97,6 +97,14 @@ export function viewPoint(x,y,lot,turn){
 }
 function viewLot(lot,turn){return turn&1 ? {w:lot.h,h:lot.w} : lot;}
 export function mapPoint(x,y,lot,turn){return viewPoint(x,y,viewLot(lot,turn),-turn);}
+// Each diagonal on the screen follows one edge of the isometric grid.
+// Only a vector is transformed, so no translation by the lot size is needed.
+export function placementStep(draft,direction,turn){
+  const step=draft.subcell ? .5 : 1;
+  const [dx,dy]={nw:[-step,0],ne:[0,-step],sw:[0,step],se:[step,0]}[direction];
+  const delta=mapPoint(dx,dy,{w:0,h:0},turn);
+  return {x:draft.x+delta.x,y:draft.y+delta.y};
+}
 export function viewEquipment(item,lot,turn){
   if(!turn)return item;
   const {w,h}=rotatedSize(item);
@@ -138,6 +146,35 @@ function gridLine(g,x,y,u,v,col,width=1){line(g,project(x,y),project(u,v),col,wi
 function tile(g,x,y,w,h,col,border){poly(g,floorPoly(x,y,w,h),col,border);}
 function flatDisc(g,x,y,rx,ry,color){
   g.fillStyle=color;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill();
+}
+// Position the tip on the map, but keep the sign legible in screen pixels
+// as the player rotates and zooms. The pins never participate in hit testing.
+function drawAccessMarks(ctx, marks, lot, turn, scale) {
+  const onMap = ({x,y}) => {
+    const p=viewPoint(x,y,lot,turn);
+    return project(p.x,p.y);
+  };
+  for (const mark of marks) {
+    const tip=onMap(mark);
+    const ink='#08233b', color=mark.blocked?'#ffc461':mark.role==='職'?'#86ffcc':'#92e3ff';
+    if (mark.bend) {
+      const bend=onMap(mark.bend);
+      line(ctx,tip,bend,ink,5/scale);
+      line(ctx,tip,bend,color,2/scale);
+    }
+    ctx.save();
+    ctx.translate(tip.x,tip.y);
+    ctx.scale(1/scale,1/scale);
+    ctx.lineJoin='round';
+    poly(ctx,[{x:0,y:1},{x:-4,y:-4},{x:-10,y:-4},{x:-10,y:-22},
+      {x:10,y:-22},{x:10,y:-4},{x:4,y:-4}],color,ink,2);
+    ctx.fillStyle=ink;
+    ctx.font='bold 13px sans-serif';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.fillText(mark.blocked?'！':mark.role,0,-12.5);
+    ctx.restore();
+  }
 }
 function sideFace(g,a,b,top,bottom,color) {
   poly(g,[{x:a.x,y:a.y+top},{x:b.x,y:b.y+top},{x:b.x,y:b.y+bottom},{x:a.x,y:a.y+bottom}],color);
@@ -928,6 +965,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
           drawDraft(g,state,piece,anim,previewItems,view.batchProblems?.[index] || '',queued);
         });
       }else drawDraft(g,state,view.draft,anim,previewItems,null);
+      if(view.accessMarks?.length)drawAccessMarks(g,view.accessMarks,lot,cameraTurn,c.scale);
     }
     g.restore();
     if(!view.draft && !view.debug){
@@ -967,6 +1005,14 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const p of points){
       ctx.fillStyle='#102d40';ctx.fillRect(p.x-3*px,p.y-3*px,6*px,6*px);
       ctx.fillStyle=color;ctx.fillRect(p.x-2*px,p.y-2*px,4*px,4*px);
+    }
+    // Make the active half-tile stand out against a tall tank or busy floor.
+    if(getView().stepping && d.subcell){
+      const tip=project(size.x+size.w/2,size.y+size.h/2);
+      ctx.translate(tip.x,tip.y);
+      ctx.scale(px,px);
+      poly(ctx,[{x:-4,y:-30},{x:4,y:-30},{x:4,y:-21},{x:10,y:-21},
+        {x:0,y:-10},{x:-10,y:-21},{x:-4,y:-21}],ok?'#ffdf75':'#ffa29b','#102d40',2);
     }
     ctx.restore();
     if(isEdgeWall(obj))return;
@@ -1166,6 +1212,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     draw(performance.now());
   }
   function resetCamera(){wallOpacity=null;cameraTurn=0;framedState=null;focus=null;manualDraft=null;panX=0;panY=0;localZoom=1;active=[];draftCache.key='';cancelGestures();camera();}
-  return {draw,centerOn,resetCamera,rotateCamera,changeZoom};
+  return {draw,centerOn,resetCamera,rotateCamera,changeZoom,
+    stepDraft:(draft,direction)=>placementStep(draft,direction,cameraTurn)};
 }
 function positiveRotation(rot){return ((rot||0)%4+4)%4;}

@@ -1,0 +1,43 @@
+#souvenir {position:absolute;inset:0;z-index:1100;display:grid;place-items:center;background:rgba(1,20,34,.7);color:#11384a;overscroll-behavior:contain;overflow:auto;line-height:1.45;padding:5px;}
+#pass-wrap{width:min(92cqw,178cqh,650px);container-type:inline-size;filter:drop-shadow(0 4px 16px #00152775)}
+#pass-card{display:grid;grid-template-columns:68% 32%;background:#fff7e1;border:3px solid #ffd880;border-radius:2cqw;overflow:hidden;text-align:left;font-family:"Hiragino Sans","Yu Gothic",system-ui,sans-serif;box-shadow:0 0 0 2px #113b48}
+#pass-print{position:relative;padding:3.5cqw 4cqw 3cqw;background:linear-gradient(110deg,#fffdf0,#fff5d8);isolation:isolate}
+#pass-print:after{content:'';position:absolute;inset:0;z-index:-1;opacity:.12;background:repeating-radial-gradient(ellipse 50% 33% at 0 110%,#d6a94b 0 .2cqw,transparent .22cqw 1.4cqw);mask-image:linear-gradient(to top,black,transparent 60%)}
+.pass-head,.pass-date,#pass-options{display:flex;align-items:center;justify-content:space-between;gap:1.5cqw}
+.pass-head{font-size:2.5cqw;color:#07565c;font-weight:850;letter-spacing:.05em}
+.pass-head span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pass-head span:last-child{color:#936013;letter-spacing:.16em;white-space:nowrap}
+.pass-number{display:flex;align-items:center;gap:1.55cqw;font-size:2.7cqw;font-weight:850;margin:2.3cqw 0 1.4cqw;color:#0c3446;white-space:nowrap}
+#pass-title{color:#fff8dc;padding:.65cqw 1.3cqw;background:#0e6463;border-radius:.8cqw;font-size:2.45cqw;letter-spacing:.1em}
+.pass-number strong{font:900 8.7cqw/1.02 Arial,sans-serif;letter-spacing:-.035em}
+#pass-note{white-space:pre-line;font-size:2.68cqw;line-height:1.55;font-weight:650;margin:1.7cqw 0 2.25cqw;color:#1c4a54}
+.pass-date{padding-top:1.85cqw;border-top:1px solid #d9c598;color:#36535b;font-size:max(11px,2.2cqw);font-weight:650;letter-spacing:.04em}
+.pass-date i{background:repeating-linear-gradient(90deg,#164456 0 .3cqw,transparent .3cqw .55cqw,#164456 .55cqw 1.2cqw,transparent 1.2cqw 1.8cqw,#164456 1.8cqw 2cqw,transparent 2cqw 2.5cqw);width:20cqw;height:2.85cqw}
+#pass-shu{position:relative;border:0;border-left:2px dashed #72a69b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1cqw;padding:0;color:#fdf1c7;background:radial-gradient(ellipse at 50% 20%,#2b807c,#15515d 64%,#10384a)}
+#pass-shu::before,#pass-shu::after{content:'';position:absolute;left:-1.55cqw;width:3cqw;height:3cqw;border-radius:50%;background:#0c3040;border:1px solid #f8d98d}
+#pass-shu::before{top:-1.75cqw}#pass-shu::after{bottom:-1.75cqw}
+#pass-canvas canvas,#pass-pixel{width:29cqw;height:29cqw;display:block;object-fit:contain;filter:drop-shadow(0 3px 2px #052c3875)}
+#pass-pixel{image-rendering:pixelated;width:25cqw}
+.pass-pat{padding:.8cqw 2.3cqw;border-radius:3cqw;background:#0c384cc7;font-size:2.4cqw;font-weight:700;letter-spacing:.06em}
+#pass-shu:focus-visible{outline-offset:-5px}
+#pass-heart{position:absolute;top:1.5cqw;right:2.7cqw;font-size:5cqw;opacity:0;color:#ffadb2;text-shadow:0 1px 2px #4e2424}
+#pass-shu[data-happy] #pass-heart{opacity:1}
+#pass-options{color:#f6ffff;margin-top:1.9cqw;font-size:clamp(12px,2.45cqw,16px);text-shadow:0 1px 3px #001025}
+#pass-status{padding:3px 7px;background:#062033d6;border-radius:5px}
+#pass-options button{background:#ffdc8b;border:1px solid #fff4ae;border-radius:1.15cqw;min-height:39px;padding:1.4cqw 3.2cqw;font-weight:800;color:#173748;box-shadow:0 2px #b5803a}
+#pass-return:hover{background:#ffebaf}
+@container aquarium-game (max-aspect-ratio: 4/5) {
+  #pass-card{grid-template-columns:1fr}
+  #pass-shu{border-top:2px dashed #72a69b;border-left:0;padding:2cqw;gap:0}
+  #pass-shu::before,#pass-shu::after{display:none}
+  #pass-canvas canvas,#pass-pixel{height:39cqw;width:39cqw}
+  .pass-head,.pass-number,#pass-title,.pass-pat{font-size:3.6cqw}
+  .pass-number strong{font-size:12cqw}
+  #pass-note{font-size:4.05cqw}
+  .pass-date{font-size:3.45cqw}
+  #pass-heart{font-size:8cqw;right:25cqw}
+}
+@media (prefers-reduced-motion:no-preference) {
+ #pass-shu[data-happy] #pass-heart{animation:happy-shu .45s ease-out}
+ @keyframes happy-shu{from{transform:translateY(1.5cqw) scale(.35)}60%{transform:translateY(-.5cqw) scale(1.2)}}
+}

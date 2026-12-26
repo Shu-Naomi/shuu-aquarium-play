@@ -1,6 +1,6 @@
 import { isCreator, supportsService } from './modes.js';
 import { jointGroup } from './joint-tanks.js';
-import { CATALOG, openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
+import { CATALOG, cells, openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
 import { isOpen } from './simulation.js';
 import { recordCommercialSale } from './commercial-ledger.js';
 import { facilityStaff, cueStaff } from './staff-assignments.js';
@@ -167,6 +167,10 @@ function atCounterFace(item, point) {
     case 3: return x >= item.x + w;
     default: return y >= item.y + h;
   }
+}
+
+export function counterFront(item) {
+  return cells(item,'use').filter(p => atCounterFace(item,p));
 }
 
 export function commercialServicePoints(state, item) {

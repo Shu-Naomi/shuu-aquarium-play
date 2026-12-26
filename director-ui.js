@@ -126,25 +126,35 @@ function setupShopSlip(card,o){
     bubble.prepend(shopIcon(o.recipeId));
     return;
   }
-  // One button per customer. Keep each requested SKU in the same row
-  // while the tray fills, even if another visitor is served in between.
+  // One picture per unit, in ticket order. Keep the entire ticket selectable.
   bubble.classList.add('dw-basket');
-  bubble.querySelector('b').remove();
-  bubble.querySelector('.dw-request').remove();
-  for(const id of new Set(goods)){
-    const row=document.createElement('span');
-    row.className='dw-good';row.dataset.good=id;
-    row.append(shopIcon(id),shopGoodNames[id],document.createElement('strong'));
-    bubble.insertBefore(row,bubble.querySelector('small'));
+  const strip=document.createElement('span');
+  strip.className='dw-units';
+  strip.setAttribute('aria-hidden','true');
+  for(const id of goods){
+    const unit=document.createElement('span');
+    unit.className='dw-unit';
+    unit.dataset.good=id;
+    unit.append(shopIcon(id));
+    strip.append(unit);
   }
+  strip.append(document.createElement('strong'));
+  bubble.querySelector('b').replaceWith(strip);
+  bubble.querySelector('.dw-request').remove();
 }
 function updateShopSlip(bubble,o,left){
   const goods=shopItems(o),tray=shopTray(o),summary=[];
-  for(const row of bubble.querySelectorAll('.dw-good')){
-    const id=row.dataset.good,want=countGood(goods,id),have=countGood(tray,id);
-    row.dataset.filled=String(have===want);
-    setText(row.querySelector('strong'),have+'/'+want);
-    summary.push(shopGoodNames[id]+want+'点のうち'+have+'点');
+  // Match each picked unit once, even when the player starts with the last item.
+  const picked=[...tray];
+  for(const unit of bubble.querySelectorAll('.dw-unit')){
+    const at=picked.indexOf(unit.dataset.good);
+    if(at>=0)picked.splice(at,1);
+    const filled=String(at>=0);
+    if(unit.dataset.filled!==filled)unit.dataset.filled=filled;
+  }
+  setText(bubble.querySelector('.dw-units strong'),tray.length+'/'+goods.length);
+  for(const id of new Set(goods)){
+    summary.push(shopGoodNames[id]+countGood(goods,id)+'点のうち'+countGood(tray,id)+'点');
   }
   setText(bubble.querySelector('[data-phase]'),o.stage==='pick'?yen(o.price):stepNames[o.stage]);
   bubble.setAttribute('aria-label','お客さん'+o.visitorId+'を選ぶ。トレイ '+summary.join('、')+'。'+yen(o.price)+'、'+stepNames[o.stage]+'、残り'+left+'分');

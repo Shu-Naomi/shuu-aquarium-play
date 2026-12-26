@@ -146,6 +146,7 @@
 #draftbar .batch-copy strong { color:#fff0bc; }
 #draftbar .batch-copy > span { color:#ccdfdf; font-variant-numeric:tabular-nums; }
 #draftbar .batch-copy #draft-hint:not(.invalid), #draftbar .gate-guide #draft-hint:not(.invalid) { color:#a3ebde; }
+#draftbar .batch-copy #draft-hint.route-warning { color:#ffd17e; font-weight:700; }
 #draftbar .gate-ledger { gap:0 8px; }
 @container aquarium-game (max-height:390px) {
   #panel[data-page=build] .panel-head { padding-block:4px; }

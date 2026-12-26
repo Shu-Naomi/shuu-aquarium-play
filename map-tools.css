@@ -187,3 +187,30 @@
   #aquarium #draftbar .draft-buttons .btn { padding-inline:4px; }
   #aquarium #draftbar .batch-copy { gap:1px 5px; font-size:11px; }
 }
+
+/* Keep precision controls outside the canvas. Opening them must never
+   move a tile or resize the map under the player's finger. */
+#placement-stepper {
+  position:absolute; z-index:3;
+  right:var(--stage-inset); bottom:var(--stage-inset);
+  display:grid; gap:4px;
+}
+#world-wrap:has(> #panel:not([hidden]):not(:empty)) #placement-stepper { display:none; }
+#step-buttons { display:grid; grid-template-columns:repeat(2,44px); gap:4px; }
+#placement-stepper button {
+  display:grid; place-items:center; padding:0; height:42px; font-size:23px;
+  color:#edfffe; border:1px solid #80babb; border-radius:6px;
+  background:linear-gradient(#21546d,#143351); box-shadow:0 2px #092238;
+  touch-action:manipulation;
+}
+#placement-stepper #step-toggle {
+  min-width:74px; height:38px; font-size:14px; font-weight:700;
+}
+#placement-stepper :is(button:active,[aria-expanded=true]) {
+  color:#ffedb6; border-color:#ffdf92; background:#185669;
+}
+@container aquarium-game (max-height:480px) {
+  #draftbar:not([hidden]) ~ #world-wrap .map-tools :is(.save-label,.fullscreen-label) { display:none; }
+  #draftbar:not([hidden]) ~ #world-wrap .map-tools > button { min-width:40px; height:38px; }
+  #draftbar:not([hidden]) ~ #world-wrap .map-tools #fullscreen-toggle { width:40px; }
+}

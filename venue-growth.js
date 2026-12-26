@@ -6,6 +6,17 @@ import { exhibitionStatistics } from './animal-care.js';
 const DAY = 1440;
 const dayOf = state => Math.floor(state.minute / DAY);
 const count = n => Number.isSafeInteger(n) && n >= 0;
+export const VISITOR_MILESTONE = 100_000;
+
+// Never backfill a historical time when loading a hall that already passed
+// the milestone. The counter alone unlocks the ticket in that case.
+export function admissionKeepsake(state) {
+  const g = state.venueGrowth;
+  if (isCreator(state) || !count(g?.visits) || g.visits < VISITOR_MILESTONE) return null;
+  const when = g.hundredThousandAt;
+  return { minute: Number.isSafeInteger(when) && when >= 0 && when <= state.minute ? when : null,
+    exact: state.statusHistory?.totalExact === true };
+}
 const finite = Number.isFinite;
 const bounded = (n, min, max) => Math.min(max, Math.max(min, n));
 const scale = (value, limit) => bounded(value / limit, 0, 1);
@@ -95,6 +106,7 @@ export function recordGrowthAdmission(state, staffed) {
   if (staffed) book.staffed++;
   const g = state.venueGrowth;
   g.visits = (g.visits ?? 0) + 1;
+  if (g.visits === VISITOR_MILESTONE) g.hundredThousandAt = state.minute;
   recordPublicityGuest(state);
 }
 

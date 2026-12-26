@@ -106,12 +106,14 @@ function tabMarkup(tab) {
       +metric('month','今月の来館者','icon-people','people','monthCompare')
       +metric('dayRecord','1日の最多','icon-profit','people','dayRecord')
       +metric('monthRecord','月間の最多','icon-chart','people','monthRecord')+'</div>'
-      +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b></div></div>'
+      +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b>'
+      +'<button class="sd-ticket" type="button" data-action="admission-ticket" aria-label="10万人の記念入館券を見る" hidden>記念入館券</button></div></div>'
       +'<div data-pane="demand" hidden><p class="sd-draw" data-note="draw"></p><dl class="sd-demand-facts">'
       +row('capacity','同時に滞在できる人数','people')+row('growthFactor','館の成長による集客倍率','factor')
       +row('exhibitFactor','展示による抽選頻度','factor')+row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
       +'<details><summary>倍率と入館の内訳</summary><dl>'+row('popularityFactor','人気度','factor')+row('awarenessFactor','知名度','factor')
       +row('campaignFactor','宣伝による抽選頻度','factor')+row('rankFactor','館のランク','factor')+row('stockedExhibits','見学できる展示','exhibits')+row('staffedDesks','担当者のいる受付','desks')
+      +row('careFactor','健康・水質による来訪倍率','factor')
       +row('adultDemand','大人の成約率','rate')+row('childDemand','子どもの成約率','rate')+'</dl></details></div></section>'+trendChartMarkup('visitors');
   }
   if (tab === 'publicity') return publicityMarkup();
@@ -125,7 +127,7 @@ function tabMarkup(tab) {
     +'<div class="sd-row"><dt data-review-label></dt><dd data-number="reviews" data-format="reviews"></dd></div>'
     +row('satisfaction','今月の来館者満足度','score')+row('reputation','評判による来訪倍率','factor')
     +row('waterQuality','展示水域の平均水質','score')+row('exhibitHealth','展示個体の平均健康度','score')
-    +row('fishFactor','展示魚による倍率','factor')+row('receptionFactor','受付職員による倍率','factor')
+    +row('fishFactor','展示魚の有無による倍率','factor')+row('careFactor','健康・水質による来訪倍率','factor')+row('receptionFactor','受付職員による倍率','factor')
     +'</dl><p class="sd-ledger-note" data-note="source"></p></details></section>';
 }
 
@@ -251,7 +253,8 @@ function fillDashboard(d, animate) {
     cashChange:finite(finance.cashChange)?'月初比 '+changeText(finance.cashChange,'money'):'月初残高の記録待ち',
     admissions:finite(visitors.today)?'今日の来館 '+formatValue(visitors.today,'people'):'今日の来館者は未集計',
     profitBasis:'未払固定費を控除',
-    draw:(rating.feature?'★ 目玉展示　'+rating.feature+'　':'')+
+    draw:rating.careFactor < 1 ? '健康・水質の低下で来訪倍率 '+formatValue(rating.careFactor,'factor')+'。生体の「飼育」で給餌と清掃を確認しよう。'
+      :(rating.feature?'★ 目玉展示　'+rating.feature+'　':'')+
       (rating.variety?'元気な展示魚は'+rating.variety+'種。':'入口から見学できる水槽と魚の調子を確認しよう。')+
       (rating.variety && rating.variety<5?' あと1種で展示の集客効果＋3%。':'')+
       (rating.variety && !rating.feature?' レア度3以上でさらに＋10%。':''),
@@ -284,6 +287,8 @@ function fillDashboard(d, animate) {
   d.date.textContent=date.year+'年'+date.month+'月'+date.day+'日';
   const totalLabel=d.body.querySelector('[data-total-label]');
   if(totalLabel)totalLabel.textContent=visitors.totalExact?'累計来館者数':'記録で確認できた来館者数';
+  const ticket=d.body.querySelector('.sd-ticket');
+  if(ticket)ticket.hidden=!d.snapshot.hasTicket;
   const reviewLabel=d.body.querySelector('[data-review-label]');
   if(reviewLabel)reviewLabel.textContent=rating.reviewsExact===false?'記録開始後の回答数':'今月の回答数';
   for(const node of d.body.querySelectorAll('[data-note]')) {

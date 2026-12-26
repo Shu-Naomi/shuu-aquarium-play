@@ -4,7 +4,7 @@ import { capacityOf, SPECIES } from './model.js';
 import { EQUIPMENT } from './economy.js';
 import { isJoint, jointGroup } from './joint-tanks.js';
 import { animalsAt, RESERVE_LOCATION } from './animal-records.js';
-import { CARE_BALANCE as B, CARE_PROFILES } from './care-balance.js';
+import { CARE_BALANCE as B, CARE_PROFILES, displayConcern } from './care-balance.js';
 import { canSupplyFeed, consumeFeed } from './care-supplies.js';
 import { observeAnimal } from './species-collection.js';
 import { staffStationReachable } from './staff-stations.js';
@@ -455,5 +455,8 @@ export function exhibitCareBonus(state, tank) {
   if (!e.count) return 0;
   const experience = e.health * .45 + e.quality * .35 + e.compatibility * .20;
   const interest = speciesInterest(new Set(e.animals.map(animal => animal.species)));
-  return clamp(Math.round((experience - 70) / 5 + 4 * interest * experience / 100), -10, 10);
+  const bonus = clamp(Math.round((experience - 70) / 5 + 4 * interest * experience / 100), -10, 10);
+  if (state.mode === 'creator') return bonus;
+  const concern = e.animals.reduce((sum, animal) => sum + displayConcern(animal.health, e.quality), 0) / e.count;
+  return bonus - Math.round(45 * concern);
 }

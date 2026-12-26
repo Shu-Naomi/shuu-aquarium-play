@@ -37,8 +37,9 @@ function corner(g,x,y,w,h,color) {
     rect(g,cx+(sign===-1?-5:0),cy,6,2,color);rect(g,cx,cy+(up===-1?-5:0),2,6,color);
   }
 }
-function letters(g,text,x,y,color=P.cream,size=9,align='center') {
-  g.font=`bold ${size}px sans-serif`;g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;g.fillText(text,x,y);
+function letters(g,text,x,y,color=P.cream,size=9,align='center',maxWidth=KITCHEN_SIZE.width) {
+  g.font=`bold ${size}px sans-serif`;g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;
+  g.fillText(text,x,y,maxWidth);
 }
 function sprite(g,id,x,y,phase='stock') {
   g.save();g.translate(Math.round(x)-16,Math.round(y)-12);drawKitchenIcon(g,id,phase);g.restore();
@@ -166,7 +167,9 @@ function pantry(g,d,hits){
     if(!pantryFood(g,r.id,dx,y+(wide?21:15),wide?59:52,wide?39:30))rawIngredient(g,r.id,dx,y+15);
     const left=wide?cx:x+2,bw=wide?w/2-4:w-5,top=y+(wide?11:29),bh=wide?22:14;
     bevel(g,left,top,bw,bh,open?'#fff0b9':'#452939',open?'#fffceb':'#dfac75','#35212a');
-    letters(g,r.shelfName,left+bw/2,top+bh/2+.5,open?'#512d20':'#fff4d5',wide?11:10);
+    // With all seven recipes unlocked, long labels can cross into the next
+    // ingredient. Preserve the label height and keep the full name on its tray.
+    letters(g,r.shelfName,left+bw/2,top+bh/2+.5,open?'#512d20':'#fff4d5',wide?11:10,'center',bw-4);
     if(open){
       badge(g,x+11,y+10,kitchenNumber(d.orders,ticket),ticket===d.selectedOrder);
       corner(g,x+1,y+1,w-3,h-2,'#fff2a0');
