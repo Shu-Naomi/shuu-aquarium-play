@@ -342,7 +342,12 @@ function shoppingInterest(state, v, item, status) {
   const favorite = v.id % VISIT_TYPES.length === typeIndex;
   const others = state.visitors.filter(guest => guest !== v && guest.targetId === item.id &&
     (guest.phase === 'commerce' || guest.phase === 'using')).length;
-  const priceRatio = (status.meal?.basePrice ?? status.product.price) / Math.max(1, status.meal?.price ?? status.settings.price);
+  const base = status.meal?.basePrice ?? status.product.price;
+  const price = status.meal?.price ?? status.settings.price;
+  // Repeated chances to shop on a single visit made extreme markups more
+  // profitable than a busy shop. Keep discounts and standard prices intact.
+  const markup = isCreator(state) ? 0 : Math.max(0, price / base - 1);
+  const priceFactor = Math.min(1.6, base / Math.max(1, price)) / (1 + markup * markup);
   const appeal = (favorite ? .93 : .59) * (1 + .12 * (item.level - 1));
   // A real line is part of the director's service. People eating or holding a
   // finished purchase are no longer competitors for an order at this desk.
@@ -352,7 +357,7 @@ function shoppingInterest(state, v, item, status) {
   // A convenient souvenir stop helps a sale, never bypasses the stock,
   // staffing, crowding or price checks, and does not grant extra purchases.
   const convenience = visitingFromDisplay(state,item,v) ? 1.25 : 1;
-  const chance = Math.min(.98, interest * convenience * Math.min(1.6, priceRatio));
+  const chance = Math.min(.98, interest * convenience * priceFactor);
   const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
     (v.commercePurchases?.length ?? 0) * 31) % 101 + .5) / 101;
   return chance - roll;
@@ -664,7 +669,7 @@ export function visitorDemand(state) {
   const reputation = Math.min(1, Math.max(REPUTATION.minimumDemand,
     1 + (reviews - REPUTATION.fullDemandScore) * REPUTATION.demandPerPoint));
   const fishReceptionFactor = fishFactor * receptionFactor;
-  const appeal = fishReceptionFactor * reputation;
+  const appeal = fishReceptionFactor * conditions.careFactor * reputation;
   return {...conditions, fishFactor, receptionFactor, reputation, fishReceptionFactor, reviewSource,
     adultDemand:appeal * Math.min(1, 1200 / Math.max(1, state.admission ?? 1200)),
     childDemand:appeal * Math.min(1, 600 / Math.max(1, state.childAdmission ?? 600))};
@@ -1086,11 +1091,12 @@ export function advanceDirectorWork(state, deltaMinutes, options) {
   return advance(state,Math.min(6,seconds*30),{...options,stopOnEvent:true,untilOrder:true});
 }
 
-export function advance(state, deltaMinutes, { stopOnEvent = false, building = false, untilOrder = false } = {}) {
+export function advance(state, deltaMinutes, { stopOnEvent = false, building = false, untilOrder = false, stopAtVisits = null } = {}) {
   const onDuty = !!state.directorShift;
   const paused = isCreator(state) ? building && state.creatorSettings.pauseBuilding : !state.hasOpened;
   if (paused || (onDuty && state.speed === 0) || !(deltaMinutes > 0) || !Number.isFinite(deltaMinutes) || state.bankrupt) return { advanced: 0 };
   initialize(state);
+  const watchVisits = !onDuty && stopAtVisits !== null && state.venueGrowth?.visits < stopAtVisits;
   const start = state.minute + state.clockFraction;
   const amount = state.clockFraction + deltaMinutes;
   const whole = Math.floor(amount + EPSILON);
@@ -1119,8 +1125,11 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     }
     state.minute++;
     const result = tick(state);
+    // Stop map fast-forward at the actual admission, even when an
+    // equipment notice coincides with the same tick. Never end a shift.
+    const reached = watchVisits && state.venueGrowth.visits >= stopAtVisits;
     if (!result) {
-      if (untilOrder && !directorIdleForward(state)) {
+      if (reached || (untilOrder && !directorIdleForward(state))) {
         state.clockFraction = 0;
         break;
       }
@@ -1128,7 +1137,7 @@ export function advance(state, deltaMinutes, { stopOnEvent = false, building = f
     }
     if (!careEmergency || result.careEmergency) event = result.event ?? result;
     careEmergency ||= result.careEmergency === true;
-    if (stopOnEvent || state.bankrupt || (careEmergency && (onDuty || state.speed > 1))) {
+    if (reached || stopOnEvent || state.bankrupt || (careEmergency && (onDuty || state.speed > 1))) {
       pauseForAlert(state);
       state.clockFraction = 0;
       break;

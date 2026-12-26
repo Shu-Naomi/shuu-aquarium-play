@@ -375,18 +375,13 @@ function actors(g,layout,active,step,hits,a){
     const cycle=walking?290:1800;
     drawReceptionGuest(g,v,x,y,{mood,pose,phase:((now+v.id*97)%cycle)/cycle});
     if(selected){
-      const goods=shopItems(o),kinds=[...new Set(goods)],width=kinds.length>1?56:40;
+      const goods=shopItems(o),width=goods.length===1?40:goods.length*26+4;
       const cx=Math.min(SHOP_SIZE.width-width,x-width/2),cy=y-h-43;
       frame(g,cx,cy,width,35,navy,'#ffe794','#fff2c6',2);
       R(g,x-4,cy+34,9,3,navy);R(g,x-2,cy+37,5,2,navy);
       R(g,x-3,cy+32,7,3,'#fff2c6');R(g,x-1,cy+35,3,2,'#fff2c6');
       if(goods.length===1)souvenir(g,cx+2,cy+2,o.recipeId,1.5);
-      else kinds.forEach((id,i)=>{
-        const mid=cx+(i+.5)*width/kinds.length;
-        souvenir(g,mid-12,cy+3,id);
-        frame(g,mid-8,cy+23,16,10,navy,navy,'#14655c',1);
-        numbers(g,goods.filter(v=>v===id).length,mid,cy+25,1,ivory);
-      });
+      else goods.forEach((id,i)=>souvenir(g,cx+3+26*i,cy+7,id));
       if(step==='hand')hits.push({action:'hand',order:o.id,value:String(o.visitorId),label:'お客さん'+o.visitorId+'にお渡し',
         x:Math.min(424,x-28),y:y-h-42,w:56,h:h+48});
     }

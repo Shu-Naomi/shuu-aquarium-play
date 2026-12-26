@@ -51,6 +51,11 @@
 .sd-record::before { content:""; display:inline-block; width:6px; height:6px; margin:0 6px 1px 1px; background:var(--sd-gold); transform:rotate(45deg); }
 .sd-collection { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:34px; margin-top:5px; padding:3px 4px; color:var(--sd-muted); font-size:13px; }
 .sd-collection .sprite { width:21px; }
+.sd-collection .sd-ticket {
+  margin-inline-start:auto; border:1px dashed #f7d390; border-radius:4px;
+  background:#493c2e; color:#ffe3a4; min-height:32px; font-size:13px; font-weight:700;
+  padding:3px 8px; white-space:nowrap;
+}
 .sd-collection b { color:var(--sd-ink); font-size:15px; }
 .sd-separator { color:#6c8790; }
 .sd-priority-warning { display:flex; align-items:center; width:100%; gap:7px; margin-top:4px; padding:4px 8px; min-height:28px; text-align:left; line-height:1.2; font-size:13px; border:1px solid #8e7959; border-radius:4px; background:#373a37; color:#f8dfac; }

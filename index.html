@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./publicity.css">
   <link rel="stylesheet" href="./trend-chart.css">
   <link rel="stylesheet" href="./venue-honors.css">
+  <link rel="stylesheet" href="./admission-ticket.css">
   <link rel="stylesheet" href="./staff-status.css">
   <link rel="stylesheet" href="./personnel-ui.css">
   <link rel="stylesheet" href="./detail-status.css">
@@ -129,8 +130,17 @@
             <a id="app-version" aria-label="ゲームバージョン"></a>
           </div>
         </div>
-        <button type="button" data-action="save"><span class="sprite icon-save" aria-hidden="true"></span>保存</button>
+        <button type="button" data-action="save" aria-label="保存"><span class="sprite icon-save" aria-hidden="true"></span><span class="save-label">保存</span></button>
         <button type="button" id="fullscreen-toggle" title="全画面表示" aria-label="全画面表示" aria-pressed="false"><span class="fullscreen-glyph" aria-hidden="true">⛶</span><span class="fullscreen-label">全画面</span></button>
+      </div>
+      <div id="placement-stepper" role="group" aria-label="仮置きの微調整" hidden>
+        <div id="step-buttons" hidden>
+          <button type="button" data-action="step-draft" data-step="nw" aria-label="左上へ">↖</button>
+          <button type="button" data-action="step-draft" data-step="ne" aria-label="右上へ">↗</button>
+          <button type="button" data-action="step-draft" data-step="sw" aria-label="左下へ">↙</button>
+          <button type="button" data-action="step-draft" data-step="se" aria-label="右下へ">↘</button>
+        </div>
+        <button type="button" id="step-toggle" data-action="step-toggle" aria-expanded="false" aria-controls="step-buttons">微調整</button>
       </div>
       <button type="button" data-action="directory" id="directory-toggle" aria-controls="panel" hidden>
         <span id="directory-icon" aria-hidden="true"></span><span><b>館内案内</b><small>営業・ミニゲーム</small></span>
@@ -158,6 +168,25 @@
       <span class="reef right sprite icon-coral" aria-hidden="true"></span>
     </nav>
   </main>
+  <div id="souvenir" role="dialog" aria-modal="true" aria-labelledby="pass-title" aria-describedby="pass-note" hidden>
+    <div id="pass-wrap">
+      <section id="pass-card">
+        <div id="pass-print">
+          <div class="pass-head"><span id="pass-name"></span><span id="pass-rank"></span></div>
+          <div class="pass-number"><span id="pass-title">記念入館券</span><strong>100,000</strong><span id="pass-unit">人目</span></div>
+          <p id="pass-note" aria-live="polite"></p>
+          <div class="pass-date"><time id="pass-date"></time><i aria-hidden="true"></i></div>
+        </div>
+        <button type="button" id="pass-shu" aria-label="シュウをなでる">
+          <span id="pass-canvas"><canvas width="320" height="320"></canvas></span>
+          <canvas width="94" height="82" id="pass-pixel" hidden></canvas>
+          <span class="pass-pat">なでなで ♡</span>
+          <span id="pass-heart" aria-hidden="true">♥</span>
+        </button>
+      </section>
+      <div id="pass-options"><span id="pass-status"></span><button type="button" id="pass-return">館に戻る　→</button></div>
+    </div>
+  </div>
   <section id="closure-screen" aria-labelledby="closure-title" hidden>
     <div class="closure-card">
       <div class="closure-water" aria-hidden="true">

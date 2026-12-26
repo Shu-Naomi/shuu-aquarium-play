@@ -32,6 +32,18 @@ export const stationPose = item => [item.type,item.x,item.y,item.rot ?? 0].join(
 export const routeToFoot = (state,from,to) =>
   staffRoute(state,from,{x:to.x-.5,y:to.y-.5})?.map(p=>({x:p.x+.5,y:p.y+.5})) ?? null;
 
+// Placement hints must refer to the same side opening and turn that a
+// worker will actually use, even for a rotated or half-obstructed counter.
+export function stationEntrances(item) {
+  const spec = stations[item.type];
+  if (!spec) return [];
+  const {w}=CATALOG[item.type];
+  const entries=[[-.5,Math.floor(spec.y)+.5,-.5,spec.y]];
+  if (spec.right) entries.push([w+.5,Math.floor(spec.y)+.5,w+.5,spec.y]);
+  if (spec.rear) entries.push([spec.x,-.5,spec.x,-.5]);
+  return entries.map(([ex,ey,bx,by]) => ({entry:local(item,ex,ey),bend:local(item,bx,by)}));
+}
+
 function inspectStation(state, item) {
   const inside = openingAccess(state).inside;
   if (!inside) return null;
@@ -57,13 +69,9 @@ function inspectStation(state, item) {
   if (!spec) return null;
   // Retain every other obstacle, including wall edges on the venue boundary.
   const aisleView={...state,items:state.items.filter(e=>e!==item)};
-  const {w}=CATALOG[item.type], spot=local(item,spec.x,spec.y);
-  const entries=[[-.5,Math.floor(spec.y)+.5,-.5,spec.y]];
-  if (spec.right) entries.push([w+.5,Math.floor(spec.y)+.5,w+.5,spec.y]);
-  if (spec.rear) entries.push([spec.x,-.5,spec.x,-.5]);
+  const spot=local(item,spec.x,spec.y);
   const sites=[];
-  for (const [ex,ey,bx,by] of entries) {
-    const entry=local(item,ex,ey), bend=local(item,bx,by);
+  for (const {entry,bend} of stationEntrances(item)) {
     if (routeToFoot(state,spawn,entry) && clearStaffSegment(state,entry,bend) && clearStaffSegment(aisleView,bend,spot))
       sites.push({entry,bend,spot,facing:front[item.rot||0]});
   }

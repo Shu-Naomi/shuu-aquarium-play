@@ -4,7 +4,7 @@ import { staffAssignments } from './staff-assignments.js';
 import { growthDemandFactors } from './venue-growth.js';
 import { publicityFactor, publicityInterval } from './publicity.js';
 import { SPECIES } from './species-catalog.js';
-import { CARE_BALANCE } from './care-balance.js';
+import { CARE_BALANCE, displayConcern } from './care-balance.js';
 import { MAX_VISITORS, isCreator } from './modes.js';
 
 // Provisional capacity and arrival rules. Durations are simulated minutes per arrival attempt.
@@ -40,19 +40,24 @@ function arrivalLayout(state) {
 // Count species, not heads or individual segments of a joined tank.
 // A change to stock or animal care takes effect without invalidating the map.
 export function exhibitDraw(state) {
-  const neutral = {variety:0, feature:null, featureId:null, exhibitFactor:1};
+  const neutral = {variety:0, feature:null, featureId:null, exhibitFactor:1, careFactor:1};
   if (isCreator(state)) return neutral;
   const {groups} = arrivalLayout(state);
-  const visible = new Set();
+  const visible = new Map();
   for (const group of groups) {
-    if (group.some(part => part.quality < CARE_BALANCE.quality[0])) continue;
-    for (const part of group) if (part.fish.length) visible.add(part.id);
+    const quality = Math.min(...group.map(part => part.quality ?? CARE_BALANCE.initialQuality));
+    for (const part of group) if (part.fish.length) visible.set(part.id, quality);
   }
   if (!visible.size) return neutral;
   const seen = new Set();
   let feature = null, featureId = null;
+  let concern = 0, displayed = 0;
   for (const animal of state.animals ?? []) {
-    if (!visible.has(animal.locationId) || animal.health < CARE_BALANCE.health[0] || animal.stress >= CARE_BALANCE.stress[0]) continue;
+    const quality = visible.get(animal.locationId);
+    if (quality == null) continue;
+    concern += displayConcern(animal.health, quality);
+    displayed++;
+    if (quality < CARE_BALANCE.quality[0] || animal.health < CARE_BALANCE.health[0] || animal.stress >= CARE_BALANCE.stress[0]) continue;
     const species = SPECIES[animal.species];
     if (!species) continue;
     seen.add(species.id);
@@ -63,7 +68,10 @@ export function exhibitDraw(state) {
   }
   const variety = seen.size;
   const bonus = Math.min(4,Math.max(0,variety-1))*3 + (feature ? 10 : 0);
-  return {variety, feature:feature?.name ?? null, featureId, exhibitFactor:(100+bonus)/100};
+  // Every visible fish counts once, even in a multi-segment tank. At the
+  // worst extreme retain the same admission opportunity as an empty hall.
+  const careFactor = displayed ? 1 - .65 * concern / displayed : 1;
+  return {variety, feature:feature?.name ?? null, featureId, exhibitFactor:(100+bonus)/100, careFactor};
 }
 
 export function arrivalConditions(state) {

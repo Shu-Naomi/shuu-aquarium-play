@@ -1,4 +1,4 @@
-import { openingAccess, CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, validateBuild, commitBuild, buildCost, upgrade, transfer, setTankWater } from './model.js';
+import { openingAccess, CATALOG, SPECIES, AQUARIUM_NAME_LIMIT, createGame, createSampleGame, loadGame, saveGame, landBounds, nextExpansion, expandLand, salePrice, sellStock, upgradeCost as upgradePrice, capacityOf as capacity, previewBuild, validateBuild, commitBuild, buildCost, upgrade, transfer, setTankWater } from './model.js';
 import { advance, advanceDirectorWork, bootstrapVisitors, dateParts, dateMinute, isOpen, openingReadiness, openingChecklist, startBusiness, stopCreatorBusiness, setAdmission, syncVisitorRoutes, timeRate, setCreatorSetting, setCreatorTime, MAX_VISITORS, OPEN, CLOSE } from './simulation.js';
 import { isCreator, supportsService } from './modes.js';
 import { guideIcon } from './guide-icons.js';
@@ -20,13 +20,15 @@ import { floorSwatchURL } from './building-art.js';
 import { createWalk } from './walk.js';
 import { currentShu } from './shu.js';
 import { drawShuPortrait, petShu, preferShu2D, shu2DOnly } from './shu-3d.js';
-import { growthSnapshot, markGrowthEndingViewed } from './venue-growth.js';
+import { growthSnapshot, markGrowthEndingViewed, admissionKeepsake, VISITOR_MILESTONE } from './venue-growth.js';
+import { createAdmissionTicket, ticketNotice } from './admission-ticket.js';
 import { rankingSnapshot, takeVenueHonor } from './venue-ranking.js';
 import { showVenueHonor, clearVenueHonor, primeRankSound, rankSoundEnabled, toggleRankSound, endingMarkup, drawEnding } from './venue-honors.js';
 import { statusDashboard } from './status-data.js';
 import { currentPublicity, publicitySnapshot, startPublicity } from './publicity.js';
 import { syncDashboardLayout, setStatusDashboardTab, mountStatusDashboard, updateStatusDashboard, unmountStatusDashboard } from './status-dashboard.js';
 import { DEFAULT_LOOK_SETTINGS, loadLookSettings, normalizeLookSettings, saveLookSettings } from './walk-settings.js';
+import { constructionAccess } from './build-access.js';
 import { planPurchases, commitBatch, strokeGridPoints, strokeWallEdges } from './build-batch.js';
 import { isJoint, orientJointDraft } from './joint-tanks.js';
 import { isEdgeType, edgeKey, wallSideAt } from './edge-walls.js';
@@ -112,6 +114,8 @@ const initial=slot && inspectSlot(slot);
 if(!initial || protectedSlot(initial))slot=null;
 // A fresh field behind the chooser is never saved before a mode is selected.
 let game=slot?initial.state:createGame('management',{difficulty:'normal',advisorEnabled:false});
+const ticket=createAdmissionTicket();
+let announceTicket=ticketNotice(game);
 let pendingSlot=null;
 let pendingManagement=null;
 let warningSignature='', adviceText='', adviceUntil=0;
@@ -297,7 +301,7 @@ function showMap(state){
   speciesBrowser=newSpeciesBrowser();browserData=null;
   animalTab='care';careList=defaultCareList();displayAnimalId=null;careReturn=false;lastCareMinute=-1;
   personnelView?.destroy();personnelView=null;personnelState=personnelSelection();
-  game=state;syncGuide(game);syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
+  game=state;announceTicket=ticketNotice(game);syncGuide(game);syncStaffWork(game);staffId=null;skipTarget=null;lastFrame=null;hudKey='';buildTab='catalog';offerSpecies='';displaySpecies='';view.zoom=1;
   warningSignature='';adviceText='';adviceUntil=0;
   clearDraft();closePanel();dashboardTab='overview';noticeBack='';scene.resetCamera?.();resumeSetup();setHud();
   facilityCategory='all';facilityScroll=0;
@@ -701,7 +705,8 @@ function commerceFigures(e,status){
   const shelf=e.type==='shop' && settings.shopLines?shopShelf(e):[];
   const nearby=nearbyDisplays(game,e).length;
   return {
-    status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。':status.label,
+    status:status.label==='利用位置へ通行不可'?'通行不可 · 施設の正面に通路をつなぐか、向きを変えてね。'
+      :status.label==='職員用通路が塞がっている'?'職員口がふさがっているよ。「設備・配置」から移設を選んで「！」の場所を確認しよう。':status.label,
     staff:product.role?(staff?staff.name+'（'+product.role+'）':product.role+'が未配置'):'無人販売',
     stock:settings.stock+' / '+storageCapacity(e), price:yen(settings.price),
     full:shelf.length?shelf.every(g=>g.stock===g.capacity):settings.stock>=storageCapacity(e),
@@ -709,7 +714,7 @@ function commerceFigures(e,status){
       : '水槽の観覧場所からレジまで、歩いて4マス以内が目安だよ。',
     todayWalkIns:(today.fromDisplay??0)+'人',monthWalkIns:(month.fromDisplay??0)+'人',
     stockLines:shelf.map(g=>g.name+' '+g.stock+'/'+g.capacity).join('、'),
-    todayUsers:today.units+'人',monthUsers:month.units+'人',todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
+    todayUsers:today.units+(e.type==='restaurant'?'品':'人'),monthUsers:month.units+(e.type==='restaurant'?'品':'人'),todayRevenue:yen(today.revenue),monthRevenue:yen(month.revenue),
     todayCost:yen(today.cost),monthCost:yen(month.cost),todayGross:yen(today.revenue-today.cost),monthGross:yen(month.revenue-month.cost),
     toggle:settings.enabled?'営業を休止':'営業を再開',auto:'自動補充 '+(settings.autoRestock?'ON':'OFF')
   };
@@ -729,7 +734,7 @@ function commercePanel(e){
     const periodRow=(name,day,month)=>'<tr><th scope="row">'+name+'</th><td>'+value(day)+'</td><td>'+value(month)+'</td></tr>';
     return '<section class="commercial-panel">'+label
       +'<table class="commercial-sales" aria-label="施設の販売成績"><thead><tr><th scope="col">販売成績</th><th scope="col">本日</th><th scope="col">当月</th></tr></thead><tbody>'
-      +periodRow('利用者数','todayUsers','monthUsers')
+      +periodRow(e.type==='restaurant'?'提供数':'利用者数','todayUsers','monthUsers')
       +(e.type==='shop'?periodRow('うち近くの展示から','todayWalkIns','monthWalkIns'):'')
       +periodRow('売上','todayRevenue','monthRevenue')
       +periodRow('商品原価','todayCost','monthCost')+periodRow('粗利益','todayGross','monthGross')+'</tbody></table>'
@@ -743,6 +748,7 @@ function commercePanel(e){
     +'<form id="commerce-price-form"><label for="commerce-price">'+esc(product.name)+'の'+priceLabel+'（円）</label>'
     +'<input id="commerce-price" type="number" inputmode="numeric" min="0" max="'+MAX_COMMERCE_PRICE+'" step="1" required value="'+settings.price+'">'
     +'<button type="submit" class="btn primary">価格を反映</button></form>'
+    +(!isCreator(game)?'<p class="note">標準価格 '+yen(product.price)+'。大幅に値上げすると買う人が減るよ。</p>':'')
     +row('現在の'+priceLabel,value('price'))+row(e.type==='restaurant'?'カレー1食の原価':'1回あたりの原価',yen(product.cost))
     +(figures.stockLines?row('商品別の在庫',value('stockLines')):row('在庫 / 上限',value('stock')))
     +'<div class="commercial-controls">'+btn('commerce-auto',value('auto'),'','aria-pressed="'+settings.autoRestock+'"')
@@ -1122,7 +1128,7 @@ function facilityReport(summary, id, current){
     const e=item(f.id), where=e?'（'+(e.x+1)+', '+(e.y+1)+'）':current?'（撤去済み）':'';
     const label=esc(CATALOG[f.type].name+' '+f.id+where);
     const heading=current && e?'<button type="button" class="btn" data-select="'+esc(e.id)+'">'+label+'</button>':label;
-    return '<div class="section-title">'+heading+'</div>'+row('利用者 / 売上',f.units+'人 / '+yen(f.revenue))
+    return '<div class="section-title">'+heading+'</div>'+row(f.type==='restaurant'?'提供数 / 売上':'利用者 / 売上',f.units+(f.type==='restaurant'?'品':'人')+' / '+yen(f.revenue))
       +row('商品原価 / 粗利益',yen(f.cost)+' / '+signedYen(f.revenue-f.cost))+directorSalesRows(f);
   }).join('');
   return '<details id="'+id+'"'+open+'><summary class="btn">施設別の成績（'+summary.facilities.length+'施設）</summary>'+entries+'</details>';
@@ -1153,7 +1159,7 @@ function monthReport(r,detailsId){
   return s+entry('精算後の現金残高',r.cash);
 }
 function managementSnapshot(){
-  return {...statusDashboard(game),publicity:publicitySnapshot(game),growth:growthSnapshot(game),ranking:rankingSnapshot(game),name:game.aquariumName||'潮音水族館',warnings:currentWarnings};
+  return {...statusDashboard(game),hasTicket:!!admissionKeepsake(game),publicity:publicitySnapshot(game),growth:growthSnapshot(game),ranking:rankingSnapshot(game),name:game.aquariumName||'潮音水族館',warnings:currentWarnings};
 }
 function managementTools(){
   const controls=[];
@@ -1538,6 +1544,30 @@ function rotateDraft(){
   if(isRepeatTool(d) && d.x!==null && view.batchDrafts.length)view.batchDrafts.at(-1).rot=d.rot;
   renderDraft();
 }
+function toggleStepper(open){
+  view.stepping=open;
+  const toggle=$('step-toggle');
+  $('step-buttons').hidden=!open;
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.textContent=open?(view.draft.subcell?'半マス':'1マス')+' ▾':'微調整';
+  toggle.setAttribute('aria-label',open?'微調整を閉じる':'仮置きの位置を微調整');
+}
+function stepDraft(direction){
+  const d=view.draft;
+  if(!d || page || paintStroke || $('placement-stepper').hidden)return;
+  const pos=scene.stepDraft(d,direction);
+  if(!insideParcel(pos)){toast('敷地の端だよ');return;}
+  // Preserve the chosen edge for walls. Gates can turn at a corner as
+  // they do on a tap. In a batch only the last uncommitted piece moves.
+  const piece=d.type==='door'||d.type==='exit'?pieceAt(d,pos):{...d,...pos};
+  if(isRepeatTool(d)){
+    const prior=view.batchDrafts.slice(0,-1);
+    if(prior.some(p=>samePlace(p,piece))){toast('そこにはもう仮置きがあるよ');return;}
+    view.batchDrafts[prior.length]=isJoint(d.type) && !manualJointRotation
+      ?orientJointDraft(game.items,prior,piece):piece;
+    showLastBatchDraft();
+  }else previewPiece(d,piece);
+}
 function firstSpot(d){
   const {w,h}=landBounds(game),mx=Math.floor(w/2),my=Math.floor(h/2),positions=[];
   // Keep the first exhibit and its fish visible beside the desk in projection.
@@ -1588,10 +1618,25 @@ function beginDraft(kind,type,e=null,mountWall=null,guided=false,finish='',roomI
     d.single=true;previewPiece(d,{...d,x:mountWall.x,y:mountWall.y,rot:mountWall.rot});
   }
 }
+function showConstructionAccess(plan) {
+  const {marks,warnings,restored}=constructionAccess(game,plan);
+  view.accessMarks=marks;
+  if(!marks.length)return;
+  const hint=$('draft-hint');
+  if(warnings.length){
+    hint.classList.add('route-warning');
+    hint.textContent='！ '+warnings[0]+(warnings.length>1?'　ほか'+(warnings.length-1)+'施設':'');
+  }else if(restored.length){
+    hint.textContent=restored[0];
+  }else{
+    hint.textContent=marks.some(m=>m.role==='職')?'「客」は来館者用、「職」は職員用の通路だよ':'「客」の側を通路に向けてね';
+  }
+  $('draftbar').querySelector('[data-action=confirm]').setAttribute('aria-describedby','draft-hint');
+}
 function renderRoomDraft(d,b){
   const key=JSON.stringify([d,game.layoutVersion,game.cash]);
   if(key===draftKey && (!batchProblem || batchCheckMinute===game.minute))return;
-  const {drafts,cost,upkeep,error}=planRoom(game,d.roomId,d.x,d.y,d.rot);
+  const {drafts,cost,upkeep,error,plan}=planRoom(game,d.roomId,d.x,d.y,d.rot);
   draftKey=key;batchProblem=error;batchCheckMinute=game.minute;
   view.batchDrafts=drafts;view.batchProblems=drafts.map(()=>error);
   b.classList.remove('choose-gate');
@@ -1601,13 +1646,20 @@ function renderRoomDraft(d,b){
     +'<small id="draft-hint" role="status" class="'+(error?'invalid':'')+'">'+esc(hint)+'</small></div>'
     +'<div class="draft-buttons">'+btn('suggest-room','おまかせ')+btn('rotate','回転')+btn('cancel','取消')
     +btn('confirm','増築確定','primary',error?'disabled':'')+'</div>';
+  showConstructionAccess(plan);
 }
 function renderDraft(){
   const d=view.draft,b=$('draftbar');
   b.hidden=!d;
+  const stepper=$('placement-stepper');
+  const hideSteps=!d || !Number.isFinite(d.x) || d.mountOnly || ['remove','detach'].includes(d.kind);
+  if(stepper.hidden!==hideSteps){
+    stepper.hidden=hideSteps;
+    toggleStepper(false);
+  }
   const firstGate=game.setupStage==='entrance' && d?.type==='door';
   b.toggleAttribute('data-first-entrance',Boolean(firstGate));
-  if(!d){b.replaceChildren();return;}
+  if(!d){view.accessMarks=[];b.replaceChildren();return;}
   if(d.kind==='room'){renderRoomDraft(d,b);return;}
   if(isRepeatTool(d)){
     const drafts=view.batchDrafts,count=drafts.length;
@@ -1641,10 +1693,11 @@ function renderDraft(){
       +'<small id="draft-hint" role="status" class="'+(problem?'invalid':'')+'">'+esc(hint)+'</small></div>'
       +'<div class="draft-buttons">'+(d.type==='door'?btn('door-styles','デザイン'):joint?btn('joint-shape',{'jointStraight':'次は曲線','jointCurve':'次は四方','jointHub':'次は直線'}[d.type]):'')
       +(direction?btn('rotate','回転'):'')+btn('undo-build','1個戻す','',count?'':'disabled')
-      +btn('cancel',count?'取消':'終了')+btn('confirm',count?count+'個を確定':'確定','primary',count&&!problem?'':'disabled')+'</div>';return;
+      +btn('cancel',count?'取消':'終了')+btn('confirm',count?count+'個を確定':'確定','primary',count&&!problem?'':'disabled')+'</div>';
+    showConstructionAccess(review?.plan);return;
   }
-  const problem=validateBuild(game,d),price=buildCost(game,d);
-  const key=JSON.stringify([d,problem,price,firstGate,game.cash]);if(key===draftKey)return;draftKey=key;
+  const {error:problem,plan}=previewBuild(game,d),price=buildCost(game,d);
+  const key=JSON.stringify([d,problem,price,firstGate,game.cash,game.layoutVersion]);if(key===draftKey)return;draftKey=key;
   const names={new:'単発配置',move:'移設・回転',remove:'撤去',detach:'水槽だけ外す',stock:'再設置'};
   const chooseStyle=d.type==='door' && d.kind==='new';
   b.classList.toggle('choose-gate',chooseStyle);
@@ -1654,6 +1707,7 @@ function renderDraft(){
     +(!['remove','detach'].includes(d.kind) && !d.mountOnly?btn('rotate','回転'):'')+btn('cancel','取消')
     +btn('confirm',firstGate?'設置確定':'確定','primary',problem?'disabled aria-describedby="draft-hint"':'')+'</div>';
   if(firstGate){
+    view.accessMarks=[];
     const unplaced=d.x===null;
     const hint=unplaced?'敷地の外周にある点線のマスをタップ':problem || '外周をタップで移動 · ここでよければ確定';
     b.innerHTML=design+'<div class="gate-guide"><strong>入口を置く</strong><small id="draft-hint" role="status" class="'+(problem&&!unplaced?'invalid':'')+'">'+esc(hint)+'</small>'
@@ -1669,6 +1723,7 @@ function renderDraft(){
   b.innerHTML=design+'<div class="draft-copy batch-copy"><strong>'+esc(equipmentName(d))+(canSwitchPlacement(d)?'':' · '+names[d.kind])+'</strong>'+placementChoice(d)
     +'<span>'+(removal?'撤去費':'予定額')+' '+yen(price.cost)+'　維持費 '+signedYen(price.upkeep)+'/月</span>'
     +'<small id="draft-hint" role="status" class="'+(problem&&!unplaced?'invalid':'')+'">'+esc(hint)+'</small></div>'+buttons;
+  showConstructionAccess(plan);
 }
 function submitDraft(){
   const d=view.draft;if(!d || page==='single-placement')return;
@@ -2111,6 +2166,8 @@ function doAction(action,b){
     }break;
     case 'detach-wall':if(e?.type==='wallTank')beginDraft('detach',e.type,e);break;
     case 'rotate':rotateDraft();break;
+    case 'step-toggle':toggleStepper($('step-buttons').hidden);break;
+    case 'step-draft':stepDraft(b.dataset.step);break;
     case 'joint-shape':
       if(isRepeatTool(view.draft) && isJoint(view.draft.type)){
         const d=view.draft;
@@ -2163,6 +2220,11 @@ function doAction(action,b){
       updateStatusDashboard(dashboardHost,managementSnapshot());break;
     }
     case 'finance':setPage('finance');break;
+    case 'admission-ticket':
+      if(page==='finance' && dashboardHost?.dataset.activeTab==='visitors' && dashboardHost.contains(b)){
+        ticket.open(game,b);
+      }
+      break;
     case 'venue-ending':
       if(page==='finance' && !isCreator(game) && game.venueGrowth?.rank===5){
         if(markGrowthEndingViewed(game))storeGame();
@@ -2438,8 +2500,13 @@ function refreshFinanceLedger(){
   button?.focus({preventScroll:true});body.scrollTop=top;
 }
 const ledgerMarkup=new WeakMap();
+function canShowTicket(){
+  return slot && !backgrounded && !game.bankrupt && !game.directorShift && !directorView &&
+    !walking && !view.draft && (!page || page==='finance');
+}
 function frame(now){
   if(!opening.hidden){lastFrame=null;requestAnimationFrame(frame);return;}
+  if(ticket.visible){ticket.paint(now);lastFrame=null;requestAnimationFrame(frame);return;}
   const delta=lastFrame===null?0:Math.max(0,(now-lastFrame)/1000);lastFrame=now;
   if(slot && !backgrounded && !game.bankrupt && !directorView?.holdsClock() && !readingReceptionResult() && (game.hasOpened || isCreator(game))){
     const onDuty=!!game.directorShift;
@@ -2449,7 +2516,8 @@ function frame(now){
     const amount=skipping?Math.min(720,Math.max(0,skipTarget-game.minute-(game.clockFraction||0))):delta*timeRate(clockMode,game.directorShift?.type)*game.speed;
     if(amount>0){
       const accelerated=skipping||game.speed>1;
-      const res=(onDuty?advanceDirectorWork:advance)(game,amount,{stopOnEvent:accelerated, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});
+      const stopAtVisits=canShowTicket() ? VISITOR_MILESTONE : null;
+      const res=(onDuty?advanceDirectorWork:advance)(game,amount,{stopAtVisits,stopOnEvent:accelerated, building:!!view.draft || ['build','expand','sell','upgrade'].includes(page)});
       if(onDuty && readingReceptionResult())storeGame();
       if(guide && (game.harborBook.count!==game.venueGrowth?.today.tickets ||
           game.harborBook.day!==Math.floor(game.minute/1440) || game.harborBook.layout!==game.layoutVersion)){
@@ -2466,6 +2534,12 @@ function frame(now){
   }
   if(!$('closure-screen').hidden){requestAnimationFrame(frame);return;}
   if(walking)walk.draw(now);else if(!personnelView && !directorView && (page!=='finance' || isCreator(game)))scene.draw(now);
+  if(announceTicket(game,canShowTicket())){
+    skipTarget=null;
+    game.speed=0;
+    storeGame();
+    ticket.open(game);
+  }
   if(page==='advisor')drawShuPortrait($('shu-portrait'),currentShu(game),now);
   directorView?.update();
   setHud();if(view.draft && now-lastDraftCheck>=300){renderDraft();lastDraftCheck=now;}
