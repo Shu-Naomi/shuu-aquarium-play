@@ -63,6 +63,19 @@ export function animalsAt(state, locationId) {
   return index.locations.get(locationId) ?? [];
 }
 
+// The tank stores species names. Match the nth visible fish of a species
+// to the nth individual of that species in this specific tank.
+export function displayCoat(state,locationId,species,index,fish){
+  if(!state?.harbor||!state.animals||!['tetra','guppy','clown','tang'].includes(species))return;
+  let n=0;
+  if(fish){
+    for(let i=0;i<index;i++)if(fish[i]===species)n++;
+  }else n=index;
+  for(const a of animalsAt(state,locationId)){
+    if(a.species===species && n--===0)return a.coat;
+  }
+}
+
 // Older callers can append species to the inventory before requesting a
 // transfer. Adopt these additions at the transaction boundary.
 export function adoptInventoryAdditions(state, locationId, fish) {

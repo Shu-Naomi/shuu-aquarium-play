@@ -1,6 +1,7 @@
 // One resident, one offscreen WebGL context. The two existing scene painters
 // still decide depth, occlusion, camera position and which object was tapped.
 import { mapDogPose, walkDogPose } from './walk-shu.js';
+import { restCue } from './shu-rest.js';
 import { SHU_TILE_SCALE } from './walk-shu-light.js';
 
 const actions = ['stand','sit','look','sniff','walk','wag'];
@@ -66,7 +67,7 @@ export function petShu(dog, now) {
   }
   state.release = now + 1650;
   // Pause only the transient resident, leaving its route and saved state alone.
-  dog.rest = Math.max(dog.rest || 0, 2.2);
+  if(!dog.idle&&(!dog.trip||dog.trip.phase==='walk'))dog.rest = Math.max(dog.rest || 0, 2.2);
   dog.moving = false;
 }
 
@@ -81,8 +82,8 @@ function render(dog, mode, now, pose, angle, pitch) {
   if (!renderer || renderer.gl?.isContextLost()) return null;
   const state = actor(dog);
   const sinceRelease = (now-state.release)/1000;
-  const pet = petStrength((now-state.pat)/1000,sinceRelease);
-  const portrait = mode === 'portrait';
+  const pet = mode==='snapshot'?1:petStrength((now-state.pat)/1000,sinceRelease);
+  const portrait = mode === 'portrait'||mode==='snapshot';
   const step = mode === 'map' ? 1000/16 : 1000/30;
   const action = actions.indexOf(pose.action);
   const last = state[mode];
@@ -103,12 +104,13 @@ function render(dog, mode, now, pose, angle, pitch) {
     // The sixth model's stride is .66 model units at 1.45 cycles/sec.
     const clock = portrait ? now*.001 : pose.action==='walk' ? dog.gait/(SHU_TILE_SCALE*.66*1.45) :
       dog.activeSeconds + (dog.paused && sinceRelease<.85 ? (now-state.pat)/1000 : 0);
-    const view = {a:portrait ? .22 : angle*(1-pet),pitch};
+    const view = {a:portrait ? .22 : angle*(1-pet),pitch,rest:portrait?null:restCue(dog)};
     const projected = mesh.animate(clock,view,weights,pet);
-    const unit = image.width*pixelsPerUnit/size;
+    const scale=view.rest?.bowl?pixelsPerUnit*.9:pixelsPerUnit;
+    const unit = image.width*scale/size;
     let software = last?.software;
     if (gl) {
-      paint(pixelsPerUnit);
+      paint(scale);
       if (gl.isContextLost() || (!last && gl.getError() !== gl.NO_ERROR)) throw Error('WebGL');
       // Preserve alpha for picking after the GL back buffer is discarded.
       const g = image.getContext('2d');
@@ -157,4 +159,11 @@ export function drawShuPortrait(canvas, dog, now) {
   g.clearRect(0,0,canvas.width,canvas.height);
   g.drawImage(frame.image,0,0,canvas.width,canvas.height);
   canvas.lastImageTime = actor(dog).portrait.stamp;
+}
+
+// Reuse the one resident and its existing renderer in the visit book.
+export function companionPortrait(dog,now,snapshot=false) {
+  if(!dog || !ready())return null;
+  // A held smile makes the saved print independent of the device's download delay.
+  return render(dog,snapshot?'snapshot':'portrait',snapshot?1875:now,{action:'sit',phase:1,heading:0},0,.175)?.image??null;
 }

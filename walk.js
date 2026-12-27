@@ -3,6 +3,8 @@ import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, W, H, landBounds, entrance, directorFits, rotatedSize } from './model.js';
 import { visitorSprite } from './life-art.js';
+import { specialistActor, bodySprite } from './harbor-people.js';
+import { pawStamp, outingSprite, dogPlace } from './shu-art.js';
 import { residentShu, walkShuSprite } from './shu.js';
 import { walkDogFrame } from './walk-shu.js';
 import { petShu, shu3DFrame } from './shu-3d.js';
@@ -165,7 +167,7 @@ export function exhibitFrustum(cam, dirX, dirY, focal, width, height, horizon) {
 // separate the bodies, using the walking camera's side of each plane.
 export function staffDepthOrder(objects,cam){
   objects.sort((a,b)=>b.dist-a.dist);
-  if(!objects.some(o=>o.person||o.shu))return objects;
+  if(!objects.some(o=>o.person||o.guest||o.shu))return objects;
   const edges=objects.map(()=>[]),incoming=new Uint16Array(objects.length);
   function nearer(a,b,axis,size,eye){
     return (a[axis]+a[size]<=b[axis]+.0001 && eye<=a[axis]+a[size]) ||
@@ -173,7 +175,7 @@ export function staffDepthOrder(objects,cam){
   }
   for(let i=0;i<objects.length;i++)for(let j=i+1;j<objects.length;j++){
     const p=objects[i],q=objects[j];
-    if(!p.person&&!q.person&&!p.shu&&!q.shu && !(p.group!==undefined && p.entity===q.entity))continue;
+    if(!p.person&&!q.person&&!p.guest&&!q.guest&&!p.shu&&!q.shu && !(p.group!==undefined && p.entity===q.entity))continue;
     const a=p.box,b=q.box;
     const first=nearer(a,b,'x','w',cam.x)||nearer(a,b,'y','h',cam.y);
     const second=nearer(b,a,'x','w',cam.x)||nearer(b,a,'y','h',cam.y);
@@ -337,7 +339,7 @@ export function walkResolution(width,height,dpr=1) {
   const w=Math.max(1,Math.floor(aligned>=limit*.8 ? aligned : Math.min(physical,limit)));
   return [w,Math.max(1,Math.round(w*ratio))];
 }
-export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSettings,isStaffPanelOpen=()=>false}) {
+export function createWalk(canvas,{getState,onExit,onStaff,onPort,onFacility,getLookSettings,isStaffPanelOpen=()=>false}) {
   let g=canvas.getContext('2d',{alpha:false});
   const textures=Object.fromEntries(['wall','door','bench','sign'].map(k=>[k,roomTexture(k)]));
   const sprites={plant:fixtureSprite('plant'),lamp:fixtureSprite('lamp')};
@@ -741,12 +743,13 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const yy=-width*scale*eye/p.z*across;
     g.save();g.transform(xx,xy,yx,yy,sx(p),sy(p,0));
     g.globalAlpha*=opacity;g.imageSmoothingEnabled=true;
-    g.drawImage(shuShadowStamp(kind),-1,-1,2,2);g.restore();
+    g.drawImage(kind==='print'?pawStamp():shuShadowStamp(kind),-1,-1,2,2);g.restore();
   }
   function walkingDog(state,now){
     const dog=residentShu(state,now);
     if(!dog)return null;
-    const {x,y}=dog.position,p=camera(x,y);
+    for(const m of dog.marks)paintGroundShadow(m.x,m.y,m.dx*2,m.dy*2,.11,.11,.48*Math.min(1,(4-dog.activeSeconds+m.time)/2),'print');
+    const {x,y,height=0}=dogPlace(dog),p=camera(x,y);
     // An offscreen resident must not trigger an atlas load or an illumination pass.
     if(p.z<=NEAR || Math.abs(p.x)>p.z*Math.tan(FOV*.5)+.55 || sy(p,.84)>h || sy(p,0)<0)return null;
     const dist=Math.hypot(cam.x-x,cam.y-y),toX=(cam.x-x)/dist,toY=(cam.y-y)/dist;
@@ -754,11 +757,19 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const light=walkShuLight(state,x,y,rightX,rightY);
     const view={distance:dist,now:sec,paused:!state.speed,
       viewElevation:Math.atan2(eye,dist),tankLight:light.tankLight,tankSide:light.tankSide};
-    const frame=shu3DFrame(dog,sideways,toward,view) || walkDogFrame(dog,sideways,toward,view);
-    const actor={shu:dog,box:{x,y,w:0,h:0},p,dist,light,frame,sideways,toward};
+    const model=shu3DFrame(dog,sideways,toward,view);
+    if(!model&&(dog.trip?.bowl||height||dog.idle)){
+      const image=outingSprite(dog,sideways,toward);
+      const length=.85*focal/p.z,ht=length*image.height/image.width;
+      return {shu:dog,box:{x,y,w:0,h:0},p,dist:height?0:dist,light,sideways,toward,
+        rect:{x:sx(p)-length/2,y:sy(p,height)-ht*.96,w:length,h:ht},
+        frame:{image,sx:0,sy:0,width:image.width,height:image.height,trip:true}};
+    }
+    const frame=model || walkDogFrame(dog,sideways,toward,view);
+    const actor={shu:dog,box:{x,y,w:0,h:0},p,dist:height?0:dist,light,frame,sideways,toward,raised:height>0};
     if(frame){
       const unit=focal/p.z*SHU_TILE_SCALE,scale=unit/frame.pixelsPerUnit;
-      const left=Math.round(sx(p)-frame.anchorX*scale),top=Math.round(sy(p,0)-frame.anchorY*scale);
+      const left=Math.round(sx(p)-frame.anchorX*scale),top=Math.round(sy(p,height)-frame.anchorY*scale);
       actor.rect={x:left,y:top,w:frame.width*scale,h:frame.height*scale};
       const yaw=(frame.direction||0)*Math.PI/8,sinYaw=Math.sin(yaw),cosYaw=Math.cos(yaw);
       const sinTilt=Math.sin((frame.close?32:12)*Math.PI/180);
@@ -799,7 +810,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     const dog=walkingDog(state,now);
     // Paint only on the floor. Furniture, glazing and people occlude the shadow
     // independently of whether they stand in front of the dog's head or body.
-    if(dog?.frame)drawWalkShuShadow(dog.shu,dog.frame,dog.light,paintGroundShadow,dog.pawOnFloor);
+    if(dog?.frame&&!dog.frame.trip&&!dog.raised)drawWalkShuShadow(dog.shu,dog.frame,dog.light,paintGroundShadow,dog.pawOnFloor);
     if(!outdoors)backgroundWalls(land);
     const objects=[];
     const visibleExhibit=exhibitFrustum(cam,dirX,dirY,focal,w,h,horizon);
@@ -828,6 +839,11 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
     for(const person of state.staff||[]){
       const pose=staffPose(person,state);
       if(pose && camera(pose.x,pose.y).z>.14)objects.push({person,pose,box:{x:pose.x,y:pose.y,w:0,h:0},dist:Math.hypot(cam.x-pose.x,cam.y-pose.y)});
+    }
+    const guest=specialistActor(state,now);
+    if(guest&&camera(guest.x,guest.y).z>.14){
+      const image=bodySprite(guest.id,guest);
+      if(image)objects.push({guest,image,box:{x:guest.x,y:guest.y,w:0,h:0},dist:Math.hypot(cam.x-guest.x,cam.y-guest.y)});
     }
     if(dog)objects.push(dog);
     drawnObjects=staffDepthOrder(objects,cam);
@@ -858,6 +874,15 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
         }
         return;
       }
+      if(o.guest){
+        if(o.dist<=VISITOR_FADE_NEAR)return;
+        const {guest,image}=o,height=1.59;
+        g.save();
+        g.globalAlpha*=Math.min(1,(o.dist-VISITOR_FADE_NEAR)/(VISITOR_FADE_FAR-VISITOR_FADE_NEAR));
+        g.imageSmoothingEnabled=true;
+        o.rect=billboard(guest.x,guest.y,height,height*image.width/image.height,image);
+        g.restore();return;
+      }
       const v=o.visitor||o.person.work;
       if(!o.person && o.dist<=VISITOR_FADE_NEAR)return;
       const fx=v.direction==='east'?1:v.direction==='west'?-1:0;
@@ -884,18 +909,18 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
   const probe=surface(1,1).getContext('2d',{willReadFrequently:true});
   function pickObject(point){
     const target={x:Math.floor(point.x*w/canvas.clientWidth),y:Math.floor(point.y*h/canvas.clientHeight)};
-    const touches=o=>o.person && o.rect && staffPixel(o.image,o.rect,target);
+    const touches=o=>(o.person||o.guest) && o.rect && staffPixel(o.image,o.rect,target);
     const workable=o=>onFacility && getState().mode==='management' && o.entity && o.dist<=3 &&
       (CATALOG[o.entity.type].capacity || ['counter','shop','restaurant','careStation','nursery'].includes(o.entity.type));
     const nearShu=o=>o.shu && o.frame?.projected && o.rect && target.x>=o.rect.x && target.x<o.rect.x+o.rect.w &&
       target.y>=o.rect.y && target.y<o.rect.y+o.rect.h;
     if(!drawnObjects.some(o=>nearShu(o)||touches(o)||workable(o)))return;
-    const previous=g;let person=null,facility=null,dog=null;
+    const previous=g;let person=null,guest=null,facility=null,dog=null;
     try{
       g=probe;g.save();g.translate(-target.x,-target.y);g.imageSmoothingEnabled=false;
       for(let i=drawnObjects.length-1;i>=0;i--){
         const obj=drawnObjects[i];
-        if(obj.person){if(touches(obj)){person=obj.person;break;}continue;}
+        if(obj.person||obj.guest){if(touches(obj)){person=obj.person;guest=obj.guest;break;}continue;}
         g.clearRect(target.x,target.y,1,1);drawObject(obj,getState());
         if(g.getImageData(0,0,1,1).data[3]>128){
           if(obj.shu && obj.frame?.projected)dog=obj.shu;
@@ -905,6 +930,7 @@ export function createWalk(canvas,{getState,onExit,onStaff,onFacility,getLookSet
       }
     }finally{probe.restore();g=previous;}
     if(dog)petShu(dog,performance.now());
+    else if(guest){input.reset();onPort?.(guest.id);}
     else if(person){input.reset();onStaff?.(person.id);}
     else if(facility){input.reset();onFacility(facility.id);}
   }

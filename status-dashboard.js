@@ -106,8 +106,9 @@ function tabMarkup(tab) {
       +metric('month','今月の来館者','icon-people','people','monthCompare')
       +metric('dayRecord','1日の最多','icon-profit','people','dayRecord')
       +metric('monthRecord','月間の最多','icon-chart','people','monthRecord')+'</div>'
-      +'<div class="sd-collection"><span data-total-label></span><b data-number="total" data-format="people"></b>'
-      +'<button class="sd-ticket" type="button" data-action="admission-ticket" aria-label="10万人の記念入館券を見る" hidden>記念入館券</button></div></div>'
+      +'<div class="sd-collection sd-attendance"><span data-total-label></span><span data-total-short></span><b data-number="total" data-format="people"></b>'
+      +'<button class="sd-voices" type="button" data-action="guest-voices" aria-haspopup="dialog" aria-label="お客さんの声・感想" hidden><span>お客さんの声</span><span class="sd-short">感想</span></button>'
+      +'<button class="sd-ticket" type="button" data-action="admission-ticket" aria-label="10万人の記念入館券を見る" hidden>記念<span>入館</span>券</button></div></div>'
       +'<div data-pane="demand" hidden><p class="sd-draw" data-note="draw"></p><dl class="sd-demand-facts">'
       +row('capacity','同時に滞在できる人数','people')+row('growthFactor','館の成長による集客倍率','factor')
       +row('exhibitFactor','展示による抽選頻度','factor')+row('arrivalInterval','入館抽選の間隔','minutes')+'</dl><p class="sd-same-day" data-note="visitorsCompare"></p>'
@@ -287,6 +288,10 @@ function fillDashboard(d, animate) {
   d.date.textContent=date.year+'年'+date.month+'月'+date.day+'日';
   const totalLabel=d.body.querySelector('[data-total-label]');
   if(totalLabel)totalLabel.textContent=visitors.totalExact?'累計来館者数':'記録で確認できた来館者数';
+  const shortLabel=d.body.querySelector('[data-total-short]');
+  if(shortLabel)shortLabel.textContent=visitors.totalExact?'累計':'記録分';
+  const voices=d.body.querySelector('.sd-voices');
+  if(voices)voices.hidden=!d.snapshot.canReadVoices;
   const ticket=d.body.querySelector('.sd-ticket');
   if(ticket)ticket.hidden=!d.snapshot.hasTicket;
   const reviewLabel=d.body.querySelector('[data-review-label]');

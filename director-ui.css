@@ -514,6 +514,9 @@
 .dw-board[data-kind=shop] :is([data-good=aquarium-plush],[data-value=aquarium-plush]) { --sample:#aee1e7; }
 .dw-board[data-kind=shop] :is([data-good=ray-keyring],[data-value=ray-keyring]) { --sample:#ffd699; }
 .dw-board[data-kind=shop] :is([data-good=jelly-postcard],[data-value=jelly-postcard]) { --sample:#efbfdb; }
+.dw-board[data-kind=shop] :is([data-good=shu-plush],[data-value=shu-plush]) { --sample:#ffb5a0; }
+.dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] { grid-template-columns:minmax(0,1fr); }
+.dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] .dw-key { flex-direction:row; }
 .dw-board[data-kind=shop] .dw-left .dw-key {
   justify-content:start; padding-inline:4px; gap:5px; background:linear-gradient(#fff9e1,var(--sample));
   font-size:clamp(12px,1.57cqw,18px);
@@ -556,4 +559,22 @@
 @container aquarium-game (max-width:620px) {
   .dw-board[data-kind=shop] .dw-queue .dw-guest:has(.dw-basket) { grid-template-columns:minmax(0,1fr); }
   .dw-board[data-kind=shop] .dw-guest:has(.dw-basket) .dw-portrait { display:none; }
+}
+
+/* Two large buttons per row keep all four goods within reach on a short screen. */
+@container aquarium-game (max-height:390px) or (max-width:605px) {
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] {
+    grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+  }
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] .dw-key {
+    flex-direction:column; padding:10px 1px 2px; justify-content:center; gap:1px;
+  }
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] canvas {
+    height:min(65%,8cqw); max-width:91%;
+  }
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] .dw-key span { padding:0; }
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] .dw-key b { font-size:0; }
+  .dw-board[data-kind=shop] .dw-left .dw-keys[data-count="4"] .dw-key b::after {
+    content:attr(data-mini); font-size:clamp(10px,1.9cqw,14px);
+  }
 }

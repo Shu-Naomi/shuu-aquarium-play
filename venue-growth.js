@@ -1,4 +1,5 @@
 // Recognition belongs to the aquarium. Licences and equipment unlocks have their own progression.
+import { validGuestVoices } from './guest-voices.js';
 import { recordPublicityGuest } from './publicity.js';
 import { isCreator } from './modes.js';
 import { exhibitionStatistics } from './animal-care.js';
@@ -355,6 +356,7 @@ export function validVenueGrowth(state) {
   if (g === undefined) return true;
   const now = dayOf(state);
   if (isCreator(state) || !g || g.version !== 1 || !count(g.since) || g.since > state.minute ||
+      !validGuestVoices(g.guestVoices,state.minute) ||
       !Number.isInteger(g.lastDay) || g.lastDay < -1 || g.lastDay >= now ||
       !Number.isSafeInteger(g.lastMonth) || g.lastMonth < -1 ||
       !Number.isInteger(g.rank) || g.rank < 1 || g.rank > rankNames.length ||

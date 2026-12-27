@@ -1,5 +1,6 @@
 // One volume per exhibit. Glass, substrate, plants and livestock are projected
 // from the same floor coordinates whenever the visitor moves around the tank.
+import { paintCell } from './fish-coats.js';
 import { fishDepthMask, swimSprite } from './fish-sprite.js';
 import { exhibitSwimmers, jointSwimClock, jointSwimPose } from './fish-swim.js';
 import { animalsAt } from './animal-records.js';
@@ -199,7 +200,7 @@ function fishLayer(fish,s,view) {
   const frame=swimSprite(fish.species,axes.bearing,axes.elevation,fish.phase*TAU);
   if(!frame)return null;
   const waterLevel=(fish.z-s.glassBottom)/(s.glassTop-s.glassBottom);
-  return {fish:fish.species,frame,axes,p,x,y,pixels,waterLevel};
+  return {fish:fish.species,coat:fish.coat,frame,axes,p,x,y,pixels,waterLevel};
 }
 
 function paintFish(g,obj) {
@@ -209,7 +210,7 @@ function paintFish(g,obj) {
   g.transform(axes.a,axes.b,axes.c,axes.d,Math.round(x),Math.round(y));
   if(frame.flip)g.scale(-1,1);
   const left=-width*.5,top=-height*.5;
-  g.drawImage(frame.image,frame.sx,frame.sy,frame.sw,frame.sh,left,top,width,height);
+  paintCell(g,obj.coat,frame.image,frame.sx,frame.sy,frame.sw,frame.sh,left,top,width,height);
   const immersion=Math.max(0,Math.min(1,(.81-waterLevel)/.68));
   const coverage=Math.max(0,Math.min(1,(width*height-128)/144));
   const shade=.15*immersion*coverage;

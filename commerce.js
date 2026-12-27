@@ -1,3 +1,4 @@
+import { SHU_GOOD, projectReady } from './harbor-rules.js';
 import { isCreator, supportsService } from './modes.js';
 import { jointGroup } from './joint-tanks.js';
 import { CATALOG, cells, openingAccess, rotatedSize, usePositions, visitorRoute } from './model.js';
@@ -23,12 +24,13 @@ export const PRODUCTS = Object.freeze({
 export const SHOP_GOODS=Object.freeze({
   'aquarium-plush':PRODUCTS.shop,
   'ray-keyring':{id:'ray-keyring',name:'エイのキーホルダー',price:750,cost:220,capacity:8},
-  'jelly-postcard':{id:'jelly-postcard',name:'クラゲのポストカード',price:300,cost:80,capacity:10}
+  'jelly-postcard':{id:'jelly-postcard',name:'クラゲのポストカード',price:300,cost:80,capacity:10},
+  [SHU_GOOD]:{id:SHU_GOOD,name:'シュウのぬいぐるみ',price:1680,cost:510,capacity:6}
 });
 export function shopShelf(item) {
   const settings=commerceSettings(item);
   if (item?.type!=='shop') return [];
-  return Object.values(SHOP_GOODS).map(good=>({...good,basePrice:good.price,
+  return Object.values(SHOP_GOODS).filter(g=>g.id!==SHU_GOOD || settings.shopLines?.[g.id]!==undefined).map(good=>({...good,basePrice:good.price,
     price:Math.round(settings.price*good.price/PRODUCTS.shop.price),
     stock:good.id===PRODUCTS.shop.id?settings.stock:settings.shopLines?.[good.id]??0}));
 }
@@ -37,6 +39,17 @@ export function openShopTrays(item) {
   if (settings.shopLines) return;
   const initial=settings.stock>0 && settings.autoRestock;
   updateSettings(item,{shopLines:{'ray-keyring':initial?8:0,'jelly-postcard':initial?10:0}});
+}
+// A developed design is an optional fourth shelf. Existing trays and
+// accepted orders retain their balances, prices and product IDs.
+export function introducePlush(state,item) {
+  if(isCreator(state)||!projectReady(state)||item?.type!=='shop'||!state.items.includes(item)||
+      item.commerce?.shopLines?.[SHU_GOOD]!==undefined)return false;
+  openShopTrays(item);
+  const settings=commerceSettings(item);
+  const units=settings.autoRestock?SHOP_GOODS[SHU_GOOD].capacity:0;
+  updateSettings(item,{shopLines:{...settings.shopLines,[SHU_GOOD]:units}});
+  return true;
 }
 // Keep one ticket per shopper. Old saves encode a single item in the stage.
 export const shopItems=o=>o?(o.items??[o.recipeId]):[];
@@ -63,7 +76,10 @@ function shopReserved(orders,id){
   return orders.reduce((n,o)=>n+shopItems(o).filter(key=>key===id).length,0);
 }
 export function shopStockCovers(item,orders) {
-  return item?.type==='shop' && shopShelf(item).every(g=>g.stock>=shopReserved(orders,g.id));
+  if(item?.type!=='shop')return false;
+  const shelf=shopShelf(item);
+  return orders.every(o=>shopItems(o).every(id=>shelf.some(g=>g.id===id))) &&
+    shelf.every(g=>g.stock>=shopReserved(orders,g.id));
 }
 function availableShopGoods(state,item,v,employeeOrder) {
   const reserved=directorAt(state,item)?state.directorShift.orders:[];
@@ -140,8 +156,11 @@ export function consumeShopGood(item,id) {
 export function validShopLines(item) {
   const lines=item.commerce?.shopLines;
   if (lines===undefined) return true;
-  return item.type==='shop' && lines && Object.keys(lines).length===2 &&
-    ['ray-keyring','jelly-postcard'].every(id=>Number.isInteger(lines[id]) && lines[id]>=0 && lines[id]<=SHOP_GOODS[id].capacity);
+  if(item.type!=='shop'||!lines||Array.isArray(lines))return false;
+  const ids=['ray-keyring','jelly-postcard'];
+  if(Object.hasOwn(lines,SHU_GOOD))ids.push(SHU_GOOD);
+  return Object.keys(lines).length===ids.length &&
+    ids.every(id=>Number.isInteger(lines[id]) && lines[id]>=0 && lines[id]<=SHOP_GOODS[id].capacity);
 }
 
 export const MAX_COMMERCE_PRICE = 100_000;
@@ -340,7 +359,7 @@ function missingUnits(item) {
 function receiveDelivery(state,item,staffed,units) {
   const shopLines=item.commerce?.shopLines;
   updateSettings(item,{stock:storageCapacity(item),lastDeliveryDay:dayOf(state),
-    ...(shopLines?{shopLines:{'ray-keyring':8,'jelly-postcard':10}}:{})});
+    ...(shopLines?{shopLines:Object.fromEntries(Object.keys(shopLines).map(id=>[id,SHOP_GOODS[id].capacity]))}:{})});
   if(!staffed || !units)return;
   const person=facilityStaff(state,item);
   cueStaff(state,item,'restock');

@@ -6,9 +6,12 @@ import { staffPose, staffPixel } from './staff-display.js';
 import { pointerInElement, onViewportChange, releasePointer } from './input-space.js';
 import { CATALOG, landBounds, cells, usePositions, directorFits, rotatedSize, validateBuild } from './model.js';
 import { visitorSprite } from './life-art.js';
+import { displayCoat } from './animal-records.js';
 import { drawOverviewFish } from './fish-sprite.js';
 import { jointSwimClock, jointWaterLevel, panelSwimmer } from './fish-swim.js';
 import { FISH_FORMS } from './fish-forms.js';
+import { specialistActor, bodySprite } from './harbor-people.js';
+import { pawStamp, outingSprite, dogPlace } from './shu-art.js';
 import { residentShu, shuSprite } from './shu.js';
 import { shu3DFrame } from './shu-3d.js';
 import { edgeBounds, isEdgeWall, wallLine, isPartitionDoor } from './edge-walls.js';
@@ -409,7 +412,7 @@ function placeholder(g,e){
   const up=base.map(p=>({x:p.x,y:p.y-z}));poly(g,up,tankTypes.has(e.type)?'#8cd7dc':'#b4a58b','#405767');
   for(const i of [1,2]){const j=(i+1)%4;poly(g,[up[i],up[j],base[j],base[i]],tankTypes.has(e.type)?(i===1?'#368fa7':'#3b84aa'):(i===1?'#947a66':'#8b7c71'),'#53656c');}
 }
-function drawDeepReefLife(g,e,t) {
+function drawDeepReefLife(g,e,t,state) {
   const fish=e.fish||[], seed=numericId(e.id), sec=t/1000;
   const face=(short,u,z)=>short ? {x:144+72*u,y:90-30*u-z} : {x:144*u,y:30+60*u-z};
   g.save();g.beginPath();
@@ -431,11 +434,11 @@ function drawDeepReefLife(g,e,t) {
     const short=i%3===2;
     const pt=face(short,.5+.40*pose.along,17+34*pose.level);
     const length=(short?29:38)*pose.length*(1-.2*hash(i,8));
-    drawOverviewFish(g,species,pose.bearing,pose.phase,pt.x,pt.y+68,length);
+    drawOverviewFish(g,species,pose.bearing,pose.phase,pt.x,pt.y+68,length,displayCoat(state,e.id,species,i,fish));
   }
   g.restore();
 }
-function drawTankLife(g,e,rect,now){
+function drawTankLife(g,e,rect,now,state){
   const overallAlpha=g.globalAlpha;
   const st=artSpec[e.type];if(!st?.range)return;
   g.save();
@@ -485,7 +488,7 @@ function drawTankLife(g,e,rect,now){
     g.translate(sx*w,sy);
     // Cancel the panel shear so the free-swimming body retains its true shape.
     g.transform(1,rect.view.flip?rect.view.shear:-rect.view.shear,0,1,0,0);
-    drawOverviewFish(g,species,pose.bearing,pose.phase,0,0,length);
+    drawOverviewFish(g,species,pose.bearing,pose.phase,0,0,length,displayCoat(state,e.id,species,i,fish));
     g.restore();
   }
   g.restore();
@@ -520,16 +523,16 @@ function drawSurface(g,e){
     }
   }
 }
-function drawJointFish(g,item,items,seconds,viewTurn){
+function drawJointFish(g,item,items,seconds,viewTurn,state){
   for(const fish of jointSwimmers(items,item,seconds,jointSwimClock)){
     const pos=viewPoint(fish.x,fish.y,unit,viewTurn),delta=viewPoint(fish.dx,fish.dy,zero,viewTurn);
     const p=project(pos.x,pos.y),size=24*FISH_FORMS[fish.species].length;
     const z=8+20*jointWaterLevel(fish.species,fish.seed,seconds);
     const bearing=Math.atan2(delta.x-delta.y,-delta.x-delta.y);
-    drawOverviewFish(g,fish.species,bearing,fish.phase,36+p.x,38.5+p.y-z,size);
+    drawOverviewFish(g,fish.species,bearing,fish.phase,36+p.x,38.5+p.y-z,size,displayCoat(state,fish.ownerId,fish.species,fish.speciesIndex));
   }
 }
-function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=e,turn=0){
+function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=e,turn=0,state){
   if(!record?.image?.width){placeholder(g,e);return;}
   const {view,w,spriteHeight}=rect;
   const origin=equipmentPoint(view,0,0,w),sign=view.flip?-1:1;
@@ -537,11 +540,11 @@ function spriteShape(g,e,rect,record,t,life=true,items=null,seconds=0,worldItem=
   g.drawImage(record.image,0,0,w,spriteHeight);
   if(isEdgeWall(e) && life && e.type==='wallTank' && e.fish?.length){
     const shape=wallProjection(e.type,e.rot,CATALOG[e.type].height,e.finish);
-    g.save();g.transform(...shape.matrix);g.drawImage(wallFaceTexture(worldItem,t/1000),0,0);g.restore();
+    g.save();g.transform(...shape.matrix);g.drawImage(wallFaceTexture(worldItem,t/1000,state),0,0);g.restore();
   }else if(!isEdgeWall(e) && (e.type==='wall'||e.type==='wallTile'))drawWallFitting(g,e,rect);
-  if(life&&isJoint(e.type))drawJointFish(g,worldItem,items,seconds,turn);
-  else if(life&&e.type==='large')drawDeepReefLife(g,e,t);
-  else if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t);
+  if(life&&isJoint(e.type))drawJointFish(g,worldItem,items,seconds,turn,state);
+  else if(life&&e.type==='large')drawDeepReefLife(g,e,t,state);
+  else if(life&&tankTypes.has(e.type))drawTankLife(g,e,rect,t,state);
   if(life&&e.type==='lamp'){
     const radius=e.finish?15+2*Math.sin(t*.002+e.x-e.y):18;
     glow(g,w/2,spriteHeight*.23,radius,radius+1,e.finish==='medusa'?'rgba(114,251,255,.42)':'rgba(255,222,149,.38)');
@@ -731,7 +734,7 @@ function revealDraft(base,width,height,box,preferredScale=base.scale){
   return {x,y,scale};
 }
 
-export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onStaff,onZoom,onOverlap,onWallMountPick}){
+export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onStroke,onVisitor,onAdvisor,onPort,onStaff,onZoom,onOverlap,onWallMountPick}){
   const g=canvas.getContext('2d',{alpha:false}),assets=fetchArt();
   let cameraTurn=0;
   let floor=null,floorKey='';
@@ -856,6 +859,18 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       if(item.backyard)staffTiles.add(worldItem.x+worldItem.y*lot.w);
       drawSurface(g,item);
     }
+    const shu=residentShu(state,t);
+    if(shu?.marks.length){
+      g.save();g.transform(...groundTransform(lot,cameraTurn));
+      for(const m of shu.marks){
+        const pt=project(m.x,m.y),a=m.dx*2,b=m.dy*2;
+        g.save();g.translate(pt.x,pt.y);
+        g.transform(36*(a-b),15*(a+b),-36*(b+a),15*(a-b),0,0);
+        g.globalAlpha=.56*Math.min(1,(4-shu.activeSeconds+m.time)/2);
+        g.drawImage(pawStamp(),-.13,-.13,.26,.26);g.restore();
+      }
+      g.restore();
+    }
     if(view.draft?.subcell)drawSmallGrid(g,land.w,land.h,c.scale);
     if(state.setupStage==='entrance'&&view.draft?.type==='door')drawEntranceCenters(g,land.w,land.h,c.scale);
     const previewItems=previewLayout(state,view);
@@ -896,21 +911,38 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
       flatDisc(g,entry.pt.x,entry.pt.y+1,7.8,2.9,'rgba(37,54,68,.40)');
       entries.push(entry);
     }
-    const shu=residentShu(state,t);
+    const guest=specialistActor(state,t);
+    if(guest){
+      const image=bodySprite(guest.id,guest);
+      if(image){
+        const {x,y}=viewPoint(guest.x,guest.y,lot,cameraTurn),pt=project(x,y);
+        const h=54,w=h*image.width/image.height;
+        const rect={x:pt.x-w/2,y:pt.y-h+2,w,h};
+        if(overlap(rect,visible)){
+          flatDisc(g,pt.x,pt.y+1,8.2,3,'rgba(37,54,68,.40)');
+          entries.push({guest,smooth:true,pt,image,x:x-.08,y:y-.08,w:.16,h:.16,depth:x+y,rect});
+        }
+      }
+    }
     if(shu){
-      const {x,y}=viewPoint(shu.position.x,shu.position.y,lot,cameraTurn),pt=project(x,y);
+      const pos=dogPlace(shu),nap=shu.trip?.phase==='sleep';
+      const {x,y}=viewPoint(pos.x,pos.y,lot,cameraTurn),pt=project(x,y);
+      if(nap)pt.y-=pos.height*33;
       const delta=viewPoint(shu.dx,shu.dy,zero,cameraTurn);
       const rect={x:pt.x-23,y:pt.y-36,w:46,h:46};
       if(overlap(rect,visible)){
         const frame=shu3DFrame(shu,delta.x-delta.y,delta.x+delta.y);
-        const image=frame?.image || shuSprite(shu,delta.x-delta.y,delta.x+delta.y,c.scale*pixelRatio);
+        const fallback=!frame&&(shu.trip?.bowl||nap||shu.idle);
+        const image=fallback?outingSprite(shu,delta.x-delta.y,delta.x+delta.y):
+          frame?.image || shuSprite(shu,delta.x-delta.y,delta.x+delta.y,c.scale*pixelRatio);
+        if(fallback)Object.assign(rect,{x:pt.x-23,y:pt.y-35,w:46,h:37});
         if(frame){
           const scale=29/frame.pixelsPerUnit;
           rect.x=pt.x-frame.anchorX*scale;rect.y=pt.y-frame.anchorY*scale;
           rect.w=rect.h=frame.width*scale;
         }
         flatDisc(g,pt.x,pt.y+1,9,3,'rgba(37,54,68,.36)');
-        entries.push({shu:true,smooth:!!frame,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y});
+        entries.push({shu:true,smooth:!!frame,x:x-.12,y:y-.12,w:.24,h:.24,pt,rect,image,depth:x+y+(nap?.01:0)});
       }
     }
     if(view.debug){g.save();g.transform(...groundTransform(lot,cameraTurn));drawDebugFloors(g,state);g.restore();}
@@ -940,7 +972,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
           else wallOpacity.set(a.worldItem,opacity);
           g.globalAlpha=opacity;
         }
-        spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000,a.worldItem,cameraTurn);
+        spriteShape(g,a.item,a.rect,a.rec,anim,true,state.items,t/1000,a.worldItem,cameraTurn,state);
         g.globalAlpha=1;
       }else{
         if(a.smooth)g.imageSmoothingEnabled=true;
@@ -951,7 +983,19 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     }
     drawAmbientLight(g,state,visible.x,visible.y,visible.w,visible.h);
     const pickScale=Math.max(.83,Math.min(1.3,1/c.scale));
-    for(const e of active){if(e.v?.phase==='watch'||e.v?.phase==='using'){
+    for(const e of active){
+      if(e.guest&&!view.draft){
+        const bx=e.pt.x,by=e.rect.y-9*pickScale;
+        g.save();g.translate(bx,by);g.scale(pickScale,pickScale);
+        const w=10+e.guest.name.length*10;
+        g.fillStyle='#562f24';g.fillRect(-w/2,-9,w,17);
+        g.fillStyle='#ffe29a';g.fillRect(1-w/2,-8,w-2,15);
+        g.fillStyle='#37281c';g.font='bold 10px sans-serif';g.textAlign='center';
+        g.fillText(e.guest.name,0,3);
+        g.restore();
+        e.tag={x:bx,y:by,w:Math.max(36/c.scale,w*pickScale),h:Math.max(27/c.scale,17*pickScale)};
+      }
+      if(e.v?.phase==='watch'||e.v?.phase==='using'){
       const bx=e.pt.x+4,by=e.rect.y-(8*pickScale)-Math.sin(anim*.002+numericId(e.v.id))*.85;
       bubble(g,bx,by,e.v.emotion,pickScale);
       e.bubble={x:bx,y:by,r:Math.max(13*pickScale,12/c.scale)};
@@ -1084,6 +1128,8 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     for(const a of frontFirst)if(a.bubble&&Math.hypot(w.x-a.bubble.x,w.y-a.bubble.y)<a.bubble.r){onVisitor?.(a.v.id);return;}
     const hits=[];
     for(const a of frontFirst){
+      if(a.tag && Math.abs(w.x-a.tag.x)<=a.tag.w*.5 && Math.abs(w.y-a.tag.y)<=a.tag.h*.5){onPort?.(a.guest.id);return;}
+      if(a.guest && staffPixel(a.image,a.rect,w))hits.push({type:'port',id:a.guest.id});
       if(a.item && hitAlpha(a.rec,a.rect,w) && !hits.some(h=>h.type==='item' && h.id===a.item.id))hits.push({type:'item',id:a.item.id,wall:isEdgeWall(a.item)||a.item.type==='wall'||a.item.type==='wallTile'});
       if(a.person && staffPixel(a.image,a.rect,w))hits.push({type:'staff',id:a.person.id});
       if((a.shu||a.v) && w.x>=a.rect.x+2 && w.x<=a.rect.x+a.rect.w-2 && w.y>=a.rect.y+2 && w.y<=a.rect.y+a.rect.h)
@@ -1099,6 +1145,7 @@ export function createScene(canvas,{getState,getView,onPick,onCell,canPaint,onSt
     if(first?.type==='item'){onPick?.(first.id);return;}
     if(first?.type==='visitor'){onVisitor?.(first.id);return;}
     if(first?.type==='staff'){onStaff?.(first.id);return;}
+    if(first?.type==='port'){onPort?.(first.id);return;}
     if(first?.type==='advisor'){onAdvisor?.();return;}
     onPick?.(onFloor?.id??null);
   }

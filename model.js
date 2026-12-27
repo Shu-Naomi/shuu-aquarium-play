@@ -1,3 +1,4 @@
+import { petFixture, validHarbor } from './harbor-rules.js';
 import { SPECIES } from './species-catalog.js';
 import { acceptsFinish } from './finishes.js';
 // The floor, placement geometry, solid cells, visitor access points and drawing height
@@ -591,6 +592,7 @@ function candidate(state, draft) {
   const src = sourceOf(state, draft);
   if (draft.kind !== 'new' && !src) return { error: '対象の設備が見つからないよ。' };
   const type = src ? src.type : draft.type;
+  if (petFixture(type) && (isCreator(state) || !state.harbor)) return { error:'サムの訪問販売から迎えてね。' };
   if (draft.kind === 'new' && !BUILD_TYPES.includes(type)) return { error: 'この設備は購入できないよ。' };
   if (!Object.hasOwn(CATALOG, type)) return { error: '設備を選んでね。' };
   let items = state.items;
@@ -678,6 +680,10 @@ function review(state, draft) {
   // Check all actors against the same proposed layout without touching live
   // routes, assignments, the current save, or another draft in a batch.
   const next = {...state, items:proposal.items};
+  if (state.mapKind!=='sample' && proposal.items.some(item=>petFixture(item.type) &&
+    !proposal.items.some(tile=>CATALOG[tile.type].layer==='floor' && tile.x===item.x && tile.y===item.y))) {
+    return { error:'シュウの用品は館内の床か通路に置いてね。床を外すときは先に用品を移そう。' };
+  }
   const grid = gridOf(next), staffGrid = gridOf(next, true);
   const accessAfter = openingAccess(next);
   const exit = accessAfter.door;
@@ -807,7 +813,7 @@ export function commitBuild(state, draft) {
 }
 
 export function salePrice(item, state) {
-  if (isCreator(state)) return 0;
+  if (isCreator(state) || petFixture(item.type)) return 0;
   const condition = Math.max(0, Math.min(100, item.durability));
   return Math.floor((item.purchasePrice ?? CATALOG[item.type].price) * condition / 200);
 }
@@ -816,6 +822,7 @@ export function sellStock(state, id) {
   const index = state.stock.findIndex(e => e.id === id);
   if (index < 0) return 'この設備はストックにないよ。';
   const item = state.stock[index];
+  if (petFixture(item.type)) return 'シュウの用品はストックから無料で戻せるよ。';
   state.cash += salePrice(item, state);
   state.stock.splice(index, 1);
   return '';
@@ -829,6 +836,7 @@ export function capacityOf(e) {
 export function upgrade(state, id) {
   const e = state.items.find(item => item.id === id);
   if (!e) return '設備が見つからないよ。';
+  if (petFixture(e.type)) return 'シュウの用品は強化の対象外だよ。';
   if (e.level >= 5) return '試作での最高レベルに到達しているよ。';
   const cost = upgradeCost(e, state);
   if (cost > 0 && state.cash < cost) return '強化資金が足りないよ。';
@@ -971,7 +979,7 @@ function validSave(state, slot) {
     ids.add(e.id);
   }
   return validDirectorService(state) && validAnimalRecords(state) && validAnimalCareState(state) && validFeedSupplies(state) && validCommercialLedger(state) && validStatusHistory(state) && validVenueGrowth(state) && validVenueRanking(state) && validVenueHonors(state) && validPublicity(state)
-    && validStaffPeople(state) && validStaffConditions(state) && validStaffRelations(state);
+    && validStaffPeople(state) && validStaffConditions(state) && validStaffRelations(state) && validHarbor(state);
 }
 
 function decodeSave(raw, slot) {

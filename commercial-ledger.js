@@ -1,4 +1,5 @@
 import { BUILD_CATEGORIES } from './economy.js';
+import { fairActive } from './harbor-study.js';
 import { isCreator } from './modes.js';
 
 const dayOf = state => Math.floor(state.minute / 1440);
@@ -39,6 +40,7 @@ function ticketTotals(service){
 // Receipts stay with the facility ID for the whole month, including after sale or storage.
 export function recordCommercialSale(state, item, revenue, cost, directorReceipt = null, fromDisplay = false) {
   if (isCreator(state)) return;
+  if (item.type==='shop' && directorReceipt?.mode!=='waste' && fairActive(state)) state.harbor.fair.sales++;
   const ledger = currentLedger(state);
   let account = ledger.facilities.find(facility => facility.id === item.id);
   if (!account) {

@@ -1,4 +1,5 @@
 import { SHU_MAP_CELL, shuMapPath, SHU_MAP_DETAIL_CELL, shuMapDetailPath } from './shu-sheets.js';
+import { restCue } from './shu-rest.js';
 import { mapDogPose } from './walk-shu.js';
 
 // Both densities use the same camera, anchor and pose. Keep the small sheet
@@ -468,4 +469,68 @@ export function walkShuSprite(dog, screenRight, towardCamera) {
   if(behind)closeTail(g,tailX,tailY+12,wag);
   closeCache.set(id,image);
   return image;
+}
+
+// The low-power path uses the same head, curled tail and collar in both cameras.
+function dish(g,x,y){
+  part(g,x,y,()=>{
+    polygon(g,'navy',[[0,1],[2,0],[17,0],[19,1],[17,7],[15,9],[4,9],[2,7]]);
+    polygon(g,'blue',[[1,2],[18,2],[16,6],[14,8],[5,8],[3,6]]);
+    pixel(g,'sky',2,1,15,2);pixel(g,'ivory',3,1,13);pixel(g,'goldTag',8,4,3,3);
+    pixel(g,'ivory',4,4,1,2);
+  });
+}
+export function outingSprite(dog,right,toward){
+  const cue=restCue(dog),phase=cue.kind;
+  const pose=shuFrame(dog,right,toward), nap=phase==='sleep';
+  const wake=cue.stretch>.32,stroke=phase==='scratch'?Math.round(2*Math.cos(cue.elapsed*23)):0;
+  const z=nap?Math.floor(dog.activeSeconds*1.5)%3:0;
+  const breath=Number(Math.sin(dog.activeSeconds*3)>.1);
+  const id=['trip',phase,pose.direction,pose.flip,pose.phase,pose.blink,pose.wag,breath,wake,stroke,z,cue.tail].join('/');
+  if(cache.has(id))return cache.get(id);
+  const canvas=document.createElement('canvas');canvas.width=64;canvas.height=52;
+  const g=canvas.getContext('2d');
+  if(pose.flip){g.translate(64,0);g.scale(-1,1);}
+  if(phase==='down'||phase==='lie'||nap){
+    const rise=wake?7:0;
+    if(wake){paw(g,16,38,true,0,0);paw(g,10,38,false,0,0);}
+    body(g,14,31-breath-rise,true,false);
+    if(!nap||wake)curl(g,8,25-breath-rise,pose.wag,false);
+    polygon(g,'blue',[[23,34],[37,31],[42,40],[30,47],[23,45]]);
+    for(const x of wake?[31,47]:[26,41]){
+      pixel(g,'line',x,44,8,5);pixel(g,'cream',x+1,44,6,4);pixel(g,'white',x+1,46,5);
+    }
+    face(g,wake?25:nap?18:21,18-breath,'near',nap||pose.blink);
+    if(nap&&!wake){
+      curl(g,cue.tail?18:8,cue.tail?33:28,0,false);
+      for(let i=0;i<=z;i++){
+        const x=42+4*i,y=18-i*6;
+        for(const [dx,dy] of [[0,0],[1,0],[2,0],[1,1],[0,2],[1,2],[2,2]])pixel(g,'white',x+dx,y+dy);
+      }
+    }else if(cue.bowl)dish(g,40,42);
+  }else{
+    const straight=pose.direction==='front'||pose.direction==='back';
+    const back=pose.direction==='back'||pose.direction==='away';
+    const x=straight?23:pose.direction==='side'?43:37;
+    const y=29-(pose.walking&&[2,6].includes(pose.phase)?1:0);
+    if(back&&cue.bowl)dish(g,x,y);
+    g.drawImage(loadingSprite(dog,Math.abs(right),toward),8,6);
+    if(!back&&cue.bowl)dish(g,x,y);
+    if(phase==='scratch'){
+      g.save();g.translate(straight?20:24,39);g.rotate(-2.92);
+      paw(g,0,0,false,stroke,-6-stroke);g.restore();
+    }
+  }
+  cache.set(id,canvas);return canvas;
+}
+export { dogPlace } from './shu-rest.js';
+let print;
+export function pawStamp(){
+  if(print)return print;
+  print=document.createElement('canvas');print.width=print.height=40;
+  const g=print.getContext('2d');g.fillStyle='#3d352c';
+  for(const [x,y,w,h,a] of [[15,20,9,10,0],[24,6,4,4,-.4],[31,15,5,4,-.2],[31,25,5,4,.2],[24,34,4,4,.4]]){
+    g.beginPath();g.ellipse(x,y,w,h,a,0,Math.PI*2);g.fill();
+  }
+  return print;
 }

@@ -1,3 +1,4 @@
+import { PORT } from './harbor-rules.js';
 // Yen. Maintenance is the monthly equipment charge; payroll and food are separate.
 export const INITIAL_CAPITAL = 10_000_000;
 export const STAFF_SALARIES = { '受付係': 180_000, '飼育員': 240_000, '販売員': 190_000, '料理人': 250_000 };
@@ -66,11 +67,13 @@ export const EQUIPMENT = {
   shop: fixture('ミュージアムショップ', 1_200_000, 2800, 3400, 2, 2, 2.02, { usable: true }),
   restaurant: fixture('レストラン', 2_500_000, 11_000, 12_000, 3, 2, 2.35, { usable: true }),
   arcade: fixture('ゲームセンター', 2_000_000, 8000, 9000, 3, 2, 2.4, { usable: true }),
+  snackLocker: fixture('小型おやつ保存庫', PORT.locker, 0, 0, 1, 1, 1.26, { port:true, usable:true }),
+  dogBed: fixture('犬用ベッド', PORT.bed, 0, 0, 1, 1, .34, { port:true, usable:true }),
   wall: fixture('館内の壁（旧2マス）', 10_000, 100, 400, 2, 1, 2.4)
 };
 
 // Two-cell legacy walls remain valid in saved halls and stock.
-export const BUILD_TYPES = Object.keys(EQUIPMENT).filter(type => type !== 'wall');
+export const BUILD_TYPES = Object.keys(EQUIPMENT).filter(type => type !== 'wall' && !EQUIPMENT[type].port);
 
 // A wall aquarium can be found from either the exhibit or the construction side.
 export const BUILD_CATEGORIES = {

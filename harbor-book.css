@@ -1,0 +1,208 @@
+/* The open book and the optional call button share the map's safe edges. */
+#port-call {
+  position:absolute; top:var(--stage-inset); right:var(--stage-inset);
+  display:flex; align-items:center; min-height:46px; padding:2px 8px 2px 3px; gap:6px;
+  box-shadow:0 2px #0a283b,inset 0 1px #fff6c5; border-radius:8px;
+  border:1px solid #704625; color:#183447; background:linear-gradient(#fff1b7,#f5c47c);
+  text-align:left; line-height:1.2;
+}
+#port-call canvas { width:40px; height:40px; background:#92d4cc; border:1px solid #664632; border-radius:6px; }
+#port-call b { font-size:clamp(14px,1.35cqw,18px); }
+#port-call small { display:block; font-size:12px; font-weight:750; color:#794422; }
+#world-wrap:has(#tools-toggle[aria-expanded=true]) #port-call { visibility:hidden; }
+#port-book {
+  position:absolute; inset:0; display:grid; place-items:center; z-index:1160;
+  padding:max(6px,var(--safe-top)) max(6px,var(--safe-right)) max(6px,var(--safe-bottom)) max(6px,var(--safe-left));
+  background:#03192bd9; overscroll-behavior:contain;
+}
+.port-cover {
+  --edge:#cba769; --ink:#193b4c; --dark:#12364a; --sea:#0d675f; --faint:#f5e9c9;
+  width:min(100%,1010px); height:min(100%,554px); min-width:0; min-height:0;
+  display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr);
+  color:var(--ink); background:var(--dark); border-radius:12px; border:2px solid var(--edge); overflow:hidden;
+  box-shadow:0 6px 26px #031527df,0 0 0 2px #041e32,inset 0 1px #548b93;
+  font-size:clamp(14px,1.6cqw,17px); line-height:1.4; container:port / size;
+}
+.port-cover header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px 5px 17px;
+  border-bottom:2px solid var(--edge); color:#ffedbc; background:linear-gradient(120deg,#153d53,#0e324a);
+}
+.port-cover h2,.port-cover h3,.port-cover p { margin:0; }
+.port-cover h2 { font-size:clamp(16px,2.2cqw,22px); letter-spacing:.09em; white-space:nowrap; }
+.port-cover h2::before { content:'⚓'; color:#f0be73; font:normal 1em system-ui; margin-right:9px; }
+.port-cover nav { display:flex; min-width:0; gap:5px; }
+.port-cover button {
+  min-height:44px; border:1px solid #679990; border-radius:7px; padding:5px 12px; white-space:nowrap;
+  font-weight:700; color:#154755; background:linear-gradient(#fdfff6,#d6ecdd);
+  box-shadow:0 1px 0 #6e978e; line-height:1.3;
+}
+.port-cover button:focus-visible { outline:3px solid #e69736; outline-offset:-3px; }
+.port-cover button:active { transform:translateY(1px); box-shadow:none; }
+.port-cover button:disabled { opacity:1; color:#657171; border-color:#bdc6b8; background:#e2e4d9; box-shadow:none; }
+.port-cover header button { position:relative; background:#1f4f63; color:#e5f4f2; border-color:#65909a; box-shadow:0 2px #061c30; }
+.port-cover header button[aria-pressed=true] { background:linear-gradient(#fff0be,#ebbd76); color:#253740; border-color:#fff1ba; }
+.port-dot { position:absolute; right:-2px; top:-2px; width:11px; height:11px; background:#f07541; border-radius:50%; border:1px solid #ffeca8; }
+#port-trip { display:block; width:100%; max-height:100px; margin:9px 0; image-rendering:pixelated; border-radius:6px; outline:1px solid #a98351; }
+.port-cover [data-port=close]{ min-width:44px; font-size:24px; padding:0; }
+.port-pages { display:grid; grid-template-columns:34% minmax(0,1fr); min-height:0; min-width:0; }
+.port-left {
+  min-width:0; min-height:0; display:flex; flex-direction:column; gap:8px; padding:14px;
+  background:radial-gradient(ellipse at top,#307274,#14374d 82%); border-right:2px solid #b99c64; color:#fff4d3;
+  overflow:auto; overscroll-behavior:contain;
+}
+.port-plate { min-height:90px; position:relative; flex:1 1 54%; border:2px solid #e2bf77; border-radius:7px; overflow:hidden; background:#3e8c9d; }
+#port-scene { width:100%; height:100%; position:absolute; inset:0; object-fit:cover; }
+.port-plate span {
+  position:absolute; bottom:0; left:0; right:0; padding:5px 7px;
+  text-align:center; font-size:clamp(12px,1.5cqw,16px); color:#dbf5e7; background:#0c3049e8;
+}
+.port-plate span b { color:#ffda86; font-size:1.12em; }
+.port-speech { line-height:1.6; padding:9px 10px; border:1px solid #749e9a; border-radius:8px; background:#183d50; }
+.port-cuddle { display:flex; gap:4px; }
+.port-cuddle button { flex:1; padding:4px; min-width:0; font-size:clamp(12px,1.55cqw,16px); }
+.port-cuddle button:disabled { background:#245068; color:#abc7c4; border-color:#5d888b; }
+.port-accept .port-main small { display:block; font-size:12px; color:#e3f6df; font-variant-numeric:tabular-nums; }
+.port-accept .port-main.port-warn { background:#984127; border-color:#773516; }
+.port-rail { position:absolute; right:3px; width:5px; pointer-events:none; border-radius:5px; background:#cfb97550; }
+.port-rail i { display:block; width:100%; border-radius:4px; background:#b08b51; }
+.port-right {
+  position:relative; min-height:0; min-width:0; display:flex; flex-direction:column;
+  background:linear-gradient(90deg,#bfa47a50,transparent 2%,#ffffff33 15%,transparent),#fff7e0;
+}
+.port-live { font-weight:650; background:#e0f1dc; padding:8px 16px; color:#155d53; border-bottom:1px solid #9bb597; max-height:30%; overflow:auto; }
+.port-live:empty { display:none; }
+.port-list {
+  min-height:0; overflow:auto; padding:0 18px 14px; flex:1; overscroll-behavior:contain;
+  scrollbar-color:#bc9964 transparent; scrollbar-width:thin; scroll-padding-block:8px;
+}
+.port-list:has(.port-accept){ padding-bottom:0; scroll-padding-bottom:70px; }
+@media (hover:hover) and (pointer:fine) { .port-rail { display:none; } }
+@media (hover:none) { .port-list { scrollbar-width:none; } }
+.port-shopbar,.port-heading,.port-stat,.port-actions,.port-accept,.port-quantity { display:flex; align-items:center; gap:8px; }
+.port-heading,.port-shopbar,.port-stat { border-bottom:1px solid #ceb98c; padding:10px 0; min-height:50px; }
+.port-heading,.port-stat { justify-content:space-between; }
+.port-heading h3,.port-shopbar strong { font-size:1.1em; color:var(--ink); }
+.port-shopbar span,.port-heading span { margin-left:auto; font-size:.92em; white-space:nowrap; color:#6a5136; }
+.port-shopbar b { font-size:1.07em; font-variant-numeric:tabular-nums; color:#704218; }
+.port-shopbar button.selected,.port-cover button.port-main {
+  color:#fff7cd; border-color:#174c53; background:linear-gradient(#1d7f74,#11545f); box-shadow:0 1px #0d3e4a;
+}
+.port-cover button.port-main:disabled { background:#e9e3d1; color:#6b645b; border-color:#cfc0a6; box-shadow:none; }
+.port-line {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+  gap:12px; padding:11px 0; border-bottom:1px dashed #bcad8a;
+}
+.port-line canvas { width:clamp(42px,6cqw,58px); height:auto; image-rendering:pixelated; }
+.port-line canvas[data-face] { image-rendering:auto; border-radius:50%; border:1px solid #bb8f59; background:#b6e4d8; }
+.port-desc { display:flex; flex-direction:column; gap:3px; }
+.port-desc strong { font-size:1.05em; color:#153c4b; }
+.port-desc em { color:#a75623; font-style:normal; font-size:.89em; }
+.port-desc span { font-size:.93em; line-height:1.43; color:#374e4d; }
+.port-desc small { color:#77532f; font-size:.86em; }
+.port-line button { min-width:98px; }
+.port-line button.port-buy:enabled { color:#573812; background:linear-gradient(#ffecae,#efb668); border-color:#bf8940; box-shadow:0 1px #996433; }
+.port-stat { font-variant-numeric:tabular-nums; min-height:38px; }
+.port-stat.warn { color:#a43823; }
+.port-stat.balance { color:#0a685e; }
+.port-quantity { justify-content:flex-end; padding-top:8px; }
+.port-quantity strong { margin-right:auto; }
+.port-quantity b { min-width:3.1em; text-align:center; }
+.port-quantity button { min-width:44px; }
+.port-list p.port-tip { margin-block:10px; font-size:.92em; color:#4a5b59; line-height:1.55; }
+.port-list p.port-support,.port-advice {
+  background:#e1efdc; border-left:4px solid #2d8572; color:#145b4e; padding:9px;
+  margin:8px 0; border-radius:4px;
+}
+.port-advice p.port-tip { margin:4px 0; }
+.port-accept,.port-actions { flex-wrap:wrap; padding:9px 0; justify-content:flex-end; }
+.port-accept { position:sticky; bottom:0; background:#fff7e0; border-top:1px solid #ceb98c; }
+.port-accept button,.port-actions button { flex:1; }
+.port-accept button.port-main { flex:2; }
+@container port (max-height:410px) or (max-width:760px) {
+  .port-cover header { padding:3px 6px 4px 10px; gap:5px; }
+  .port-cover h2 { letter-spacing:.03em; }
+  .port-cover h2::before { display:none; }
+  .port-cover button { min-height:38px; padding:4px 8px; }
+  .port-cover nav { gap:4px; }
+  .port-cover [data-port=close] { min-width:39px; }
+  .port-left { padding:7px; gap:5px; }
+  .port-speech { line-height:1.42; padding:6px 8px; font-size:13px; }
+  .port-cuddle button { padding:2px; }
+  .port-list { padding-inline:11px; padding-bottom:8px; }
+  .port-heading,.port-shopbar,.port-line,.port-stat,.port-actions,.port-accept { padding:6px 0; gap:6px; }
+  .port-heading,.port-stat { min-height:34px; }
+  .port-shopbar { min-height:40px; }
+  .port-line button { min-width:82px; }
+  .port-desc { gap:1px; }
+  .port-desc strong { font-size:14px; }
+  .port-desc span { font-size:12px; line-height:1.32; }
+  .port-desc small { font-size:12px; }
+  .port-plate span { padding:2px 5px; }
+  .port-live { padding:5px 10px; font-size:13px; }
+  .port-list p.port-tip { margin-block:6px; font-size:12px; }
+  .port-quantity { padding-top:6px; }
+  .port-quantity button { min-width:38px; }
+}
+@container port (max-width:590px) {
+  .port-pages { grid-template-columns:32% minmax(0,1fr); }
+  .port-cover header { padding-left:5px; }
+  .port-cover h2 { font-size:14px; }
+  .port-cover button { font-size:13px; padding-inline:5px; }
+  .port-line { grid-template-columns:minmax(0,1fr) auto; }
+  .port-line canvas { display:none; }
+  .port-cover .port-cuddle button { padding-inline:0; font-size:12px; }
+  .port-plate span { font-size:11px; }
+  .port-shopbar { flex-wrap:wrap; }
+  .port-shopbar span { font-size:12px; }
+  .port-heading h3 { font-size:14px; }
+  .port-heading span,.port-stat { font-size:12px; }
+}
+@container port (max-width:625px) {
+  .port-cover h2 { position:absolute; clip-path:inset(50%); }
+  .port-cover nav { flex:1; }
+  .port-cover nav button { flex:auto; }
+}
+@container port (max-width:480px) {
+  .port-cover nav { gap:3px; }
+  .port-cover nav button { font-size:12px; padding-inline:3px; }
+  .port-cover h2 { position:absolute; clip-path:inset(50%); }
+  .port-pages { grid-template-columns:39% minmax(0,1fr); }
+  .port-heading,.port-stat,.port-quantity { flex-wrap:wrap; }
+  .port-line { grid-template-columns:minmax(0,1fr); }
+  .port-plate span { font-size:0; }
+  .port-plate span b { font-size:13px; }
+  .port-cuddle { flex-wrap:wrap; }
+  .port-cuddle button { min-width:54px; }
+}
+@container port (max-height:305px) {
+  .port-speech { font-size:12px; padding:4px 6px; }
+  .port-left { padding:5px; }
+  .port-plate { min-height:78px; }
+  .port-cover header button { min-height:35px; }
+}
+
+
+#port-call:not([hidden]) + #advisor-note { top:calc(var(--stage-inset) + 53px); }
+@container aquarium-game (min-width:630px) {
+  #port-call:not([hidden]) + #advisor-note {
+    top:var(--stage-inset); right:calc(var(--stage-inset) + 153px); height:46px;
+  }
+  #port-call { width:146px; }
+}
+@container aquarium-game (max-width:520px) {
+  #port-call { padding-right:4px; gap:3px; }
+  #port-call canvas { width:31px; height:31px; }
+  #port-call b { font-size:12px; }
+  #port-call small { font-size:11px; }
+}
+
+.port-cover .port-camera {
+  position:absolute; top:5px; right:5px; padding:3px; display:grid; place-items:center;
+  width:41px; min-height:40px; color:#ffefc6; background:#0c354ad9;
+  border:1px solid #eac482; box-shadow:0 1px 3px #08283c90;
+}
+.port-cover .port-camera:hover { background:#11545f; }
+@container port (max-width:680px) or (max-height:305px) {
+  .port-cover .port-camera { width:35px; min-height:35px; top:3px; right:3px; padding:3px; }
+  .port-cover .port-camera svg { width:20px; height:17px; }
+}

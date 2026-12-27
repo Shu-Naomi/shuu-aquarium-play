@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="./build-catalog.css">
   <link rel="stylesheet" href="./welcome.css">
   <link rel="stylesheet" href="./stamp-book.css">
+  <link rel="stylesheet" href="./guest-postcard.css">
+  <link rel="stylesheet" href="./harbor-book.css">
   <link rel="stylesheet" href="./guide.css">
   <link rel="stylesheet" href="./studio.css">
   <link rel="stylesheet" href="./opening.css">
@@ -107,7 +109,11 @@
         <button id="stamp-toggle" type="button" data-action="stamp-book" aria-controls="panel" aria-label="海のスタンプ帳"></button>
         <button id="start-building" type="button" data-action="guide-next"></button>
         <button id="open-early" type="button" data-action="opening" hidden>開館へ</button>
+        <button id="map-voices" type="button" data-action="guest-voices" aria-haspopup="dialog" hidden>お客さんの声</button>
       </div>
+      <button id="port-call" type="button" data-action="port" aria-haspopup="dialog" aria-controls="port-book" hidden>
+        <canvas width="96" height="96" aria-hidden="true"></canvas><span><small>来館中</small><b></b></span>
+      </button>
       <button id="advisor-note" type="button" data-action="advisor" aria-controls="panel" hidden></button>
       <div class="map-tools toolbar" role="group" aria-label="表示と保存">
         <button type="button" id="tools-toggle" aria-controls="map-options" aria-expanded="false">
@@ -168,6 +174,46 @@
       <span class="reef right sprite icon-coral" aria-hidden="true"></span>
     </nav>
   </main>
+  <section id="port-book" role="dialog" aria-modal="true" aria-labelledby="port-title" hidden></section>
+  <section id="guest-voices" role="dialog" aria-modal="true" aria-labelledby="voice-title" aria-describedby="voice-limit" hidden>
+    <div class="voice-book">
+      <header>
+        <h2 id="voice-title">お客さんの声</h2>
+        <span class="voice-paused">時計は一時停止中<span id="voice-limit"></span></span>
+        <nav aria-label="感想をめくる">
+          <button type="button" data-voice="first">最初の声</button>
+          <button type="button" data-voice="older" aria-label="ひとつ前の感想">‹</button>
+          <span id="voice-page"></span>
+          <button type="button" data-voice="newer" aria-label="ひとつ後の感想">›</button>
+          <button type="button" data-voice="last">最新</button>
+        </nav>
+        <button type="button" class="close" data-voice="close" aria-label="お客さんの声を閉じる">×</button>
+      </header>
+      <article aria-live="polite" aria-atomic="true">
+        <figure>
+          <canvas id="voice-picture" width="256" height="150" aria-hidden="true"></canvas>
+          <figcaption id="voice-caption"></figcaption>
+        </figure>
+        <div class="voice-letter">
+          <div class="voice-head"><time id="voice-date"></time><span id="voice-seal"></span></div>
+          <h3 id="voice-heading"></h3>
+          <blockquote id="voice-message"></blockquote>
+          <div class="voice-actions">
+            <button type="button" data-voice="visit"></button>
+            <button type="button" data-voice="plan">水槽を選ぶ</button>
+            <button type="button" data-voice="print">絵はがき保存</button>
+          </div>
+          <span id="voice-status" role="status"></span>
+        </div>
+      </article>
+      <footer aria-label="今の館の経営状況">
+        <div>今日の入館<b id="voice-visits"></b></div>
+        <div>今月の利益<span>（精算前）</span><b id="voice-profit"></b></div>
+        <div>次回支払後の現金見込<b id="voice-available"></b></div>
+        <button type="button" data-voice="finance">財務を見る</button>
+      </footer>
+    </div>
+  </section>
   <div id="souvenir" role="dialog" aria-modal="true" aria-labelledby="pass-title" aria-describedby="pass-note" hidden>
     <div id="pass-wrap">
       <section id="pass-card">

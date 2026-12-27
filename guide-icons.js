@@ -77,6 +77,14 @@ const giltFish=[
   '...eeeego......'
 ];
 const sprites={
+  postcard({box,line,stamp}){
+    box('n',3,5,34,23);box('e',4,4,32,22);box('w',5,5,30,19);
+    box('b',6,7,17,15);box('u',6,7,17,3);box('t',6,19,17,3);
+    stamp(7,10,giltFish);
+    box('r',28,7,5,6);box('p',29,8,3,3);
+    for(const y of [16,19])box('s',25,y,8);
+    line('y',6,26,33,26);
+  },
   gate({box,oval,line,stamp}){
     // A curved roof over glass doors, with twin brass-capped pillars.
     box('n',4,12,32,16);box('d',5,13,30,11);
