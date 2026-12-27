@@ -1,3 +1,4 @@
+import { displayCoat } from './animal-records.js';
 import { drawOverviewFish } from './fish-sprite.js';
 import { panelSwimmer } from './fish-swim.js';
 import { edgeBounds } from './edge-walls.js';
@@ -103,7 +104,7 @@ function wallFace(type) {
 }
 
 // The same framed viewing window is painted onto the long face in both cameras.
-export function wallFaceTexture(e, seconds=0) {
+export function wallFaceTexture(e, seconds=0, state) {
   const base=wallFace(e.finish||e.type);
   if(e.type!=='wallTank'||!e.fish?.length)return base;
   const stamp=Math.floor(seconds*9);
@@ -119,7 +120,7 @@ export function wallFaceTexture(e, seconds=0) {
     if(!pose)return;
     const size=Math.max(9,Math.min(34,38*pose.length));
     drawOverviewFish(g,species,pose.bearing,pose.phase,
-      36+pose.along*(24-size*.46),61-pose.level*31,size);
+      36+pose.along*(24-size*.46),61-pose.level*31,size,displayCoat(state,e.id,species,i,e.fish));
   });
   g.restore();return rec.canvas;
 }

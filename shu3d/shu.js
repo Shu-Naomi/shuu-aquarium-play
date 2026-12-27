@@ -2,6 +2,8 @@ import {markings} from './markings.js';
 import {fur,grooming} from './coat.js';
 import {motion} from './motion.js';
 import {rig} from './rig.js';
+import {restKeys} from './rest.js';
+import {bowlMesh} from './bowl.js';
 const {sin,cos,max,min,PI}=Math;
 const palette=[0,0x934431,0xf47a26,0xff9131,0xffebce,0xfff2db,0xd96122,0xf09370,0xffcf9c,0x632f22,0xd58438,0x382935,0x795244,0x4b1825,0xfffef7,0x167bea,0x103a92,0x58bfff,0xffaf22,0x1d1220,0xff7884,0x3b1b22,0xffd658];
 function rot(x,y,z){
@@ -24,6 +26,8 @@ export function model(buffer){
  });
  if(offset!==buffer.byteLength)throw Error('invalid mesh');
  const mask=markings(parts[1]), relaxed=markings(parts[1],true);
+ const dish=bowlMesh(base,indices);
+ base+=dish.count;
  const vertex=new Float32Array(base*6), joints=new Float32Array(24);
  function animate(t,view,weights,pet,tickle=0){
   const {a,pitch}=view;
@@ -32,13 +36,14 @@ export function model(buffer){
   const stride=t*1.45%1*12,k=stride|0,u=stride-k;
   const blend=[stand+wag,sit,look,sniff,walk*(1-u),walk*u],pose=[0,1,2,3,4+k,4+(k+1)%12];
   const state=motion(t,view,weights,pet,tickle);
+  if(view.rest)restKeys(parts[0],pose,blend,state,view.rest,t);
   const {pant,sw}=state;
   const blink=state.blink;
   const squeeze=blink*(1-blink);
   const glintWeight=Math.sqrt(1-blink);
   const reach=state.tongue*pet*(.5+.5*sin(4.47*t-.24));
   joints.fill(0);
-  for(let i=0;i<6;i++)if(blend[i]){
+  for(let i=0;i<blend.length;i++)if(blend[i]){
    const j=parts[0].keys[pose[i]].j;
    for(let d=0;d<24;d++)joints[d]+=blend[i]*j[d];
   }
@@ -245,6 +250,7 @@ export function model(buffer){
     }
    }
   }
+  dish.draw(vertex,project,head,ho,view.rest,view);
   return {project,center:[panX,panY],tail:tailScreen.map(x=>x/points),feet:[12,15,18,21].map(i=>[...project(J[i],J[i+1],0),J[i+2]]),face:project(...ho),seat:project(-.15,0,0)};
  }
  return {vertex,index:Uint16Array.from(indices),animate,uv:grooming(parts,base)};

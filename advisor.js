@@ -2,6 +2,7 @@ import { staffSystemWarnings } from './staff-relations.js';
 import { careSystemWarnings } from './care-alerts.js';
 import { nextLoanPayment } from './operations.js';
 import { isCreator } from './modes.js';
+import { entranceTask } from './guide.js';
 
 export function chooseLegacyAdvisor(state, enabled) {
   if (isCreator(state) || !state.advisor?.choicePending || typeof enabled !== 'boolean') return false;
@@ -72,7 +73,10 @@ function adviceFor(state, warning) {
     case 'inspection': return '「経営」に点検費が記録されたよ。新しい設備を買う前に、次の点検に使える現金を残しておこう。';
   }
   if (state.setupStage === 'name') return '最初に館名を決めると、資本金1,000万円で建築を始められるよ。';
-  if (!state.hasOpened) return '入場ドアの内側から受付の正面まで通れるようにしておこう。開館前に維持費と給与も確認できるよ。';
+  if (state.setupStage === 'entrance') return 'まずは敷地の端に入口を置こう。矢印は館内に向けてね。';
+  const task=entranceTask(state);
+  if (task) return '「経営操作」の「'+task.label+'」から進めるよ。'+task.hint;
+  if (!state.hasOpened) return '入口と受付がつながったよ。展示は開館してからでも増やせるよ。';
   return '「経営」の売上と支出を確認して、次に置く水槽の購入費と毎月の維持費を見積もってみよう。';
 }
 

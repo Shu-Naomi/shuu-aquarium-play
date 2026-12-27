@@ -274,7 +274,9 @@ export function exhibitSwimmers(tank, shape, seconds, animals=[]) {
       course.lengthCm=record.lengthCm;
       courses[i]=course;
     }
-    result.push(sample(course,seconds));
+    const pose=sample(course,seconds);
+    if(record.coat)pose.coat=record.coat;
+    result.push(pose);
   }
   courses.length=records.length;
   return result;
@@ -312,7 +314,7 @@ export function jointSwimPose(entry,s,seconds,animal) {
   const z=floor+(top-floor)*jointWaterLevel(species,seed,seconds);
   const slope=(top-floor)*jointExcursion(style)*Math.cos(wave)*style.pace*10/(entry.speed||.2);
   const norm=Math.hypot(entry.dx,entry.dy,slope)||1;
-  return {species,id:animal?.id,seed,x:entry.x,y:entry.y,z,length,phase,
+  return {species,id:animal?.id,...(animal?.coat?{coat:animal.coat}:{}),seed,x:entry.x,y:entry.y,z,length,phase,
     dx:entry.dx/norm,dy:entry.dy/norm,dz:slope/norm,activity:entry.activity??.74};
 }
 

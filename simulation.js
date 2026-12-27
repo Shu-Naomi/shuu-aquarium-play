@@ -1,4 +1,6 @@
 // The clock is minutes from 1/1/1, a Monday. All financial entries are in yen.
+import { fairInterest } from './harbor-study.js';
+import { maintenanceBasis, nextCharge } from './harbor-rules.js';
 import { markAdmission } from './admission-pop.js';
 import { CATALOG, exitAccess, openingAccess, landBounds, monthlyUpkeep, visitorRoute, rotatedSize, usePositions, walkable } from './model.js';
 import { monthlyPayroll } from './economy.js';
@@ -21,6 +23,7 @@ import { initializeStatusHistory, closeStatusDay, closeStatusMonth } from './sta
 import { exhibitDraw, arrivalConditions } from './arrival-balance.js';
 import { closeGrowthDay, closeGrowthMonth, recordGrowthAdmission, recordGrowthReview, recordGrowthViewing } from './venue-growth.js';
 import { recordVenueRanking } from './venue-ranking.js';
+import { emptyHallReaction, hearGuest, viewingReaction } from './guest-voices.js';
 import { visitorIsChild } from './visitor-age.js';
 import { directorAt, queueDirectorGuest, maintainDirectorShift, endDirectorShift, pauseForAlert } from './director-service.js';
 
@@ -137,10 +140,34 @@ export function nextSettlement(state) {
   const days = MONTH_LENGTHS[date.month - 1];
   const remaining = days - date.day + (state.minute % DAY < CLOSE ? 1 : 0);
   const accrued = (state.pendingUpkeep ?? 0) + (state.pendingPayroll ?? 0);
-  const upkeep = (state.pendingUpkeep ?? 0) + Math.floor(((state.upkeepRemainder ?? 0) + remaining * monthlyUpkeep(state)) / days);
+  const basis = maintenanceBasis(state, monthlyUpkeep(state), nextCharge(state), remaining);
+  const upkeep = (state.pendingUpkeep ?? 0) + Math.floor(((state.upkeepRemainder ?? 0) + basis) / days);
   const payroll = forecastStaffPayroll(state,days,days-date.day,monthlyPayroll(state));
   const loan = nextLoanPayment(state).total;
   return { month: date.month % 12 + 1, accrued, upkeep, payroll, loan, total: upkeep + payroll + loan };
+}
+
+// Forecast the difference between two sets of actual month-end invoices.
+// Preserve the current month's remainder and any existing support until the
+// new one starts. Once a month rolls over, its rounding remainder is gone.
+export function maintenanceRelief(state,support) {
+  const base=monthlyUpkeep(state),from=nextCharge(state);
+  const proposed={...state,harbor:{...state.harbor,support}};
+  const current=dateParts(state.minute);
+  let saved=0;
+  for(let day=from;day<support.end;){
+    const date=dateParts(day*DAY);
+    const days=MONTH_LENGTHS[date.month-1],count=days-date.day+1;
+    const carried=date.year===current.year&&date.month===current.month?state.upkeepRemainder??0:0;
+    const normal=carried+maintenanceBasis(state,base,day,count);
+    const start=Math.max(day,support.start),n=Math.min(support.end,day+count)-start;
+    if(n>0){
+      const difference=maintenanceBasis(state,base,start,n)-maintenanceBasis(proposed,base,start,n);
+      saved+=Math.floor(normal/days)-Math.floor((normal-difference)/days);
+    }
+    day+=count;
+  }
+  return saved;
 }
 
 // The photo-mode crowd is positioned for a view, not a queue. A fresh
@@ -357,7 +384,8 @@ function shoppingInterest(state, v, item, status) {
   // A convenient souvenir stop helps a sale, never bypasses the stock,
   // staffing, crowding or price checks, and does not grant extra purchases.
   const convenience = visitingFromDisplay(state,item,v) ? 1.25 : 1;
-  const chance = Math.min(.98, interest * convenience * priceFactor);
+  const eventFactor = item.type==='shop'?fairInterest(state):1;
+  const chance = Math.min(.98, interest * convenience * priceFactor * eventFactor);
   const roll = ((v.id * 43 + typeIndex * 67 + (v.skin ?? 0) * 13 + v.views * 19 +
     (v.commercePurchases?.length ?? 0) * 31) % 101 + .5) / 101;
   return chance - roll;
@@ -484,8 +512,7 @@ function emptyHall(state, v) {
     recordExperience(v, 85);
     return;
   }
-  v.emotion = '…';
-  v.thought = isCreator(state) ? '見られる展示がまだないよ。' : '受付を通ったけど、見られる展示がまだないよ。';
+  hearGuest(state,v,null,emptyHallReaction(v,isCreator(state)));
   recordExperience(v, 15);
 }
 
@@ -512,30 +539,9 @@ function beginWatching(state, v) {
   const draw = exhibitDraw(state);
   if (calm && (!count || neighbours >= 3)) {
     enjoyScenery(v);
-  } else if (!count) {
-    v.emotion = '…';
-    v.thought = '空の水槽だったよ。次は泳いでいる魚を見たいな。';
-  } else if (neighbours >= 3) {
-    v.emotion = '!';
-    v.thought = 'ここは人が集まってるね。少し横から見てみよう。';
-  } else if (!calm && careScore < -3) {
-    v.emotion = '…';
-    v.thought = 'お魚たちの様子が少し気になるな。';
-  } else if (draw.feature && exhibit.some(part => part.id===draw.featureId)) {
-    v.emotion = '★';
-    v.thought = draw.feature + 'に会いたくて来たんだ！ もう少しここで見ていたいな。';
-  } else if (tank.type === 'round') {
-    v.emotion = '♥';
-    v.thought = '丸いガラスの向こうを、ゆっくり漂ってる！';
-  } else if (tank.type === 'large') {
-    v.emotion = '♥';
-    v.thought = '大水槽を端から端まで泳ぐ姿、ずっと見ていたいな。';
-  } else if (count === 1) {
-    v.emotion = '♪';
-    v.thought = 'あの一匹、さっきから同じ岩のまわりを泳いでるよ。';
   } else {
-    v.emotion = '♪';
-    v.thought = '魚が向きを変えると、うろこの色まで変わって見える！';
+    const reaction=viewingReaction(v,tank,exhibit,neighbours,careScore,draw,calm,state);
+    hearGuest(state,v,tank,reaction,firstView);
   }
   const score = calm ? 90 : !count ? 30 : neighbours >= 3 ? 64 : 90;
   recordExperience(v, score + (calm ? Math.max(0, careScore) : careScore));
@@ -976,7 +982,7 @@ function expense(state, cost) {
 function closeDoors(state) {
   const days = MONTH_LENGTHS[dateParts(state.minute).month - 1];
   // Carry the numerator so a whole stable month costs exactly the listed amount.
-  const numerator = (state.upkeepRemainder ?? 0) + monthlyUpkeep(state);
+  const numerator = (state.upkeepRemainder ?? 0) + maintenanceBasis(state, monthlyUpkeep(state), Math.floor(state.minute/DAY));
   state.pendingUpkeep += Math.floor(numerator / days);
   state.upkeepRemainder = numerator % days;
   postStaffPayroll(state,Math.floor(state.minute/DAY),days);

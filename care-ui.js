@@ -3,6 +3,7 @@ import { dateParts } from './simulation.js';
 import { isCreator } from './modes.js';
 import { CARE_BALANCE, CARE_LEVELS, CARE_PROFILES } from './care-balance.js';
 import { animalCareStatus, tankCareSummaries } from './animal-care.js';
+import { variantName } from './harbor-rules.js';
 import { ensureAnimalRecords, RESERVE_LOCATION } from './animal-records.js';
 import { FEEDS, feedSummary } from './care-supplies.js';
 
@@ -62,7 +63,7 @@ export function tankWorkLogUI(tank, s) {
 function animalRow(animal,status,tank){
   const place=tank?tankName(tank):'予備水槽';
   return '<button class="care-result" type="button" data-action="care-animal" data-id="'+esc(animal.id)+'"><span><b>'
-    +esc(SPECIES[animal.species].name)+'</b><small>'+esc(animal.id)+' · '+esc(place)+'</small></span>'+badge(status.level)+'</button>';
+    +esc(variantName(animal)??SPECIES[animal.species].name)+'</b><small>'+esc(animal.id)+' · '+esc(place)+'</small></span>'+badge(status.level)+'</button>';
 }
 const recordTabs={status:'状態',care:'飼育条件',move:'移動'};
 function individualRecord(state,animal,tank,summary,tab){
@@ -70,7 +71,7 @@ function individualRecord(state,animal,tank,summary,tab){
   const location=tank?tankName(tank):'予備水槽';
   const tabs=Object.entries(recordTabs).map(([value,label])=>button('care-record-tab',label,
     'data-value="'+value+'" aria-pressed="'+(value===tab)+'"')).join('');
-  const head='<div class="individual-heading">'+button('care-list-back','一覧へ戻る')+'<div><strong>'+esc(SPECIES[animal.species].name)+'</strong><small>'
+  const head='<div class="individual-heading">'+button('care-list-back','一覧へ戻る')+'<div><strong>'+esc(variantName(animal)??SPECIES[animal.species].name)+'</strong><small>'
     +esc(animal.id)+' · '+esc(location)+'</small></div>'+badge(status.level)+'</div>';
   let content='';
   if(tab==='care'){

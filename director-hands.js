@@ -6,7 +6,8 @@ import { pantryFood, garnishFood } from './kitchen-food.js';
 import { drawKitchenIcon } from './kitchen-art.js';
 
 const tickets=[['adult-ticket','大人'],['child-ticket','子ども']];
-export const shopGoodNames={'aquarium-plush':'ぬいぐるみ','ray-keyring':'キーホルダー','jelly-postcard':'ポストカード'};
+export const shopGoodNames={'aquarium-plush':'ぬいぐるみ','ray-keyring':'キーホルダー','jelly-postcard':'ポストカード','shu-plush':'シュウ'};
+const miniGood={'aquarium-plush':'クジラ','ray-keyring':'エイ','jelly-postcard':'クラゲ','shu-plush':'シュウ'};
 const foods={'aquarium-curry':'カレー鍋',hamburger:'パティ',fries:'ポテト','deep-blue-soda':'シロップ',
   hotdog:'ソーセージ',ramen:'生麺','paw-pancake':'生地'};
 const short={'バンズにはさむ':'バンズ','ごはんにかける':'ごはん','肉球の型で粉糖':'肉球粉糖','レモン炭酸水':'レモン炭酸','しょうゆスープ':'しょうゆ','カレーソース':'カレー','ソーダを注ぐ':'ソーダ'};
@@ -183,6 +184,7 @@ export function mountHands(shell,item,cards,activate){
           b.className='dw-key'+(!a?' empty':'')+(a?.current?' current':'')+(a?.lit?' lit':'')+(a?.urgent?' urgent':'');
           b.dataset.duty=a?.action??'';b.dataset.value=a?.value??'';b.dataset.order=a?.order??'';
           sub.textContent=a?.sub??'';label.textContent=a?.label??'';badge.textContent=a?.badge??'';
+          if(a?.icon==='good')label.dataset.mini=miniGood[a.value];
           canvas.hidden=!a?.icon;img.hidden=!src;
           b.setAttribute('aria-label',a?[a.sub,a.label,a.icon==='good'?'在庫 '+a.badge:''].filter(Boolean).join(' '):'空き');
         }
@@ -192,7 +194,7 @@ export function mountHands(shell,item,cards,activate){
     }
     return paint;
   }
-  const left=side('left',item.type==='shop'?'商品を取る':'発券',item.type==='shop'?3:2);
+  const left=side('left',item.type==='shop'?'商品を取る':'発券',item.type==='shop'?shopShelf(item).length:2);
   const right=side('right',item.type==='shop'?'レジ':'お客さん',item.type==='shop'?2:4);
   return (game,list,current,guide,quick,shopHint)=>{
     const model=handActions(game,item,list,current,guide,quick,shopHint);

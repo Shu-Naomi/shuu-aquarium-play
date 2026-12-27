@@ -80,6 +80,9 @@ export function walkDogPose(dog, sideways, toward, view) {
     action=state.action;
     phase=restPose(action,state.idleTime,remaining);
   }
+  if(dog.trip?.phase==='sit'){
+    action='sit';phase=dog.rest>5.8?0:dog.rest<3.9&&dog.rest>3.75?2:1;
+  }
   state.wasWalking=walking;
   return {action, phase, index:POSES[action]+phase, heading:state.heading,
     direction:(state.sector+SECTORS)%SECTORS, close:state.close};

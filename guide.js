@@ -24,16 +24,33 @@ function dailyGoal(count) {
   return (Math.floor(count / 10) + 1) * 10;
 }
 
+// A missing fixture, a stored one and a blocked one require different
+// instructions. Never suggest a second purchase to repair a blocked route.
+export function entranceTask(state, access=openingAccess(state)) {
+  if (state.setupStage!=='ready' || access.counter) return null;
+  const type=access.door?'counter':'door', name=access.door?'受付':'入口';
+  const placed=state.items.find(e=>e.type===type);
+  const stored=state.stock.find(e=>e.type===type);
+  const cost=placed || stored || state.mode==='creator' ? 0 : CATALOG[type].price;
+  const shortfall=Math.max(0,cost-state.cash);
+  const yen=amount=>'¥'+amount.toLocaleString('ja-JP');
+  const hint=type==='counter'?'「客」の側を入口から歩いて行ける通路に向けてね。':'敷地の端で矢印を内側に向けて、通路を空けてね。';
+  if (placed) return {type,label:name+'を直す',caption:'通路を確認',action:'service-gate',
+    hint:name+'の移設や回転は無料だよ。'+hint};
+  if (stored) return {type,label:name+'を戻す ¥0',caption:'ストックから',action:'service-gate',
+    hint:'ストックの'+name+'は無料で戻せるよ。'+hint};
+  if (shortfall) return {type,label:name+'の資金を確認',caption:'あと'+yen(shortfall),action:'opening',
+    hint:name+'は'+yen(cost)+'。あと'+yen(shortfall)+'必要だよ。ストックの売却や銀行融資を検討してね。'};
+  return {type,label:name+'を置く',caption:cost?'確定時 '+yen(cost):'開館の準備',
+    action:type==='counter'?'prepare-counter':'service-gate',hint};
+}
+
 function guideStep(state, access, tanks, fish, visits) {
   const step=(label,action,caption='開館の準備')=>({label,action,caption});
   if (state.setupStage==='name') return step('館名を決める','setup');
   if (state.setupStage==='entrance') return step('入口を置く','setup');
-  if (!access.door) return step('入口と通路を確認','opening','営業条件');
-  if (!access.counter) {
-    if (state.items.some(e=>e.type==='counter')) return step('受付までの通路を確認','opening','営業条件');
-    const stored=state.stock.some(e=>e.type==='counter');
-    return step(stored?'受付を戻す ¥0':'受付を置く','prepare-counter');
-  }
+  const task=entranceTask(state,access);
+  if (task) return task;
   if (!fish) {
     if (!tanks.length) return step('水槽を置く','guide-tank','最初の展示');
     if (state.reserve.length) {

@@ -1,6 +1,8 @@
+import { surveyDue, coolerReady } from './harbor-study.js';
 import { guideIcon } from './guide-icons.js';
 import { isCreator } from './modes.js';
 import { openingAccess } from './model.js';
+import { entranceTask } from './guide.js';
 import { OPEN, CLOSE } from './simulation.js';
 
 export const JOB_LABELS={counter:'受付',shop:'売店',restaurant:'厨房'};
@@ -15,24 +17,24 @@ export function serviceState(game){
   const creator=isCreator(game),started=!!game.hasOpened;
   const t=game.minute%1440;
   const phase=!door?'door':!counter?'counter':!started?'ready':t<OPEN||t>=CLOSE?'closed':'open';
-  const has=kind=>game.items.some(e=>e.type===kind);
-  const label=phase==='door'?(has('door')?'入口を直す':'入口を置く')
-    :phase==='counter'?(has('counter')?'受付を直す':'受付を置く')
+  const task=phase==='counter'||phase==='door'?entranceTask(game,{door,counter}):null;
+  const label=task?task.label:phase==='door'?'入口を置く'
     :phase==='ready'?(creator?'試験営業を開始':'開館する')
     :phase==='closed'?(creator?'9時に開館':'開館まで進める')
     :creator?'試験営業を終了':'経営操作';
-  return {phase,label,creator,started};
+  return {phase,label,creator,started,task};
 }
 
 export function directoryEntries(game){
-  const {phase,label,creator,started}=serviceState(game);
+  const {phase,label,creator,started,task}=serviceState(game);
   const service=entry('gate','gate',label,
     phase==='door'||phase==='counter'?'開館の準備':phase==='closed'?'午前9時':phase==='open'?
     (creator?'制作に戻る':'料金・融資・決算'):creator?'朝9時・収支なし':'営業条件の確認','入口 開館 閉館 営業 えいぎょう '+(creator?'試験営業 '+(started?'制作に戻る 終了 やめる':'営業開始'):'経営操作'));
   const duties=Object.keys(JOB_LABELS).map(id=>{
     const n=game.items.filter(e=>e.type===id).length;
     const ready=phase==='open';
-    const detail=!n?(game.stock.some(e=>e.type===id)?'ストックから戻す':'未設置・置く')
+    const detail=id==='counter' && task?(task.action==='opening'?task.caption:task.label)
+      :!n?(game.stock.some(e=>e.type===id)?'ストックから戻す':'未設置・置く')
       :!ready?(phase==='closed'?'営業時間外':creator?'試験営業の準備':'開館の準備')
       :n>1?n+'か所から選ぶ':'ミニゲーム';
     return entry(id,jobIcons[id],JOB_LABELS[id]+'で'+jobTasks[id],detail,'接客 代行 館長 遊ぶ 働く ミニゲーム お店 '+aliases[id]);
@@ -60,10 +62,17 @@ export function directoryEntries(game){
     entry('view','settings','視点・設定','回転・拡大縮小','カメラ 表示 壁透過 通行マス メニュー 位置')
   ];
   if(!creator){
-    more.push(entry('walk','walk','散策する','館長の視点','歩く 3D 見学'),
+    more.push(entry('port','map','港の訪問手帳',started?'来館予定・訪問販売':'開館後に来館',
+        'サム リアオ ダン アスアル 予定表 シュウ 加入 迎える 犬 ベッド コーム おやつ 保存庫 用品 調達 希少 白金 黄金 開発 仕入れ'),
+      entry('port-shu','walk',game.advisor?.joined?'シュウと遊ぶ':'シュウを迎える',
+        game.advisor?.joined?'抱っこ・おやつ':'サムの訪問販売','犬 おやつ 抱っこ なでなで ブラシ コーム お迎え'),
+      entry('port-studio','shop','商品開発','ぬいぐるみ','グッズ ダン 企画書 シュウ 売店 フェア'),
+      entry('port-survey','map','調査室',surveyDue(game)?'調査結果が届いたよ':coolerReady(game)?'河川・沿岸調査':'調査隊・保冷研究','調査 派遣 帰着 河川 沿岸 海洋 資料 保冷 研究 サム 保存庫 生体'),
+      entry('walk','walk','散策する','館長の視点','歩く 3D 見学'),
       entry('fares','counter','入場料','大人・子ども','価格 料金 入館料'),
       entry('management-books','sales','売上・決算','売上明細','経営 当月 収支 費用'),
       entry('management-bank','sales','銀行融資','借入・返済','経営 ローン お金'),
+      entry('guest-voices','postcard','お客さんの声','展示の感想・絵はがき','来館者の声 お客様 感想 記録 絵葉書 おたより 口コミ 評価'),
       entry('ranking','sales','全国ランキング','順位を見る','ランク 人気 評価'),
       entry('stamp-book','map','スタンプ帳','目標・バッジ','記録 実績 ガイド'));
     if(game.advisor?.joined)more.push(entry('finance','sales','経営を見る','売上・来館者','ステータス 集客 収支 評価 財務'));

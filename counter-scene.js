@@ -69,7 +69,7 @@ function ticket(g,x,y,id) {
   fish(g,x+2,y+3,.43,trim);R(g,x+14,y+4,2,3,trim);
 }
 
-// Marine gift shop. The three stocked display bays share the item pictures
+// Marine gift shop. The stocked display bays share the item pictures
 // used by the order slips and the left thumb controls.
 export const SHOP_SIZE=Object.freeze({width:480,height:192});
 const displays=[
@@ -77,6 +77,7 @@ const displays=[
   {id:'ray-keyring',x:76,sky:'#ffe5a6',sea:'#cd9660',trim:'#934d32'},
   {id:'jelly-postcard',x:142,sky:'#f6d5de',sea:'#ae7da7',trim:'#6c456f'}
 ];
+const expanded=[...displays,{id:'shu-plush',x:208,sky:'#ffe1a6',sea:'#cc745a',trim:'#894341'}];
 const guestPositions=[[308,166],[357,153],[405,140],[453,127]];
 const illustrations=new Map();
 function canvasOf(w,h,paint){
@@ -141,8 +142,21 @@ function jelly(g){
   R(g,24,13,1,2,'#843972');R(g,29,13,1,2,'#843972');R(g,26,15,2,1,'#843972');
   R(g,14,31,12,1,'#725074');R(g,14,33,7,1,'#c59a99');R(g,33,30,5,4,'#9b406c');R(g,34,31,3,2,'#ffafaf');
 }
+// A little red Shiba with a curled tail, blue collar and brass tag.
+function shiba(g){
+  const colors={d:'#663633',r:'#b45335',o:'#eb8543',a:'#ffb964',w:'#fff1d2',u:'#e7b989',b:'#167d9b',m:'#87eff0',k:'#2a2232',g:'#ffd55e'};
+  const pixels=[
+    '     dd       dd','    daad     daad','    dowrdddddrowd','    dorooooooorod',
+    '    dooaaaaaaaoord','   dooaooooooooood','   doowwooooowwood','   dooooooooooooord',
+    '   dwowkkoowokkwwd dd','   dwwkwwwkwwwkwwddaod','   drwwwkkkkwwwwrdawod',
+    '    drwwwwwwwwwrdoawod','     dbbmmgmmbbdorood','     droowwwworrrrd',
+    '    dooowwwwwwooord','    droowwwwwworrord','    droowwwwwworrord',
+    '    dwwwuwwwwuwwwurd','    dwwwudddduwwwudd','     dddd    dddd'
+  ];
+  pixels.forEach((row,y)=>[...row].forEach((v,x)=>{if(colors[v])R(g,x*2,y*2,2,2,colors[v]);}));
+}
 function souvenir(g,x,y,id,scale=1){
-  const painter=id==='aquarium-plush'?whale:id==='ray-keyring'?ray:id==='jelly-postcard'?jelly:null;
+  const painter=id==='aquarium-plush'?whale:id==='ray-keyring'?ray:id==='jelly-postcard'?jelly:id==='shu-plush'?shiba:null;
   if(!painter)return;
   if(!illustrations.has(id))illustrations.set(id,canvasOf(48,40,painter));
   g.drawImage(illustrations.get(id),Math.round(x),Math.round(y),Math.round(24*scale),Math.round(20*scale));
@@ -208,7 +222,7 @@ function gallery(g){
   fern(g,211,83,1.3);fern(g,456,88,1);
   lamp(g,230,16);lamp(g,350,10);lamp(g,460,16);
 }
-function marquee(g){
+function marquee(g,bays){
   R(g,0,0,212,123,'#362b39');
   for(let i=0;i<13;i++){
     const x=i*16,w=16;
@@ -226,7 +240,9 @@ function marquee(g){
   }
   label(g,'MARINE GIFTS',104,12,2,'#121f36');
   label(g,'MARINE GIFTS',104,11,2,'#fff1bf');
-  for(const b of displays){
+  g.save();
+  if(bays===expanded){g.translate(2,0);g.scale(.75,1);}
+  for(const b of bays){
     const x=b.x;
     frame(g,x-3,40,66,82,'#432f39','#f1ae68','#975745',2);
     frame(g,x,43,60,71,'#7e423a','#693940',b.sea,2);
@@ -247,6 +263,7 @@ function marquee(g){
       R(g,xx,108,3,3,'#cf9d60');R(g,xx,108,2,1,'#ffeaa5');
     }
   }
+  g.restore();
 }
 function oakCounter(g){
   frame(g,-2,119,285,73,'#472d35','#e6a460','#864539',2);
@@ -290,7 +307,7 @@ function oakCounter(g){
   g.save();g.translate(212,91);g.scale(2,2);till(g,0,0);g.restore();
   frame(g,225,96,36,11,'#243a47','#48645b','#113941',1);
 }
-let shopBackground;
+const shopBackgrounds=new Map();
 function swims(g,now){
   const seconds=now/1000;
   for(let i=0;i<7;i++){
@@ -314,20 +331,22 @@ function numbers(g,n,x,y,size,c){
     for(let b=0;b<15;b++)if(bits&(1<<(14-b)))R(g,left+(i*4+b%3)*size,y+Math.floor(b/3)*size,size,size,c);
   }
 }
-function shelves(g,item,order,step,hits){
+function shelves(g,item,order,step,hits,bays){
+  const compact=bays===expanded;
   for(const good of shopShelf(item)){
-    const b=displays.find(v=>v.id===good.id);
+    const b=bays.find(v=>v.id===good.id);
     if(!b)continue;
+    const x=compact?Math.round(2+(b.x+30)*.75):b.x+30;
     if(good.stock){
-      souvenir(g,b.x+6,54,good.id,2);
-      numbers(g,good.stock,b.x+30,104,2,good.stock<=2?'#ffbe7a':'#fff7da');
+      souvenir(g,x-(compact?19:24),compact?58:54,good.id,compact?1.6:2);
+      numbers(g,good.stock,x,104,2,good.stock<=2?'#ffbe7a':'#fff7da');
     }else{
-      frame(g,b.x+6,62,48,22,navy,'#ffd981','#85383b',2);
-      label(g,'OUT',b.x+30,68,2,'#fff3d0');
-      numbers(g,0,b.x+30,104,2,'#ffae9d');
+      frame(g,x-20,62,40,22,navy,'#ffd981','#85383b',2);
+      label(g,'OUT',x,68,2,'#fff3d0');
+      numbers(g,0,x,104,2,'#ffae9d');
     }
     if(order && step==='pick' && good.stock>0)hits.push({action:'pick',order:order.id,value:good.id,
-      label:good.name+'を取る · 在庫 '+good.stock,x:b.x-2,y:39,w:64,h:81});
+      label:good.name+'を取る · 在庫 '+good.stock,x:x-(compact?24:32),y:39,w:compact?48:64,h:81});
   }
 }
 function bag(g,x,y){
@@ -389,7 +408,7 @@ function actors(g,layout,active,step,hits,a){
   }
   return gift;
 }
-function drawTray(g,order,a){
+function drawTray(g,order,a,bays){
   const items=shopItems(order),placed=shopTray(order);
   // Only the active customer's tray is on the counter. Animate the actual
   // item tapped into the next bay; prior picks stay visible on fast taps.
@@ -403,14 +422,15 @@ function drawTray(g,order,a){
     }
     const moving=a?.action==='pick'&&a.success!==false&&a.orderId===order.id&&i===placed.length-1;
     const t=moving?clamp(a.t*2.5):1;
-    const x=displays.find(v=>v.id===id).x+30;
+    const center=bays.find(v=>v.id===id).x+30;
+    const x=bays===expanded?2+center*.75:center;
     souvenir(g,mid-15+(x-mid)*(1-t),125-66*(1-t)-18*Math.sin(Math.PI*t),id,1.25);
   }
 }
-function wrapping(g,order,step,a,gift){
+function wrapping(g,order,step,a,gift,bays){
   const ready=step==='scan'||step==='hand';
   numbers(g,ready?order.price:0,243,99,1,ready?'#b4f8af':'#82bba8');
-  if(step==='pick'||step==='scan')drawTray(g,order,a);
+  if(step==='pick'||step==='scan')drawTray(g,order,a,bays);
   else if(step==='hand')bag(g,155,116);
   if(a?.action!=='scan'&&!gift)return;
   if(a.t<.47){
@@ -431,14 +451,15 @@ export function drawCounterScene(ctx,layout){
   const {selectedOrder:order,item,now}=layout,step=order&&(layout.step??order.stage??'pick'),hits=[];
   const age=now-layout.animation?.startedAt;
   const animation=age>=0&&age<520?{...layout.animation,t:age/520}:null;
-  shopBackground??=canvasOf(SHOP_SIZE.width,SHOP_SIZE.height,g=>{
-    gallery(g);marquee(g);oakCounter(g);
-  });
+  const bays=item.commerce?.shopLines?.['shu-plush']===undefined?displays:expanded;
+  if(!shopBackgrounds.has(bays))shopBackgrounds.set(bays,canvasOf(SHOP_SIZE.width,SHOP_SIZE.height,g=>{
+    gallery(g);marquee(g,bays);oakCounter(g);
+  }));
   ctx.save();ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(shopBackground,0,0);swims(ctx,now);
-  shelves(ctx,item,order,step,hits);
+  ctx.drawImage(shopBackgrounds.get(bays),0,0);swims(ctx,now);
+  shelves(ctx,item,order,step,hits,bays);
   const gift=actors(ctx,layout,order,step,hits,animation);
-  wrapping(ctx,order,step,animation,gift);
+  wrapping(ctx,order,step,animation,gift,bays);
   if(step==='scan')hits.push({action:'scan',order:order.id,value:order.recipeId,
     label:shopItems(order).length+'点をレジで'+(layout.quick?'会計して渡す':'会計する'),x:206,y:81,w:75,h:78});
   ctx.restore();return hits;

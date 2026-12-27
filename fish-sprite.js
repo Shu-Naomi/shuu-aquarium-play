@@ -1,5 +1,6 @@
 // Packed, pre-rendered fish. Angles are camera-relative radians: the nose points
 // at the observer at zero bearing, and positive elevation looks down on the back.
+import { paintCell } from './fish-coats.js';
 import { swimLayout, swimMirrorBeat } from './fish-sheet-layout.js';
 
 const TAU = Math.PI * 2;
@@ -109,7 +110,7 @@ export function overviewPortrait(id) {
   return overviewCells.get(id) || null;
 }
 
-export function drawOverviewFish(g, id, bearing, phase, x, y, length) {
+export function drawOverviewFish(g, id, bearing, phase, x, y, length,coat) {
   const row = overviewCells.get(id);
   if (!row) return false;
   const sheet = loadImage('overview', overviewCache, '');
@@ -124,7 +125,7 @@ export function drawOverviewFish(g, id, bearing, phase, x, y, length) {
   g.save();
   g.translate(x,y);
   if (flip) g.scale(-1,1);
-  g.drawImage(sheet.image,(direction * STEPS + frame) * row.size,row.y + (beat & 1) * row.size,row.size,row.size,
+  paintCell(g,coat,sheet.image,(direction * STEPS + frame) * row.size,row.y + (beat & 1) * row.size,row.size,row.size,
     -size / 2,-size / 2,size,size);
   g.restore();
   return true;

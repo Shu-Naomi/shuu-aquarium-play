@@ -1,9 +1,12 @@
 import { R, polygon, frame, fish, label, planks, noise, ink, deep, aqua, gold, gleam, pale, steel } from './venue-pixels.js';
+import { petPaints, petFurniture } from './harbor-furniture.js';
 import { buildMarket, marketPaints } from './market-art.js';
 import { buildAmenity, amenityPaints } from './amenity-art.js';
 
 // The management view and the walkthrough share the same furniture and surface artwork.
 const specs = {
+  snackLocker:{ w: 1, d: 1, h: 1.26, base: '#246668' },
+  dogBed:     { w: 1, d: 1, h: .34, base: '#da6053' },
   counter:    { w: 2, d: 1, h: 1.24, base: '#315664' },
   trash:      { w: 1, d: 1, h: .88, base: '#506b70' },
   vending:    { w: 1, d: 1, h: 1.64, base: '#9b5151' },
@@ -115,7 +118,7 @@ const paints = {
   plinth: plain('plinth','#45565e','#31424a','#748788'),
   brass: plain('brass',gold,'#7b704f',gleam),
   tillBase: plain('tillBase','#526975',ink,'#98a7a1'),
-  ...marketPaints, ...amenityPaints
+  ...marketPaints, ...amenityPaints, ...petPaints
 };
 function components(type){
   // Horizontal quantities are fractions of the footprint, vertical quantities are absolute metres.
@@ -138,6 +141,8 @@ function components(type){
     part(.14,.36,.89,.20,.37,.08,'tillBase');part(.14,.30,.97,.20,.11,.27,'register');
     part(.14,.45,.97,.20,.21,.045,'keys');part(.61,.38,.89,.13,.29,.036,'paper');
     part(.79,.25,.89,.09,.17,.028,'tillBase');part(.805,.27,.918,.06,.13,.045,'brass');part(.82,.30,.963,.03,.06,.026,'brass');
+  }else if(type==='snackLocker'||type==='dogBed'){
+    petFurniture(type,part);
   }else if(type==='trash'){
     part(.15,.16,0,.70,.69,.09,'plinth');part(.12,.12,.09,.76,.76,.64,'bin');
     part(.10,.10,.73,.80,.80,.15,'binLid');
